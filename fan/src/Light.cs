@@ -33,7 +33,7 @@ class Frame {
     public Rgb[][] Argb = { new Rgb[120], new Rgb[120], new Rgb[120] };
     public Rgb Razer, Keyboard, Mouse;
     public Rgb[][] Ram = { new Rgb[10], new Rgb[10] }; public Rgb RamFallback;
-    public Rgb Gpu; public Rgb[] KbGrid = new Rgb[132]; public Rgb[] PadGrid = new Rgb[20];
+    public Rgb Gpu; public Rgb[] KbGrid = new Rgb[132]; public Rgb[] PadGrid = new Rgb[20]; public Rgb[] MouseZ = new Rgb[12];
     public string Key() {
         StringBuilder sb = new StringBuilder();
         foreach (Rgb c in Zones) sb.Append(c);
@@ -175,12 +175,19 @@ class SteelSeries {
                 string b = "{\"game\":\"" + Game + "\",\"event\":\"" + h[0] + "\",\"min_value\":0,\"max_value\":100,\"icon_id\":0,\"value_optional\":true,\"handlers\":[" + hd + "]}";
                 try { Http.Do("POST", addr + "/bind_game_event", b, 4000); Log.W("steelseries: bound " + h[0]); } catch (Exception e) { Log.W("steelseries: bind " + h[0] + " failed: " + e.Message); }
             }
+            // Multi-zone devices (e.g. Rival 5): one event, a handler per zone for rgb-3-zone .. rgb-12-zone, each zone its own colour key.
+            string[] nm = { "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve" };
+            StringBuilder hs = new StringBuilder();
+            for (int n = 3; n <= 12; n++) for (int z = 0; z < n; z++) { if (hs.Length > 0) hs.Append(','); hs.Append("{\"device-type\":\"rgb-" + n + "-zone\",\"zone\":\"" + nm[z] + "\",\"mode\":\"context-color\",\"context-frame-key\":\"z" + (z + 1) + "\"}"); }
+            try { Http.Do("POST", addr + "/bind_game_event", "{\"game\":\"" + Game + "\",\"event\":\"MZ\",\"min_value\":0,\"max_value\":100,\"icon_id\":0,\"value_optional\":true,\"handlers\":[" + hs + "]}", 4000); Log.W("steelseries: bound MZ (3-12 zone devices)"); }
+            catch (Exception e) { Log.W("steelseries: bind MZ failed: " + e.Message); }
             bound = true; last = ""; return true;
         } catch (Exception e) { Log.W("steelseries setup: " + e.Message); return false; }
     }
+    public Rgb[] mouseZ = new Rgb[12];
     public void Apply(Rgb[] kbGrid, Rgb mouse) {
         if (!bound && !Setup()) return;
-        StringBuilder kk = new StringBuilder(); foreach (Rgb c0 in kbGrid) kk.Append(c0); string key = kk.ToString() + mouse;
+        StringBuilder kk = new StringBuilder(); foreach (Rgb c0 in kbGrid) kk.Append(c0); foreach (Rgb c1 in mouseZ) kk.Append(c1); string key = kk.ToString() + mouse;
         if (key == last && (DateTime.Now - lastSend).TotalSeconds < 10) return;
         if (key != last && (DateTime.Now - lastSend).TotalSeconds < 0.2) return;   // animated: max 5 frames/s
         try {
@@ -194,6 +201,11 @@ class SteelSeries {
                     continue;
                 }
                 Rgb c = mouse;
+                if (h[0] == "Z1") {   // piggy-back: send the multi-zone frame once per round
+                    StringBuilder mz = new StringBuilder();
+                    for (int z = 0; z < 12; z++) { if (z > 0) mz.Append(','); mz.Append("\"z" + (z + 1) + "\":{\"red\":" + mouseZ[z].R + ",\"green\":" + mouseZ[z].G + ",\"blue\":" + mouseZ[z].B + "}"); }
+                    try { Http.Do("POST", addr + "/game_event", "{\"game\":\"" + Game + "\",\"event\":\"MZ\",\"data\":{\"value\":" + counter + ",\"frame\":{" + mz + "}}}", 3000); } catch (Exception) { }
+                }
                 b = "{\"game\":\"" + Game + "\",\"event\":\"" + h[0] + "\",\"data\":{\"value\":" + counter + ",\"frame\":{\"zone-color\":{\"red\":" + c.R + ",\"green\":" + c.G + ",\"blue\":" + c.B + "}}}}";
                 try { Http.Do("POST", addr + "/game_event", b, 3000); } catch (Exception) { }
             }
@@ -201,6 +213,21 @@ class SteelSeries {
         } catch (Exception e) { Log.W("steelseries: " + e.Message); bound = false; }
     }
     public void Release() { if (!bound) return; try { Http.Do("POST", addr + "/stop_game", "{\"game\":\"" + Game + "\"}", 3000); Log.W("steelseries: released"); } catch (Exception) { } bound = false; }
+}
+
+// ---------------- Stream Deck (Elgato, VID 0FD9): brightness over HID feature report 0x03 0x08 <0-100>.
+// Coexists with the Elgato app (verified 2026-12-06: brightness and key images both take while it runs). ----------------
+class StreamDeck {
+    public static bool SetBrightness(int pct) {
+        try {
+            foreach (HidDevice d in DeviceList.Local.GetHidDevices(0x0FD9)) {
+                HidStream st; if (!d.TryOpen(out st)) continue;
+                using (st) { byte[] r = new byte[d.GetMaxFeatureReportLength()]; r[0] = 0x03; r[1] = 0x08; r[2] = (byte)Math.Max(0, Math.Min(100, pct)); st.SetFeature(r); }
+                return true;
+            }
+        } catch (Exception e) { Log.W("streamdeck: " + e.Message); }
+        return false;
+    }
 }
 
 // ---------------- scenes ----------------
@@ -287,6 +314,7 @@ static class Scenes {
         for (int r = 0; r < 4; r++) for (int c = 0; c < 5; c++) { double[] p = L.Pad(r, c); f.PadGrid[r * 5 + c] = Col(s, pal, a, sp, t, p[0], p[1]).Scale(k); }
         f.Keyboard = f.KbGrid[2 * 22 + 8]; f.Razer = f.PadGrid[7];
         f.Mouse = Col(s, pal, a, sp, t, L.MouseX, L.MouseY).Scale(k);
+        for (int z = 0; z < 12; z++) f.MouseZ[z] = Col(s, pal, a, sp, t, L.MouseX - 4 + z * 0.7, L.MouseY - 6 + z * 1.1).Scale(k);   // multi-zone mice (Rival 5 strip)
         return f;
     }
 }
@@ -299,7 +327,8 @@ class Layout {
     public double[][] RamCol = { new double[] { 112, 35, 75 }, new double[] { 120, 35, 75 } };
     public double GpuX = 105, GpuY = 125, ZoneX = 125, ZoneY = 105, MouseX = 312, MouseY = 178;
     public double[] Kb = { 180, 150, 300, 190 }, PadR = { 150, 150, 175, 190 };
-    public double[] Argb(int ch, int l) { double[] q = ArgbLine[ch]; double f = l / 119.0; return new double[] { q[0] + (q[2] - q[0]) * f, q[1] + (q[3] - q[1]) * f }; }
+    public double[][] ArgbPts = new double[3][];   // optional explicit per-LED points (from camera calibration)
+    public double[] Argb(int ch, int l) { double[] pp = ArgbPts[ch]; if (pp != null && l * 2 + 1 < pp.Length) return new double[] { pp[l * 2], pp[l * 2 + 1] }; double[] q = ArgbLine[ch]; double f = l / 119.0; return new double[] { q[0] + (q[2] - q[0]) * f, q[1] + (q[3] - q[1]) * f }; }
     public double[] Ram(int st, int l) { double[] q = RamCol[st]; return new double[] { q[0], q[2] - (q[2] - q[1]) * l / 9.0 }; }
     public double[] Key(int r, int c) { return new double[] { Kb[0] + (Kb[2] - Kb[0]) * c / 21.0, Kb[1] + (Kb[3] - Kb[1]) * r / 5.0 }; }
     public double[] Pad(int r, int c) { return new double[] { PadR[0] + (PadR[2] - PadR[0]) * c / 4.0, PadR[1] + (PadR[3] - PadR[1]) * r / 3.0 }; }
@@ -312,7 +341,8 @@ class Layout {
                 string l = raw.Trim(); if (l.Length == 0 || l.StartsWith("#")) continue;
                 string[] w = l.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
                 double[] n = new double[w.Length - 1]; for (int i = 1; i < w.Length; i++) n[i - 1] = double.Parse(w[i], CultureInfo.InvariantCulture);
-                if (w[0].StartsWith("argb") && n.Length >= 4) L.ArgbLine[int.Parse(w[0].Substring(4))] = n;
+                if (w[0].StartsWith("argbpts")) L.ArgbPts[int.Parse(w[0].Substring(7))] = n;
+                else if (w[0].StartsWith("argb") && n.Length >= 4) L.ArgbLine[int.Parse(w[0].Substring(4))] = n;
                 else if (w[0].StartsWith("ram") && n.Length >= 3) L.RamCol[int.Parse(w[0].Substring(3))] = n;
                 else if (w[0] == "gpu") { L.GpuX = n[0]; L.GpuY = n[1]; }
                 else if (w[0] == "zones") { L.ZoneX = n[0]; L.ZoneY = n[1]; }
@@ -384,7 +414,7 @@ static class LightMain {
         RamDev ram = new RamDev(); if (G(Kv(ctl), "ram", "1") == "1") ram.Open();
         GpuDev gpu = new GpuDev(); if (G(Kv(ctl), "gpu", "1") == "1") gpu.Open();
         DateTime t0 = DateTime.Now, lastOpen = DateTime.Now, lastLoad = DateTime.Now, lastGameCheck = DateTime.MinValue, eventUntil = DateTime.MinValue;
-        string lastKey = "", lastMode = "", eventScene = "", lastState = "", gameScene = ""; bool released = false, wasGame = false;
+        string lastKey = "", lastMode = "", eventScene = "", lastState = "", gameScene = ""; bool released = false, wasGame = false, deckDark = false; DateTime deckAt = DateTime.MinValue;
         while (true) {
             Dictionary<string, string> c = Kv(ctl);
             if (G(c, "quit", "0") == "1") break;
@@ -422,7 +452,7 @@ static class LightMain {
                 if (!gb.Ok && (DateTime.Now - lastOpen).TotalSeconds > 60) { lastOpen = DateTime.Now; gb.Open(); }
                 gb.Apply(f); lastKey = key;
             }
-            rz.Apply(f.Razer, f.PadGrid); ss.Apply(f.KbGrid, f.Mouse);
+            rz.Apply(f.Razer, f.PadGrid); ss.mouseZ = f.MouseZ; ss.Apply(f.KbGrid, f.Mouse);
             // RAM: full per-LED scene only when the bus is quiet (no game, no heavy load, not overnight); otherwise one
             // steady colour (ram_busy=static, default) or off (ram_busy=off). Animated frames are rate-limited to 4/s.
             if (G(c, "ram", "1") == "1" && ram.Ok) {
@@ -436,8 +466,19 @@ static class LightMain {
             }
             // GPU (one zone): follows the canvas when idle (max 2 writes/s), steady scene colour during games/high load.
             if (G(c, "gpu", "1") == "1" && gpu.Ok) {
+                string an = G(c, "anim", "1") == "1" ? sc.Anim : "static";
+                byte hw = an == "breathe" || an == "sparkle" || an == "ripple-on-key" ? (byte)0x02 : an == "gradient-drift" || an == "wave" || an == "comet" ? (byte)0x05 : (byte)0x01;
+                if (G(c, "gpu_hw_motion", "1") != "1") hw = 0x01;
                 if (mode == "overnight" || scene == "off") gpu.Apply(new Rgb(0, 0, 0), 0);
-                else if (game) gpu.Apply(f.RamFallback, 0); else gpu.Apply(f.Gpu, 0.5);
+                else if (game) gpu.Apply(f.RamFallback, 0);
+                else if (hw == 0x01) gpu.Apply(f.Gpu, 0.5);
+                else gpu.Apply(f.Gpu, hw, sc.Speed, master, 1.0);
+            }
+            // Stream Deck: dark in Overnight (re-asserted every 60 s in case the Elgato app raises it), restored after.
+            if (G(c, "deck", "1") == "1") {
+                bool night = mode == "overnight";
+                if (night && (!deckDark || (DateTime.Now - deckAt).TotalSeconds > 60)) { if (StreamDeck.SetBrightness(0)) { if (!deckDark) Log.W("streamdeck: dark (overnight)"); deckDark = true; deckAt = DateTime.Now; } }
+                else if (!night && deckDark) { int db; if (!int.TryParse(G(c, "deck_brightness", "80"), out db)) db = 80; if (StreamDeck.SetBrightness(db)) { Log.W("streamdeck: restored " + db + "%"); deckDark = false; } }
             }
             if (mode + scene != lastMode) { Log.W("mode=" + mode + " scene=" + scene + " brightness=" + bri); lastMode = mode + scene; }
             WriteStatus(mode, scene, gb.Ok, false);

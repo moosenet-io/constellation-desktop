@@ -59,7 +59,33 @@ static class GpuRgb {
                 }
                 return 0;
             }
-            Console.WriteLine("usage: probe | set <1-4> <RRGGBB> | setall <RRGGBB>"); return 1;
+            if (m == "zones" && a.Length >= 5) {   // OpenRGB RGBFusion2GPU static per zone: 0/1 via 0xB0 (two colours), 2 via 0xB1, 3 via 0x40
+                int[] c = new int[4]; for (int i = 0; i < 4; i++) c[i] = Convert.ToInt32(a[1 + i].TrimStart('#'), 16);
+                for (int z = 0; z < 4; z++) {
+                    int r1 = Nv.Write8(Addr, 0x88, 0x01, 0x02, 0x63, 0x00, (byte)(z + 1), 0x00, 0x00);
+                    int r2;
+                    if (z < 2) r2 = Nv.Write8(Addr, 0xB0, 0x01, (byte)(c[0] >> 16), (byte)(c[0] >> 8), (byte)c[0], (byte)(c[1] >> 16), (byte)(c[1] >> 8), (byte)c[1]);
+                    else if (z == 2) r2 = Nv.Write8(Addr, 0xB1, 0x01, (byte)(c[2] >> 16), (byte)(c[2] >> 8), (byte)c[2]);
+                    else r2 = Nv.Write8(Addr, 0x40, (byte)(c[3] >> 16), (byte)(c[3] >> 8), (byte)c[3], 0x04);
+                    Console.WriteLine("zone {0}: rc {1}/{2}", z + 1, r1, r2);
+                }
+                return 0;
+            }
+            if (m == "hwmode" && a.Length >= 5) {   // hwmode <mode hex> <speed> <flag hex> <8 colours comma-separated>
+                byte mode = (byte)Convert.ToInt32(a[1], 16), speed = byte.Parse(a[2]), flag = (byte)Convert.ToInt32(a[3], 16);
+                string[] cs = a[4].Split(','); int[] c = new int[8]; for (int i = 0; i < 8; i++) c[i] = Convert.ToInt32(cs[i % cs.Length], 16);
+                int r1 = Nv.Write8(Addr, 0x88, mode, speed, 0x63, flag, 0x01, 0x00, 0x00);
+                for (int b = 0; b < 4; b++) {
+                    int x = c[b * 2], y = c[b * 2 + 1];
+                    Nv.Write8(Addr, (byte)(0xB0 + b), mode, (byte)(x >> 16), (byte)(x >> 8), (byte)x, (byte)(y >> 16), (byte)(y >> 8), (byte)y);
+                }
+                Console.WriteLine("hwmode {0:X2} speed {1} flag {2:X2}: rc {3}", mode, speed, flag, r1); return 0;
+            }
+            if (m == "raw") {   // raw <hex bytes...> : one 8-byte write (padded), e.g. raw 88 05 00 63 08 01
+                byte[] b = new byte[a.Length - 1]; for (int i = 1; i < a.Length; i++) b[i - 1] = (byte)Convert.ToInt32(a[i], 16);
+                Console.WriteLine("raw rc " + Nv.Write8(Addr, b)); return 0;
+            }
+            Console.WriteLine("usage: probe | set | setall | zones | hwmode <mode> <speed> <flag> <c1,..,c8>"); return 1;
         } catch (Exception e) { Console.WriteLine("error: " + e.Message); return 1; }
     }
 }

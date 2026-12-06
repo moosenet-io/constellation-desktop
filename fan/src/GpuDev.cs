@@ -37,7 +37,7 @@ static class Nv {
 
 
 class GpuDev {
-    const byte Addr = 0x64; public bool Ok; string last = ""; DateTime lastWrite = DateTime.MinValue; bool modeSet;
+    const byte Addr = 0x64; public bool Ok; string last = ""; DateTime lastWrite = DateTime.MinValue;
     public bool Open() {
         try {
             uint dev, sub; Nv.Init(out dev, out sub);
@@ -47,12 +47,29 @@ class GpuDev {
             Log.W("gpu: handshake " + r[0].ToString("X2") + " " + r[1].ToString("X2") + (Ok ? " ok" : " not recognised, GPU lighting off")); return Ok;
         } catch (Exception e) { Log.W("gpu open: " + e.Message); return false; }
     }
-    public void Apply(Rgb c, double minIntervalS) {
-        if (!Ok) return; string k = c.ToString(); if (k == last) return;
-        if ((DateTime.Now - lastWrite).TotalSeconds < minIntervalS) return;
+    // Card facts (from Gigabyte's own GvLedLib, RTX 30 WATERFORCE path): the light bar is zone 2 (mode packet byte 5 = 0x02),
+    // one colour via 0x40 (zone-2 bank 0xB4-0xB7 holds the 8-colour list used sequentially by colour-shift style modes).
+    // Hardware modes: 0x01 static, 0x02 breathing, 0x05 gradient (colour -> white wave along the bar), 0x07 wave, 0x06 colour shift.
+    string lastMode = ""; byte curMode = 0;
+    static byte SpeedByte(double s) { return (byte)Math.Max(0, Math.Min(5, Math.Round(s * 6))); }   // scene speed 0..1 -> 0 (slowest) .. 5
+    public void Apply(Rgb c, double minIntervalS) { Apply(c, 0x01, 0, 1.0, minIntervalS); }
+    public void Apply(Rgb c, byte mode, double speed, double bright, double minIntervalS) {
+        if (!Ok) return;
         try {
-            if (!modeSet) { Nv.Write8(Addr, 0x88, 0x01, 0x06, 0x63, 0x08, 0x02); modeSet = true; }
-            int rc = Nv.Write8(Addr, 0x40, c.R, c.G, c.B, 0x01);
+            byte sp = SpeedByte(speed), br = (byte)Math.Max(8, Math.Min(0x63, Math.Round(0x63 * bright)));
+            string mk = mode + "/" + sp + "/" + (mode == 0x01 ? "" : br.ToString());
+            if (mk != lastMode) {
+                byte flag = (byte)(mode == 0x02 ? 0x00 : 0x08);
+                int rm = mode == 0x01 ? Nv.Write8(Addr, 0x88, 0x01, 0x06, 0x63, 0x08, 0x02) : Nv.Write8(Addr, 0x88, mode, sp, br, flag, 0x02);
+                if (rm != 0) { Log.W("gpu mode rc " + rm + "; GPU lighting off until restart"); Ok = false; return; }
+                lastMode = mk; curMode = mode; last = ""; Log.W("gpu: hardware mode " + mode.ToString("X2") + " speed " + sp);
+            }
+            string k = c.ToString(); if (k == last) return;
+            if ((DateTime.Now - lastWrite).TotalSeconds < minIntervalS) return;
+            // In animated hardware modes the card applies its own brightness; send the hue at full value so it stays vivid.
+            Rgb send = c;
+            if (mode != 0x01) { int mx = Math.Max(c.R, Math.Max(c.G, c.B)); if (mx > 0) send = new Rgb(c.R * 255 / mx, c.G * 255 / mx, c.B * 255 / mx); }
+            int rc = Nv.Write8(Addr, 0x40, send.R, send.G, send.B, 0x01);
             if (rc != 0) { Log.W("gpu write rc " + rc + "; GPU lighting off until restart"); Ok = false; return; }
             last = k; lastWrite = DateTime.Now;
         } catch (Exception e) { Log.W("gpu: " + e.Message); Ok = false; }

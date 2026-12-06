@@ -2,12 +2,14 @@
 # argb1 = front-left RGB fan + CPU block chain (only LEDs 0-19 respond). argb0 / argb2: nothing visible on camera (unused or off-camera).
 argb0 5 190 155 190
 argb1 30 40 75 5
+# argb1 per-LED (camera pass 2026-12-06 12:58): LEDs 0-11 = front-left fan ring, 12-19 = CPU block
+argbpts1 30.0 22.0 35.0 23.3 38.7 27.0 40.0 32.0 38.7 37.0 35.0 40.7 30.0 42.0 25.0 40.7 21.3 37.0 20.0 32.0 21.3 27.0 25.0 23.3 66.0 13.0 69.5 14.5 71.0 18.0 69.5 21.5 66.0 23.0 62.5 21.5 61.0 18.0 62.5 14.5
 argb2 155 5 155 190
 ram0 90 40 2
 ram1 94 40 2
 gpu 74 104
 zones 107 31
-# Desk = right half (defaults until the camera is pointed at the desk)
-kb 180 150 300 190
-pad 150 150 175 190
-mouse 312 178
+# Desk = right half (C920 desk-camera calibration 2026-12-06: canvas x = 160 + (cam_x-300)/8.125, y = 120 + (cam_y-700)/3.75)
+kb 194 145 271 180
+pad 165 148 182 168
+mouse 305 165

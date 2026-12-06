@@ -8,17 +8,20 @@ using System.Threading;
 
 static class CalibMain {
     static string Ff = @"B:\MooseNet\tools\ffmpeg\ffmpeg-9.1-essentials_build\bin\ffmpeg.exe";
-    static string Dir = @"B:\MooseNet\rgb\calib";
+    static string Dir = @"B:\MooseNet\rgb\calib"; static string Cam = "c922 Pro Stream Webcam";
     static void Grab(string name) {
         Thread.Sleep(700);
-        ProcessStartInfo p = new ProcessStartInfo(Ff, "-hide_banner -loglevel error -f dshow -video_size 1920x1080 -i video=\"c922 Pro Stream Webcam\" -frames:v 1 -y \"" + Path.Combine(Dir, name + ".jpg") + "\"");
+        ProcessStartInfo p = new ProcessStartInfo(Ff, "-hide_banner -loglevel error -f dshow -video_size 1920x1080 -i video=\"" + Cam + "\" -frames:v 1 -y \"" + Path.Combine(Dir, name + ".jpg") + "\"");
         p.UseShellExecute = false; p.CreateNoWindow = true;
         using (Process pr = Process.Start(p)) pr.WaitForExit(15000);
         File.AppendAllText(Path.Combine(Dir, "steps.txt"), name + "\r\n");
     }
     static Rgb W = new Rgb(255, 255, 255), K = new Rgb(0, 0, 0);
     static Frame Dark() { Frame f = new Frame(); for (int c = 0; c < 3; c++) for (int l = 0; l < 120; l++) f.Argb[c][l] = K; return f; }
-    static int Main() {
+    static int Main(string[] args) {
+        if (args.Length > 1) Cam = args[1];
+        if (args.Length > 0 && args[0] == "desk") return Desk();
+        if (args.Length > 0) return Extra(args[0]);
         Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "steps.txt"), "");
         Gigabyte gb = new Gigabyte(); gb.Open(); RamDev ram = new RamDev(); ram.Open(); GpuDev gpu = new GpuDev(); gpu.Open();
         Rgb[][] ramOff = { new Rgb[10], new Rgb[10] };
@@ -49,5 +52,47 @@ static class CalibMain {
         gb.Close(); ram.Close();
         Console.WriteLine("calibration frames: " + n);
         return 0;
+    }
+    // desk: SteelSeries keyboard rows/columns (bitmap 22x6), mouse, Razer pad rows/columns (4x5). Everything else dark.
+    static int Desk() {
+        Dir = Path.Combine(Dir, "desk"); Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "steps.txt"), "");
+        Razer rz = new Razer(); SteelSeries ss = new SteelSeries();
+        Rgb[] kb = new Rgb[132], pad = new Rgb[20];
+        Action show = delegate { for (int k = 0; k < 3; k++) { rz.Apply(K, pad); ss.Apply(kb, K); Thread.Sleep(400); } };
+        show(); Thread.Sleep(1500); show(); Grab("00-base");
+        for (int r = 0; r < 6; r++) { kb = new Rgb[132]; for (int c = 0; c < 22; c++) kb[r * 22 + c] = W; show(); Grab("kb-row" + r); }
+        for (int c = 0; c < 22; c++) { kb = new Rgb[132]; for (int r = 0; r < 6; r++) kb[r * 22 + c] = W; show(); Grab("kb-col" + c.ToString("00")); }
+        kb = new Rgb[132]; show();
+        for (int k = 0; k < 3; k++) { rz.Apply(K, pad); ss.Apply(kb, W); Thread.Sleep(400); } Grab("mouse");
+        for (int k = 0; k < 3; k++) { ss.Apply(kb, K); Thread.Sleep(400); }
+        for (int r = 0; r < 4; r++) { pad = new Rgb[20]; for (int c = 0; c < 5; c++) pad[r * 5 + c] = W; show(); Grab("pad-row" + r); }
+        for (int c = 0; c < 5; c++) { pad = new Rgb[20]; for (int r = 0; r < 4; r++) pad[r * 5 + c] = W; show(); Grab("pad-col" + c); }
+        pad = new Rgb[20]; show(); Grab("99-end");
+        rz.Release(); ss.Release(); Console.WriteLine("done desk"); return 0;
+    }
+    // argb1-leds: one LED at a time on header 2 (0-19). gpu-perled: try the per-LED register set (0xB0 + zone*4 + k, 2 LEDs per packet).
+    static int Extra(string mode) {
+        Dir = Path.Combine(Dir, mode); Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "steps.txt"), "");
+        Gigabyte gb = new Gigabyte(); gb.Open(); RamDev ram = new RamDev(); ram.Open(); GpuDev gpu = new GpuDev(); gpu.Open();
+        Rgb[][] ramOff = { new Rgb[10], new Rgb[10] };
+        gb.Apply(Dark()); ram.Apply(ramOff, 0); gpu.Apply(K, 0); Grab("00-base");
+        if (mode == "argb1-leds") {
+            for (int l = 0; l < 20; l++) { Frame f = Dark(); f.Argb[1][l] = W; gb.Apply(f); Grab((l + 1).ToString("00") + "-led" + l.ToString("00")); }
+        } else if (mode == "gpu-perled") {
+            Rgb[] pal = { new Rgb(255, 0, 0), new Rgb(0, 255, 0), new Rgb(0, 0, 255), new Rgb(255, 255, 0), new Rgb(255, 0, 255), new Rgb(0, 255, 255), new Rgb(255, 255, 255), new Rgb(255, 128, 0) };
+            foreach (int mz in new int[] { 2, 0 }) {
+                Nv.Write8(0x64, 0x88, 0x01, 0x06, 0x63, 0x08, (byte)mz);
+                for (int zone = 0; zone < 4; zone++) for (int k = 0; k < 4; k++) {
+                    Rgb a = pal[(zone * 8 + k * 2) % 8], b = pal[(zone * 8 + k * 2 + 1) % 8];
+                    Nv.Write8(0x64, (byte)(0xB0 + zone * 4 + k), 0x01, a.R, a.G, a.B, b.R, b.G, b.B);
+                }
+                Grab("perled-modezone" + mz);
+            }
+            // single-LED walk on zone 0 packet 0 (first LED white, rest dark) to see if one LED isolates
+            Nv.Write8(0x64, 0x88, 0x01, 0x06, 0x63, 0x08, 0x02);
+            for (int zone = 0; zone < 4; zone++) for (int k = 0; k < 4; k++) Nv.Write8(0x64, (byte)(0xB0 + zone * 4 + k), 0x01, 0, 0, 0, 0, 0, 0);
+            Nv.Write8(0x64, 0xB0, 0x01, 255, 255, 255, 0, 0, 0); Grab("perled-first-only");
+        }
+        gb.Apply(Dark()); gb.Close(); ram.Close(); Console.WriteLine("done " + mode); return 0;
     }
 }
