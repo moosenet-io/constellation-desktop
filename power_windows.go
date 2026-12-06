@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os/exec"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,7 +81,19 @@ func startPowerAndFans() {
 	mFanStat.Disable()
 	mFanAuto = mFans.AddSubMenuItemCheckbox("Automatic (water temperature)", "", true)
 	mFanMax = mFans.AddSubMenuItemCheckbox("Max cooling for 30 minutes", "", false)
-	mFanWin = mFans.AddSubMenuItem("Open fan settings", "")
+	mFanWin = mFans.AddSubMenuItem("Open fan settings file", "")
+	mFanApp := mFans.AddSubMenuItem("Open fan dashboard", "")
+	mFanWidget := mFans.AddSubMenuItem("Show floating widget", "")
+	go func() {
+		for {
+			select {
+			case <-mFanApp.ClickedCh:
+				_ = exec.Command(filepath.Join(fanRoot, "bin", "FanApp.exe")).Start()
+			case <-mFanWidget.ClickedCh:
+				_ = exec.Command(filepath.Join(fanRoot, "bin", "FanApp.exe"), "--widget").Start()
+			}
+		}
+	}()
 	go func() {
 		for {
 			select {

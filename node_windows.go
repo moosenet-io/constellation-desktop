@@ -64,6 +64,7 @@ func startBackground() {
 	_ = os.MkdirAll(p.LogDir(), 0o755)
 	go retireLegacyTask()
 	startPowerAndFans()
+	startSystemModes()
 	go opsRunner()
 	go func() {
 		t := time.NewTicker(60 * time.Second)
