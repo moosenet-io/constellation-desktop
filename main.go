@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"fyne.io/systray"
@@ -42,14 +43,28 @@ var (
 	mCaps    = map[string]*systray.MenuItem{}
 	mNetStat *systray.MenuItem
 	mUpdate  *systray.MenuItem
+	mAutoSt  *systray.MenuItem
+	mStorLoc *systray.MenuItem
+	mStorCap *systray.MenuItem
 	lastIcon string
 	autoSet  bool
 )
 
 func main() {
 	p = newPlatform()
+	if !p.SingleInstance() {
+		return // another tray is already running (login autostart + a manual start)
+	}
 	if err := os.MkdirAll(p.ControlDir(), 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, err)
+	}
+	// Operator 2026-11-29: the tray starts with Windows by default. Only the first run turns it on; after that the
+	// "Start with Windows" menu switch is the operator's choice.
+	if getSetting("autostart", "").s == "" {
+		if msg := p.SetAutostart(true); msg != "" {
+			logLine("autostart: " + msg)
+		}
+		setSetting("autostart", "1")
 	}
 	systray.Run(onReady, func() {})
 }
@@ -81,6 +96,18 @@ func onReady() {
 	for _, c := range p.CapChoices() {
 		mCaps[c] = mRes.AddSubMenuItemCheckbox(capLabel(c), "", false)
 	}
+	buildGameMenu()
+	buildAnnounceMenu()
+	mStor := systray.AddMenuItem("Build storage", "")
+	mStorLoc = mStor.AddSubMenuItem("Location: ...", "")
+	mStorLoc.Disable()
+	mStorCap = mStor.AddSubMenuItem("Size cap: ...", "")
+	mStorCap.Disable()
+	mStorPick := mStor.AddSubMenuItem("Choose build storage folder...", "Move the build VM's disk (applied when no build runs and Game Mode is off)")
+	mStorPrune := mStor.AddSubMenuItem("Prune build files now", "")
+	if !p.StorageSupported() {
+		mStorPick.Disable()
+	}
 	mNet := systray.AddMenuItem("Network", "")
 	mNetStat = mNet.AddSubMenuItem("Tailscale: ...", "")
 	mNetStat.Disable()
@@ -92,6 +119,7 @@ func onReady() {
 	mJobTest := mNet.AddSubMenuItem("Test job server connection", "")
 	systray.AddSeparator()
 
+	mAutoSt = systray.AddMenuItemCheckbox("Start with Windows", "", p.Autostart())
 	mLogs := systray.AddMenuItem("Open logs folder", "")
 	mFolder := systray.AddMenuItem("Open node folder", "")
 	mUpdate = systray.AddMenuItem("Check for updates (v"+version+")", "")
@@ -138,6 +166,18 @@ func onReady() {
 				}
 			case <-mJobTest.ClickedCh:
 				notify(testURL(getSetting("job_server", getSetting("job_server_default", "").s).s))
+			case <-mAutoSt.ClickedCh:
+				on := !p.Autostart()
+				if msg := p.SetAutostart(on); msg != "" {
+					notify(msg)
+				}
+				setSetting("autostart", boolStr(on))
+			case <-mStorPick.ClickedCh:
+				go pickStorage()
+			case <-mStorPrune.ClickedCh:
+				touch("PRUNE_NOW")
+				p.Reconcile()
+				notify("Pruning build files (keeps anything a running build uses)")
 			case <-mLogs.ClickedCh:
 				p.Open(p.LogDir())
 			case <-mFolder.ClickedCh:
@@ -145,6 +185,7 @@ func onReady() {
 			case <-mUpdate.ClickedCh:
 				go func() { notify(checkUpdate(true)) }()
 			case <-mQuit.ClickedCh:
+				announceOffline("tray exited")
 				systray.Quit()
 				return
 			}
@@ -191,22 +232,59 @@ func runnerCh() <-chan struct{} {
 	return mRunner.ClickedCh
 }
 
+// current game picture, read by the status line and the announcer
+var (
+	curGames    []gameProc // games running now (exempt or not)
+	curBlocking []gameProc // the ones that switch Game Mode on
+	gamesMu     sync.Mutex
+)
+
 func autoGame() {
+	gs := p.RunningGames(splitList(getSetting("game_names", "").s), splitList(getSetting("game_ignore", defaultIgnore).s))
+	var blocking []gameProc
+	uniq := map[string]bool{}
+	var running []gameProc
+	for _, g := range gs {
+		if uniq[g.Key] {
+			continue
+		}
+		uniq[g.Key] = true
+		running = append(running, g)
+		if !exempt(g.Key) {
+			blocking = append(blocking, g)
+		}
+	}
+	gamesMu.Lock()
+	changed := len(running) != len(curGames)
+	curGames, curBlocking = running, blocking
+	gamesMu.Unlock()
+	if len(running) > 0 {
+		noteRecent(running)
+		if changed {
+			refreshGameMenu()
+		}
+	}
 	if !getSetting("auto_game", "1").is1() {
 		return
 	}
-	playing := p.GameRunning(splitList(getSetting("game_names", "").s), splitList(getSetting("game_ignore", defaultIgnore).s))
+	playing := len(blocking) > 0
 	game := has("GAME_MODE")
 	if playing && !game {
 		touch("GAME_MODE")
 		autoSet = true
 		p.Reconcile()
-		notify("Game detected: builds and transcodes paused")
+		notify(blocking[0].Name + " started: builds and transcodes paused")
+		announceNow()
 	} else if !playing && game && autoSet {
 		remove("GAME_MODE")
 		autoSet = false
 		p.Reconcile()
-		notify("Game closed: work may resume")
+		if len(running) > 0 {
+			notify(running[0].Name + " is exempt: work may resume")
+		} else {
+			notify("Game closed: work may resume")
+		}
+		announceNow()
 	}
 }
 
@@ -231,6 +309,7 @@ func refresh() {
 	if has("FULL_MODE") && !s.Game {
 		label += " (Full Power)"
 	}
+	label = recordState(st, label, s)
 	mStatus.SetTitle("Status: " + label)
 	job := s.Job
 	if job == "" {
@@ -253,6 +332,13 @@ func refresh() {
 		check(mi, c == s.Caps)
 	}
 	mNetStat.SetTitle("Tailscale: " + s.Net)
+	loc := p.StorageDir()
+	if want := getSetting("build_dir", "").s; want != "" && has("APPLY_STORAGE") && !strings.EqualFold(strings.TrimRight(want, `\/`), strings.TrimRight(loc, `\/`)) {
+		loc += "  ->  " + want + " (pending)"
+	}
+	mStorLoc.SetTitle("Location: " + loc)
+	mStorCap.SetTitle("Size cap: " + getSetting("build_cap_gb", "300").s + " GB, auto-pruned after builds")
+	check(mAutoSt, p.Autostart())
 	if st != lastIcon {
 		setIcon(st)
 		lastIcon = st
@@ -352,4 +438,21 @@ func logLine(s string) {
 		fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.RFC3339), s)
 		f.Close()
 	}
+}
+
+// pickStorage: folder picker -> build_dir setting + APPLY_STORAGE; the reconciler moves the VM disk when it is safe.
+func pickStorage() {
+	start := getSetting("build_dir", p.StorageDir()).s
+	dir := p.PickFolder("Choose where the build VM keeps its disk (fastest drive; capped at "+getSetting("build_cap_gb", "300").s+" GB)", start)
+	if dir == "" {
+		return
+	}
+	setSetting("build_dir", dir)
+	if getSetting("build_cap_gb", "").s == "" {
+		setSetting("build_cap_gb", "300")
+	}
+	touch("APPLY_STORAGE")
+	p.Reconcile()
+	notify("Build storage will move to " + dir + " once no build is running and Game Mode is off")
+	refresh()
 }

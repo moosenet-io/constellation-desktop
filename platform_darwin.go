@@ -179,8 +179,9 @@ func (m *macPlatform) SetCaps(c string) string {
 	return "Resources set to " + capLabel(c) + "; applied when no build is running"
 }
 
-func (m *macPlatform) GameRunning(names, ignore []string) bool {
+func (m *macPlatform) RunningGames(names, ignore []string) []gameProc {
 	o, _ := run("ps", "-axo", "comm=")
+	var out []gameProc
 	for _, l := range strings.Split(strings.ToLower(o), "\n") {
 		skip := false
 		for _, i := range ignore {
@@ -188,19 +189,28 @@ func (m *macPlatform) GameRunning(names, ignore []string) bool {
 				skip = true
 			}
 		}
-		if skip {
+		if skip || l == "" {
 			continue
 		}
 		if strings.Contains(l, "/steamapps/common/") {
-			return true
+			out = append(out, gameFromPath(l, "/"))
+			continue
 		}
 		for _, n := range names {
 			if filepath.Base(l) == n {
-				return true
+				out = append(out, gameFromPath(l, "/"))
 			}
 		}
 	}
-	return false
+	return out
+}
+
+func (m *macPlatform) PickExe(title string) string {
+	o, err := run("osascript", "-e", `POSIX path of (choose file with prompt "`+strings.ReplaceAll(title, `"`, `'`)+`")`)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(o)
 }
 
 func macTailscale() string {
@@ -265,4 +275,53 @@ func (m *macPlatform) ReplaceSelf(bin []byte) error {
 	}
 	go func() { os.Exit(0) }()
 	return nil
+}
+
+// ---- autostart / storage (macOS: login item via LaunchAgent; the VM disk is not moved by the tray)
+func launchAgent() string {
+	h, _ := os.UserHomeDir()
+	return filepath.Join(h, "Library", "LaunchAgents", "io.moosenet.tray.plist")
+}
+func (m *macPlatform) Autostart() bool { _, err := os.Stat(launchAgent()); return err == nil }
+func (m *macPlatform) SetAutostart(on bool) string {
+	if !on {
+		if err := os.Rename(launchAgent(), launchAgent()+".off"); err != nil && !os.IsNotExist(err) {
+			return err.Error()
+		}
+		return ""
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err.Error()
+	}
+	plist := `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>Label</key><string>io.moosenet.tray</string>
+<key>ProgramArguments</key><array><string>` + exe + `</string></array>
+<key>RunAtLoad</key><true/></dict></plist>
+`
+	_ = os.MkdirAll(filepath.Dir(launchAgent()), 0o755)
+	if err := os.WriteFile(launchAgent(), []byte(plist), 0o644); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+func (m *macPlatform) PickFolder(title, start string) string {
+	o, err := run("osascript", "-e", `POSIX path of (choose folder with prompt "`+strings.ReplaceAll(title, `"`, `'`)+`")`)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(o)
+}
+func (m *macPlatform) StorageDir() string     { return "managed by Lima" }
+func (m *macPlatform) StorageSupported() bool { return false }
+func (m *macPlatform) SingleInstance() bool   { return true }
+
+func (m *macPlatform) Prompt(title, label, def string) (string, bool) {
+	q := func(s string) string { return strings.ReplaceAll(s, `"`, `'`) }
+	o, err := run("osascript", "-e", `text returned of (display dialog "`+q(label)+`" default answer "`+q(def)+`" with title "`+q(title)+`")`)
+	if err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(o), true
 }

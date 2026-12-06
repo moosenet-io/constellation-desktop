@@ -65,6 +65,12 @@ func (w *winPlatform) Status() state {
 	if m, _ := filepath.Glob(filepath.Join(w.root, "exchange", "inbox", "*.taken")); len(m) > 0 {
 		s.Job = strings.TrimSuffix(filepath.Base(m[0]), ".taken")
 	}
+	// Door builds (pvf1 -> ssh -> systemd scopes as root) leave no .taken file. Count them the way Controller.ps1
+	// does (any cargo/rustc in the distro = busy), so the tray does not show "Idle" while the VM is pegged.
+	if s.Job == "" && s.VMRunning {
+		s.Job = doorJob(out("wsl.exe", "-d", distro, "-u", "root", "--", "sh", "-c",
+			"c=$(pgrep -c -f '[c]argo|[r]ustc' || true); n=$(systemctl list-units --type=scope --state=running --no-legend --plain 'terminus-build-*' 'run-*' 2>/dev/null | wc -l); echo \"$c $n\""))
+	}
 	s.TdarrRunning = processRunning("tdarr_node.exe")
 	s.Caps = w.readCaps()
 	s.Net = tailscaleState(tailscaleExe())
@@ -113,13 +119,14 @@ func (w *winPlatform) SetCaps(c string) string {
 	return "Resources set to " + capLabel(c) + "; applied when no build is running"
 }
 
-// GameRunning: any process whose image path is inside a Steam library (or named in game_names), minus ignores.
-func (w *winPlatform) GameRunning(names, ignore []string) bool {
+// RunningGames: every process whose image path is inside a Steam library (or named in game_names), minus ignores.
+func (w *winPlatform) RunningGames(names, ignore []string) []gameProc {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return false
+		return nil
 	}
 	defer windows.CloseHandle(snap)
+	var out []gameProc
 	var e windows.ProcessEntry32
 	e.Size = uint32(unsafe.Sizeof(e))
 	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
@@ -135,15 +142,16 @@ func (w *winPlatform) GameRunning(names, ignore []string) bool {
 			continue
 		}
 		if strings.Contains(path, `\steamapps\common\`) {
-			return true
+			out = append(out, gameFromPath(path, `\`))
+			continue
 		}
 		for _, n := range names {
 			if name == n {
-				return true
+				out = append(out, gameFromPath(path, `\`))
 			}
 		}
 	}
-	return false
+	return out
 }
 
 func imagePath(pid uint32) string {

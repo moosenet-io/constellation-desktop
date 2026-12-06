@@ -35,7 +35,12 @@ type Platform interface {
 	FullModeChanged()
 	Status() state
 	Reconcile()
-	GameRunning(names, ignore []string) bool
+	// RunningGames lists running game processes (Steam library or game_names), minus ignores.
+	RunningGames(names, ignore []string) []gameProc
+	// PickExe shows a native file picker for a program; "" when cancelled.
+	PickExe(title string) string
+	// Prompt asks for one line of text; ok=false when cancelled.
+	Prompt(title, label, def string) (string, bool)
 	Tailscale(verb string) string
 	OpenWireGuard()
 	SetJobServer(url string) string
@@ -43,6 +48,16 @@ type Platform interface {
 	Notify(title, msg string)
 	AssetName() string
 	ReplaceSelf(newBin []byte) error
+	// Autostart reports whether the tray starts at login; SetAutostart turns it on or off.
+	Autostart() bool
+	SetAutostart(on bool) string
+	// PickFolder shows a native folder picker; "" when cancelled.
+	PickFolder(title, start string) string
+	// StorageDir is where the build VM's disk lives now; StorageSupported is false where the tray cannot move it.
+	StorageDir() string
+	StorageSupported() bool
+	// SingleInstance returns false when another tray is already running (the caller exits).
+	SingleInstance() bool
 }
 
 //go:embed assets/terminus-32.png
@@ -192,4 +207,16 @@ func exeDir() string {
 		return "."
 	}
 	return filepath.Dir(e)
+}
+
+// doorJob turns "<cargo/rustc count> <build scope count>" into a tray job label, or "" when nothing builds.
+func doorJob(o string) string {
+	var procs, scopes int
+	if _, err := fmt.Sscan(strings.TrimSpace(o), &procs, &scopes); err != nil || procs <= 0 {
+		return ""
+	}
+	if scopes > 1 {
+		return fmt.Sprintf("door builds x%d", scopes)
+	}
+	return "door build"
 }
