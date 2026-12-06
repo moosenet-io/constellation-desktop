@@ -52,6 +52,9 @@ var (
 
 func main() {
 	p = newPlatform()
+	if handleArgs() { // --service / --install-service / --uninstall-service (Windows)
+		return
+	}
 	if !p.SingleInstance() {
 		return // another tray is already running (login autostart + a manual start)
 	}
@@ -119,6 +122,31 @@ func onReady() {
 	mJobTest := mNet.AddSubMenuItem("Test job server connection", "")
 	systray.AddSeparator()
 
+	mSvc := systray.AddMenuItem("Node service: ...", "Keeps the build door's SSH path working (Windows service, runs without the tray)")
+	mSvcInstall := systray.AddMenuItem("Install node service (one admin prompt)", "")
+	if !p.HasOpsRunner() {
+		mSvc.Hide()
+		mSvcInstall.Hide()
+	} else {
+		mSvc.Disable()
+		go func() {
+			for {
+				st := nodeServiceState()
+				mSvc.SetTitle("Node service: " + st)
+				if st == "not installed" {
+					mSvcInstall.Show()
+				} else {
+					mSvcInstall.Hide()
+				}
+				time.Sleep(30 * time.Second)
+			}
+		}()
+		go func() {
+			for range mSvcInstall.ClickedCh {
+				notify(installNodeServiceElevated())
+			}
+		}()
+	}
 	mAutoSt = systray.AddMenuItemCheckbox("Start with Windows", "", p.Autostart())
 	mLogs := systray.AddMenuItem("Open logs folder", "")
 	mFolder := systray.AddMenuItem("Open node folder", "")
@@ -213,6 +241,7 @@ func onReady() {
 			refresh()
 		}
 	}()
+	startBackground() // Windows: hidden ops runner + minute reconciler (no script windows, no scheduled task)
 	go func() {
 		for {
 			if getSetting("auto_update", "1").is1() {

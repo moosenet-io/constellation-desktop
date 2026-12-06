@@ -1,4 +1,4 @@
-# Controller.ps1 -- runs every minute (Task Scheduler, hidden) and makes reality match the flag files in ops\control:
+﻿# Controller.ps1 -- runs every minute (Task Scheduler, hidden) and makes reality match the flag files in ops\control:
 #   RUNNER_OFF  present -> Ops-Runner stopped   (absent -> kept running)
 #   BUILDER_ON  present -> build watcher running (absent -> builder stopped safely)
 #   GAME_MODE   present -> builder stopped safely, whatever BUILDER_ON says (your "I want to play" switch)
@@ -25,7 +25,11 @@ if ((Test-Path $MoveLock) -and (((Get-Date) - (Get-Item $MoveLock).LastWriteTime
 # ---- runner
 $runner = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'Ops-Runner\.ps1' }
 $runnerScript = Get-Item (Join-Path $Root 'Ops-Runner.ps1')
-if (Test-Path (Join-Path $C 'RUNNER_OFF')) {
+$trayRunner = Join-Path $C 'RUNNER_IN_TRAY'
+if ((Test-Path $trayRunner) -and (((Get-Date) - (Get-Item $trayRunner).LastWriteTime).TotalMinutes -lt 3)) {
+  # Constellation Desktop (2026-12-06+) runs the ops runner itself, hidden: retire the old Ops-Runner.ps1 window once idle.
+  if ($runner -and -not (Test-Path (Join-Path $C '.busy'))) { $runner | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Say 'old Ops-Runner window stopped (runner lives in the tray now)' }
+} elseif (Test-Path (Join-Path $C 'RUNNER_OFF')) {
   if ($runner) { $runner | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Say 'runner stopped (RUNNER_OFF)' }
 } else {
   # exactly one runner: a second copy runs every inbox script twice (seen 2026-11-29)
