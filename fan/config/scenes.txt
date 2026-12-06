@@ -24,3 +24,21 @@ wallpaper-afterglow|Afterglow Sample|wallpaper-match|#130907,#5B241D,#D86B43,#FF
 wallpaper-canopy|Canopy Sample|wallpaper-match|#06100D,#164534,#4BBE83,#D7F7B8|runtime-wallpaper|gradient-drift|0.15|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#4BBE83
 wallpaper-mineral|Mineral Sample|wallpaper-match|#0A0C12,#293446,#6B8296,#D5E4EA|runtime-wallpaper|static|0|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#6B8296
 wallpaper-twilight|Twilight Sample|wallpaper-match|#080716,#282150,#6952C5,#A9E5FF|runtime-wallpaper|wave|0.18|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#6952C5
+
+# Codex lane canvasfx-1206 (16 effects)
+tide-jellies|Tide Jellies|ocean|#030815,#06112A,#00B8FF,#C74CFF|fixed|tide-jellies|0.48|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#00B8FF
+lane-packets|Lane Packets|network|#03090E,#07131C,#13E6B7,#6D7CFF|fixed|lane-packets|0.58|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#13E6B7
+corner-conduits|Corner Conduits|geometry|#04050D,#080A1B,#2B9CFF,#DB62FF|fixed|corner-conduits|0.50|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#2B9CFF
+twin-vortex|Twin Vortex|space|#040208,#080510,#764DFF,#F125C7|fixed|twin-vortex|0.42|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#764DFF
+slant-mist|Slant Mist|weather|#080814,#101029,#598DFF,#D3A3FF|fixed|slant-mist|0.40|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#598DFF
+cinder-lift|Cinder Lift|atmosphere|#0C0508,#180A10,#FF5E42,#FFD16A|fixed|cinder-lift|0.45|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#FF5E42
+sky-drift|Sky Drift|sky|#031123,#062346,#238ED9,#BEEBFF|fixed|sky-drift|0.30|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#238ED9
+hex-relay|Hex Relay|network|#02060A,#050C15,#00D7D8,#8E6CFF|fixed|hex-relay|0.46|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#00D7D8
+climbing-worms|Climbing Worms|organic|#030A10,#061421,#22DC91,#6E80FF|fixed|climbing-worms|0.44|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#22DC91
+spark-branches|Spark Branches|electric|#03040A,#070914,#2AC9FF,#BA7CFF|fixed|spark-branches|0.38|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#2AC9FF
+foam-run|Foam Run|ocean|#03101C,#062038,#0A9DD5,#E8FAFF|fixed|foam-run|0.36|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#0A9DD5
+orbit-flock|Orbit Flock|space|#02040D,#05091B,#3165FF,#F4B7FF|fixed|orbit-flock|0.43|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#3165FF
+opposing-bands|Opposing Bands|colour|#080612,#100C25,#00D5D5,#FA59C9|fixed|opposing-bands|0.50|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#00D5D5
+bloom-rings|Bloom Rings|ambient|#050810,#0A1020,#3C9EFF,#F383D4|fixed|bloom-rings|0.34|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#3C9EFF
+ink-current|Ink Current|fluid|#050812,#0A1025,#305BFF,#F15BCB|fixed|ink-current|0.39|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#305BFF
+ring-gateway|Ring Gateway|space|#04020C,#090519,#6849FF,#ED59D5|fixed|ring-gateway|0.43|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#6849FF
