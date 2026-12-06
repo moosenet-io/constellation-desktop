@@ -65,10 +65,12 @@ func (w *winPlatform) Status() state {
 	if m, _ := filepath.Glob(filepath.Join(w.root, "exchange", "inbox", "*.taken")); len(m) > 0 {
 		s.Job = strings.TrimSuffix(filepath.Base(m[0]), ".taken")
 	}
-	// Door builds (pvf1 -> ssh -> systemd scopes as root) leave no .taken file. Count them the way Controller.ps1
+	// Door builds (pvf1 -> ssh -> systemd scopes as root) leave no .taken file. "--exec" matters: with "--", wsl.exe
+	// re-parses the command through the default shell and the "|" in the pgrep pattern became a pipe, so this probe
+	// always came back empty and the tray never said "Building" (fixed 2026-12-06). Count them the way Controller.ps1
 	// does (any cargo/rustc in the distro = busy), so the tray does not show "Idle" while the VM is pegged.
 	if s.Job == "" && s.VMRunning {
-		s.Job = doorJob(out("wsl.exe", "-d", distro, "-u", "root", "--", "sh", "-c",
+		s.Job = doorJob(out("wsl.exe", "-d", distro, "-u", "root", "--exec", "sh", "-c",
 			"c=$(pgrep -c -f '[c]argo|[r]ustc' || true); n=$(systemctl list-units --type=scope --state=running --no-legend --plain 'terminus-build-*' 'run-*' 2>/dev/null | wc -l); echo \"$c $n\""))
 	}
 	s.TdarrRunning = processRunning("tdarr_node.exe")
