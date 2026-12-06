@@ -550,7 +550,7 @@ class Flyout : Form {
         return null;
     }
     float DrawDeviceControls(Graphics g, float y) {
-        float h = 150; RectangleF card = R(Pad, y, W - Pad * 2, h); Card(g, card, false);
+        float h = 182; RectangleF card = R(Pad, y, W - Pad * 2, h); Card(g, card, false);
         Caps(g, "Device control", Muted, Pad + 14, y + 12);
         // GPU style
         float ry = y + 32; Ico(g, "gpu", R(Pad + 14, ry, 18, 18), Pink); Txt(g, "GPU light", fBody, Head, Pad + 40, ry);
@@ -574,6 +574,13 @@ class Flyout : Form {
         // SteelSeries
         ry += 32; Ico(g, "sys", R(Pad + 14, ry, 18, 18), Pink); Txt(g, "Keyboard · mouse · audio", fBody, Head, Pad + 40, ry);
         TextR(g, "SteelSeries takeover in progress", fSmall, Muted, W - Pad - 14, ry + 2);
+        // Remote play host (on demand, not at boot): flag file read by the lighting engine's app sets
+        ry += 32; Ico(g, "gpu", R(Pad + 14, ry, 18, 18), Amber); Txt(g, "Remote play", fBody, Head, Pad + 40, ry);
+        bool rp = File.Exists(St("remote-play-on")); string rps = G(Kv(St("appsets-status.txt")), "remote-play", "off"); cx = Pad + 130;
+        foreach (string[] o in new[] { new[] { "on", "On" }, new[] { "off", "Off" } }) {
+            float cw = g.MeasureString(o[1], fSmall).Width / S + 14; RectangleF r = R(cx, ry - 2, cw, 22); bool want = o[0] == "on"; Chip(g, r, o[1], rp == want, Hover(r));
+            hits.Add(new Hit { R = r, Click = delegate { try { if (want) File.WriteAllText(St("remote-play-on"), DateTime.Now.ToString("s")); else File.Delete(St("remote-play-on")); } catch (Exception) { } } }); cx += cw + 4; }
+        TextR(g, rps == "on" ? "Parsec hosting" : rp ? "starting…" : "starts only when on", fSmall, Muted, W - Pad - 14, ry + 2);
         return y + h;
     }
 

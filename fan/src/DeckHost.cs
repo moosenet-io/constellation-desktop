@@ -25,11 +25,11 @@ using HidSharp;
 
 // ---------------------------------------------------------------- minimal RFC 6455 WebSocket server (text frames only)
 class WsConn {
-    public TcpClient Tcp; public NetworkStream S; public string PluginUuid; readonly object wlock = new object();
+    public TcpClient Tcp; public NetworkStream S; public string PluginUuid, RequestHead, PiCtx, PiPlugin; readonly object wlock = new object();
     public bool Handshake() {
         StringBuilder sb = new StringBuilder(); byte[] one = new byte[1];
         while (!sb.ToString().EndsWith("\r\n\r\n")) { if (S.Read(one, 0, 1) <= 0) return false; sb.Append((char)one[0]); if (sb.Length > 16384) return false; }
-        string key = null; foreach (string line in sb.ToString().Split(new[] { "\r\n" }, StringSplitOptions.None)) if (line.StartsWith("Sec-WebSocket-Key:", StringComparison.OrdinalIgnoreCase)) key = line.Substring(18).Trim();
+        RequestHead = sb.ToString(); string key = null; foreach (string line in sb.ToString().Split(new[] { "\r\n" }, StringSplitOptions.None)) if (line.StartsWith("Sec-WebSocket-Key:", StringComparison.OrdinalIgnoreCase)) key = line.Substring(18).Trim();
         if (key == null) return false;
         string acc; using (SHA1 sha = SHA1.Create()) acc = Convert.ToBase64String(sha.ComputeHash(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
         byte[] resp = Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acc + "\r\n\r\n");
@@ -150,16 +150,78 @@ static class DeckHost {
             byte[] bytes = null;
             if (src.StartsWith("data:")) {
                 int comma = src.IndexOf(','); string meta = src.Substring(0, comma); string body = src.Substring(comma + 1);
-                if (meta.Contains("svg")) { imgCache[src] = null; return null; }   // SVG: title-only (rasteriser is a later step)
                 bytes = meta.Contains("base64") ? Convert.FromBase64String(body) : Encoding.UTF8.GetBytes(Uri.UnescapeDataString(body));
-            } else if (File.Exists(src)) {
-                if (src.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) { imgCache[src] = null; return null; }
-                bytes = File.ReadAllBytes(src);
+                if (meta.Contains("svg")) { a = SvgAnim(Encoding.UTF8.GetString(bytes)); imgCache[src] = a; return a; }
+            } else if (src.TrimStart().StartsWith("<svg") || src.TrimStart().StartsWith("<?xml")) { a = SvgAnim(src); imgCache[src] = a; return a; }
+            else {
+                string f = ResolveImg(src);
+                if (f != null && f.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) { a = SvgAnim(File.ReadAllText(f)); imgCache[src] = a; return a; }
+                if (f != null) bytes = File.ReadAllBytes(f);
             }
             if (bytes != null) a = Decode(bytes);
         } catch (Exception e) { Log("image " + (src.Length > 60 ? src.Substring(0, 60) : src) + ": " + e.Message); }
         if (imgCache.Count > 400) imgCache.Clear();
         imgCache[src] = a; return a;
+    }
+    static Anim SvgAnim(string svg) {
+        try { Bitmap b = SvgLite.Render(svg, 96); if (b == null) return null; Anim a = new Anim(); a.Frames.Add(b); a.Delays.Add(1000); return a; }
+        catch (Exception e) { Log("svg: " + e.Message); return null; }
+    }
+    // a path as plugins/manifests give it: maybe without extension; prefer the @2x bitmap, then svg
+    static string ResolveImg(string src) {
+        if (string.IsNullOrEmpty(src)) return null;
+        foreach (string c in new[] { src, src + "@2x.png", src + ".png", src + ".svg", src + ".gif", src + ".jpg" }) { try { if (File.Exists(c)) return c; } catch (Exception) { } }
+        return null;
+    }
+    // default key icon when the profile has no custom image: plugin manifest (if readable) else a best name match in the plugin folder
+    static Dictionary<string, string> defIcon = new Dictionary<string, string>();
+    static string DefaultIcon(DAction a) {
+        string key = a.Uuid + "#" + a.State; string hit; if (defIcon.TryGetValue(key, out hit)) return hit; hit = null;
+        try {
+            string pu = PluginOf(a); string dir;
+            if (pu == null || !pluginDirs.TryGetValue(pu, out dir)) {   // built-in action: Elgato's own plugin folders in the install dir
+                dir = null; string bi = @"C:\Program Files\Elgato\StreamDeck\Plugins";
+                for (string u = a.Uuid; u.Contains("."); u = u.Substring(0, u.LastIndexOf('.'))) { string d = Path.Combine(bi, u + ".sdPlugin"); if (Directory.Exists(d)) { dir = d; pu = u; break; } }
+                if (dir == null) { defIcon[key] = null; return null; }
+            }
+            string mf = Path.Combine(dir, "manifest.json"); string txt = File.Exists(mf) ? File.ReadAllText(mf) : "";
+            if (txt.TrimStart().StartsWith("{")) {
+                Dictionary<string, object> m = Js.Deserialize<Dictionary<string, object>>(txt);
+                foreach (object o in (O(m, "Actions") as System.Collections.ArrayList) ?? new System.Collections.ArrayList()) {
+                    Dictionary<string, object> ac = o as Dictionary<string, object>; if (ac == null || !string.Equals(S(ac, "UUID"), a.Uuid, StringComparison.OrdinalIgnoreCase)) continue;
+                    System.Collections.ArrayList sts = O(ac, "States") as System.Collections.ArrayList; string img = null;
+                    if (sts != null && sts.Count > 0) { Dictionary<string, object> st = sts[Math.Max(0, Math.Min(sts.Count - 1, a.State))] as Dictionary<string, object>; if (st != null) img = S(st, "Image"); }
+                    if (img == null) img = S(ac, "Icon");
+                    if (img != null) hit = ResolveImg(Path.Combine(dir, img.Replace('/', '\\')));
+                }
+            }
+            if (hit == null) hit = GuessIcon(dir, pu, a);
+        } catch (Exception e) { Log("default icon " + a.Uuid + ": " + e.Message); }
+        defIcon[key] = hit; return hit;
+    }
+    static string Norm(string x) { StringBuilder b = new StringBuilder(); foreach (char ch in x.ToLowerInvariant()) if (char.IsLetterOrDigit(ch)) b.Append(ch); return b.ToString(); }
+    static string GuessIcon(string dir, string pluginUuid, DAction a) {
+        string suffix = a.Uuid.StartsWith(pluginUuid + ".", StringComparison.OrdinalIgnoreCase) ? a.Uuid.Substring(pluginUuid.Length + 1) : a.Uuid.Substring(a.Uuid.LastIndexOf('.') + 1);
+        string pname = pluginUuid.Substring(pluginUuid.LastIndexOf('.') + 1).ToLowerInvariant();
+        List<string> toks = new List<string>();
+        foreach (string t in suffix.ToLowerInvariant().Split('.', '-', '_')) {
+            string u = t; if (u.StartsWith(pname) && u.Length > pname.Length) u = u.Substring(pname.Length);
+            u = u.Replace("voltoggle", "volumemute").Replace("vol", "volume").Replace("volumeume", "volume");
+            if (u != "") toks.Add(Norm(u));
+        }
+        if (toks.Count == 0) return null;
+        string best = null; int bestScore = int.MaxValue;
+        foreach (string f in Directory.GetFiles(dir, "*.*", SearchOption.AllDirectories)) {
+            string ext = Path.GetExtension(f).ToLowerInvariant(); if (ext != ".png" && ext != ".svg") continue;
+            string rel = f.Substring(dir.Length).ToLowerInvariant(); if (rel.Contains("node_modules") || rel.Contains("\\pi\\") || rel.Contains("setup") || rel.Contains("@2x")) continue;
+            string n = Norm(Path.ChangeExtension(rel, null)); if (n.Contains("category") || n.Contains("plugin") || n.Contains("marketplace")) continue;
+            if (!toks.All(t => n.Contains(t))) continue;
+            int score = n.Length * 2 + (n.EndsWith(a.State.ToString()) ? -6 : 0) + (rel.Contains("action") || rel.Contains("icon") ? -3 : 0);
+            if (score < bestScore) { bestScore = score; best = f; }
+        }
+        if (best == null) foreach (string c in new[] { "icon.png", "Images\\icon.png", "imgs\\icon.png" }) { string f = Path.Combine(dir, c); if (File.Exists(f)) { best = f; break; } }
+        if (best != null && best.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) { string x2 = best.Substring(0, best.Length - 4) + "@2x.png"; if (File.Exists(x2)) best = x2; }
+        return best;
     }
     static Anim Decode(byte[] bytes) {
         Anim a = new Anim();
@@ -198,6 +260,7 @@ static class DeckHost {
                     Dictionary<string, object> st = StateOf(a);
                     string img = null; string ov; if (a.ImgByState.TryGetValue(a.State, out ov)) img = ov; else if (a.ImgOverride != null) img = a.ImgOverride;
                     if (img == null && S(st, "Image") != null) img = Path.Combine(a.PageDir, S(st, "Image").Replace('/', '\\'));
+                    if (img == null) img = DefaultIcon(a);
                     Anim an = LoadImage(img);
                     if (an != null && an.Frames.Count > 0) { int f = frame % an.Frames.Count; g.DrawImage(an.Frames[f], 0, 0, 96, 96); if (an.Frames.Count > 1) delay = an.Delays[f]; }
                     else if (!(st.ContainsKey("Title") || a.TitleOverride != null)) { using (SolidBrush br = new SolidBrush(Color.FromArgb(28, 24, 56))) g.FillRectangle(br, 4, 4, 88, 88); }
@@ -270,7 +333,7 @@ static class DeckHost {
         try {
             ProcessStartInfo si = null;
             if (code != null) si = new ProcessStartInfo(code, args) { WorkingDirectory = Path.GetDirectoryName(code) };
-            else if (js != null) { string node = NodeExe(); if (node != null) si = new ProcessStartInfo(node, "\"" + js + "\" " + args) { WorkingDirectory = Path.GetDirectoryName(js) }; }
+            else if (js != null) { string node = NodeExe(); if (node != null) si = new ProcessStartInfo(node, "\"" + js + "\" " + args) { WorkingDirectory = dir }; }   // node plugins run from the plugin root (the SDK reads ./manifest.json) }
             else if (html != null) si = HtmlHost(uuid, html);
             if (si == null) { Log("plugin " + uuid + ": no runnable code (html/node runtime missing?)"); return p; }
             si.UseShellExecute = false; si.CreateNoWindow = true;
@@ -310,21 +373,23 @@ static class DeckHost {
                 Thread ct = new Thread(delegate () { Serve(c); }); ct.IsBackground = true; ct.Start();
             }
         }); t.IsBackground = true; t.Start();
-        Log("SDK host on 127.0.0.1:" + port);
+        Log("SDK host on 127.0.0.1:" + port); try { File.WriteAllText(Path.Combine(Root, "state", "deck-pi-url.txt"), "http://127.0.0.1:" + port + "/pi"); } catch (Exception) { }
     }
     static void Serve(TcpClient c) {
         WsConn w = new WsConn { Tcp = c, S = c.GetStream() };
         try {
-            if (!w.Handshake()) return;
+            if (!w.Handshake()) { if (w.RequestHead != null && w.RequestHead.StartsWith("GET ")) PiHttp.Handle(w); try { c.Close(); } catch (Exception) { } return; }
             while (true) { string m = w.Receive(); if (m == null) break; try { OnMessage(w, m); } catch (Exception e) { Log("msg: " + e.Message); } }
         } catch (Exception) { }
         if (w.PluginUuid != null) Log("plugin disconnected: " + w.PluginUuid);
+        if (w.PiCtx != null) { lock (piConns) { WsConn cw; if (piConns.TryGetValue(w.PiCtx, out cw) && cw == w) piConns.Remove(w.PiCtx); } DAction pa = FindCtx(w.PiCtx); if (pa != null) SendTo(pa, "propertyInspectorDidDisappear"); }
     }
     static DAction FindCtx(string ctx) {
         lock (pageLock) { if (cur != null) foreach (DAction a in cur.Keys) if (a != null && a.Context == ctx) return a; }
         DAction r; return allCtx.TryGetValue(ctx ?? "", out r) ? r : null;
     }
     static Dictionary<string, DAction> allCtx = new Dictionary<string, DAction>();
+    public static Dictionary<string, WsConn> piConns = new Dictionary<string, WsConn>();
     static void OnMessage(WsConn w, string json) {
         Dictionary<string, object> m = Js.Deserialize<Dictionary<string, object>>(json); string ev = S(m, "event"); string ctx = S(m, "context");
         Dictionary<string, object> pl = O(m, "payload") as Dictionary<string, object>;
@@ -332,19 +397,32 @@ static class DeckHost {
             if (ev == "registerPlugin") { w.PluginUuid = S(m, "uuid"); Plugin p = EnsurePlugin(w.PluginUuid); p.Conn = w; Log("plugin registered: " + w.PluginUuid);
                 w.Send(Js.Serialize(new Dictionary<string, object> { { "event", "deviceDidConnect" }, { "device", DeviceId }, { "deviceInfo", new Dictionary<string, object> { { "name", "Stream Deck XL" }, { "type", 2 }, { "size", new Dictionary<string, object> { { "columns", 8 }, { "rows", 4 } } } } } }));
                 Appear(w.PluginUuid, true); }
+            else { w.PiCtx = S(m, "uuid"); DAction pa = FindCtx(w.PiCtx); w.PiPlugin = pa == null ? null : PluginOf(pa); lock (piConns) piConns[w.PiCtx] = w;
+                Log("settings page open: " + (pa == null ? w.PiCtx : pa.Uuid)); if (pa != null) SendTo(pa, "propertyInspectorDidAppear"); }
             return;
         }
         DAction a = FindCtx(ctx);
         switch (ev) {
             case "setTitle": if (a != null) { string t = pl == null ? null : S(pl, "title"); object st = O(pl, "state"); if (st != null) a.TitleByState[Convert.ToInt32(st)] = t; else { a.TitleOverride = t; a.TitleByState.Clear(); } Dirty(a); } break;
-            case "setImage": if (a != null) { string im = pl == null ? null : S(pl, "image"); object st = O(pl, "state"); if (st != null) { if (im == null) a.ImgByState.Remove(Convert.ToInt32(st)); else a.ImgByState[Convert.ToInt32(st)] = im; } else { a.ImgOverride = string.IsNullOrEmpty(im) ? null : im; a.ImgByState.Clear(); } Dirty(a); } break;
+            case "setImage": if (a != null) { string im = pl == null ? null : S(pl, "image"); if (im == "") im = null; if (im != null && !im.StartsWith("data:") && !im.TrimStart().StartsWith("<") && !Path.IsPathRooted(im) && w.PluginUuid != null && pluginDirs.ContainsKey(w.PluginUuid)) im = Path.Combine(pluginDirs[w.PluginUuid], im.Replace('/', '\\')); object st = O(pl, "state"); if (st != null) { if (im == null) a.ImgByState.Remove(Convert.ToInt32(st)); else a.ImgByState[Convert.ToInt32(st)] = im; } else { a.ImgOverride = string.IsNullOrEmpty(im) ? null : im; a.ImgByState.Clear(); } Dirty(a); } break;
             case "setState": if (a != null && pl != null) { a.State = Convert.ToInt32(O(pl, "state")); Dirty(a); } break;
             case "showOk": case "showAlert": if (a != null) { a.Flash = DateTime.Now; a.FlashOk = ev == "showOk"; Dirty(a); } break;
-            case "setSettings": if (a != null && pl != null) { a.Settings = pl; lock (store) StoreSection("settings")[a.Context] = pl; SaveStore(); } break;
+            case "setSettings": if (a != null && pl != null) { a.Settings = pl; lock (store) StoreSection("settings")[a.Context] = pl; SaveStore();
+                    if (w.PiCtx != null) SendTo(a, "didReceiveSettings"); else { WsConn pc; lock (piConns) piConns.TryGetValue(a.Context, out pc); if (pc != null) pc.Send(Js.Serialize(Ev("didReceiveSettings", a, null))); } } break;
             case "getSettings": if (a != null) w.Send(Js.Serialize(Ev("didReceiveSettings", a, null))); break;
-            case "setGlobalSettings": lock (store) StoreSection("global")[ctx ?? w.PluginUuid ?? "?"] = pl; SaveStore(); break;
-            case "getGlobalSettings": { object g; lock (store) StoreSection("global").TryGetValue(ctx ?? w.PluginUuid ?? "?", out g); w.Send(Js.Serialize(new Dictionary<string, object> { { "event", "didReceiveGlobalSettings" }, { "payload", new Dictionary<string, object> { { "settings", g ?? new Dictionary<string, object>() } } } })); break; }
-            case "openUrl": try { Process.Start(new ProcessStartInfo(S(pl, "url")) { UseShellExecute = true }); } catch (Exception) { } break;
+            case "setGlobalSettings": { string gk = w.PiPlugin ?? w.PluginUuid ?? ctx ?? "?"; lock (store) StoreSection("global")[gk] = pl; SaveStore();
+                    string gmsg = Js.Serialize(new Dictionary<string, object> { { "event", "didReceiveGlobalSettings" }, { "payload", new Dictionary<string, object> { { "settings", pl ?? new Dictionary<string, object>() } } } });
+                    if (w.PiCtx != null) { Plugin gp; if (plugins.TryGetValue(gk, out gp) && gp.Conn != null) gp.Conn.Send(gmsg); }
+                    else { List<WsConn> l; lock (piConns) l = piConns.Values.Where(x => x.PiPlugin == gk).ToList(); foreach (WsConn x in l) x.Send(gmsg); }
+                    break; }
+            case "getGlobalSettings": { object g; lock (store) StoreSection("global").TryGetValue(w.PiPlugin ?? w.PluginUuid ?? ctx ?? "?", out g); w.Send(Js.Serialize(new Dictionary<string, object> { { "event", "didReceiveGlobalSettings" }, { "payload", new Dictionary<string, object> { { "settings", g ?? new Dictionary<string, object>() } } } })); break; }
+            case "sendToPlugin": { string pu = w.PiPlugin ?? (a == null ? null : PluginOf(a)); Plugin tp; if (pu != null && plugins.TryGetValue(pu, out tp) && tp.Conn != null)
+                    tp.Conn.Send(Js.Serialize(new Dictionary<string, object> { { "action", S(m, "action") ?? (a == null ? null : a.Uuid) }, { "event", "sendToPlugin" }, { "context", ctx }, { "payload", pl ?? new Dictionary<string, object>() } })); break; }
+            case "sendToPropertyInspector": { WsConn pc; lock (piConns) piConns.TryGetValue(ctx ?? "", out pc);
+                    if (pc != null) pc.Send(Js.Serialize(new Dictionary<string, object> { { "action", S(m, "action") ?? (a == null ? null : a.Uuid) }, { "event", "sendToPropertyInspector" }, { "context", ctx }, { "payload", pl ?? new Dictionary<string, object>() } })); break; }
+            case "openUrl": { string url = S(pl, "url"); Log("openUrl " + (w.PiPlugin ?? w.PluginUuid) + ": " + (url != null && url.Length > 120 ? url.Substring(0, 120) + "…" : url));
+                    try { File.AppendAllText(Path.Combine(Root, "state", "deck-openurl.txt"), DateTime.Now.ToString("s") + " " + (w.PiPlugin ?? w.PluginUuid) + " " + url + "\r\n"); } catch (Exception) { }
+                    try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception) { } break; }
             case "logMessage": Log("[" + w.PluginUuid + "] " + S(pl, "message")); break;
             case "switchToProfile": break;
         }
@@ -420,6 +498,84 @@ static class DeckHost {
     }
     static DPage First(DProfile p) { DPage pg; if (p.DefaultPage != null && p.Pages.TryGetValue(p.DefaultPage, out pg)) return pg; return PageByIndex(p, 1) ?? p.Pages.Values.FirstOrDefault(); }
 
+    // ---------------- property inspectors (plugin settings pages) over local HTTP ----------------
+    // http://127.0.0.1:<port>/pi lists the keys; each opens the plugin's own settings page, connected back to this host.
+    static class PiHttp {
+        public static void Handle(WsConn w) {
+            try {
+                string first = w.RequestHead.Split('\r')[0]; string target = first.Split(' ')[1];
+                string path = target, query = ""; int q = target.IndexOf('?'); if (q >= 0) { path = target.Substring(0, q); query = target.Substring(q + 1); }
+                Dictionary<string, string> qs = new Dictionary<string, string>(); foreach (string kv in query.Split('&')) { int e = kv.IndexOf('='); if (e > 0) qs[Uri.UnescapeDataString(kv.Substring(0, e))] = Uri.UnescapeDataString(kv.Substring(e + 1).Replace('+', ' ')); }
+                path = Uri.UnescapeDataString(path);
+                if (path == "/" || path == "/pi") { Reply(w, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(Hub())); return; }
+                if (path == "/pi/open") {
+                    DAction a = qs.ContainsKey("ctx") ? FindCtx(qs["ctx"]) : null; if (a == null) { Reply(w, 404, "text/plain", Encoding.UTF8.GetBytes("no such key")); return; }
+                    string pu = PluginOf(a), dir, pi = null; if (pu == null || !PluginDirs().TryGetValue(pu, out dir)) { Reply(w, 404, "text/plain", Encoding.UTF8.GetBytes("built-in action: no settings page")); return; }
+                    pi = PiPath(dir, a); if (pi == null) { Reply(w, 404, "text/plain", Encoding.UTF8.GetBytes("this plugin has no settings page")); return; }
+                    string rel = pi.Substring(dir.Length).TrimStart('\\').Replace('\\', '/');
+                    Redirect(w, "/p/" + Uri.EscapeDataString(pu) + "/" + string.Join("/", rel.Split('/').Select(Uri.EscapeDataString)) + "?ctx=" + Uri.EscapeDataString(a.Context)); return;
+                }
+                if (path.StartsWith("/p/")) {
+                    string rest = path.Substring(3); int sl = rest.IndexOf('/'); if (sl < 0) { Reply(w, 404, "text/plain", new byte[0]); return; }
+                    string pu = rest.Substring(0, sl), rel = rest.Substring(sl + 1), dir; if (!PluginDirs().TryGetValue(pu, out dir)) { Reply(w, 404, "text/plain", new byte[0]); return; }
+                    string full = Path.GetFullPath(Path.Combine(dir, rel.Replace('/', '\\'))); if (!full.StartsWith(Path.GetFullPath(dir), StringComparison.OrdinalIgnoreCase) || !File.Exists(full)) { Reply(w, 404, "text/plain", new byte[0]); return; }
+                    byte[] body = File.ReadAllBytes(full); string ext = Path.GetExtension(full).ToLowerInvariant();
+                    if ((ext == ".html" || ext == ".htm") && qs.ContainsKey("ctx")) {
+                        DAction a = FindCtx(qs["ctx"]);
+                        if (a != null) {
+                            Dictionary<string, object> ai = Ev("willAppear", a, null); ai.Remove("event");
+                            string inject = "<script>window.addEventListener('load',function(){setTimeout(function(){var f=window.connectElgatoStreamDeckSocket||window.connectSocket;if(f){f(" + port + "," + Js.Serialize(a.Context) + ",'registerPropertyInspector'," + Js.Serialize(InfoJson(pu)) + "," + Js.Serialize(Js.Serialize(ai)) + ");}else{document.body.insertAdjacentHTML('afterbegin','<p style=\"color:red\">MooseNet: no connect function on this page</p>');}},50);});</script>"
+                                + "<style>body{background:#2d2d2d;color:#ddd;min-height:100vh}</style>";
+                            string html = Encoding.UTF8.GetString(body); int bi = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
+                            html = bi >= 0 ? html.Substring(0, bi) + inject + html.Substring(bi) : html + inject; body = Encoding.UTF8.GetBytes(html);
+                        }
+                    }
+                    Reply(w, 200, Mime(ext), body); return;
+                }
+                Reply(w, 404, "text/plain", Encoding.UTF8.GetBytes("not found"));
+            } catch (Exception e) { Log("pi http: " + e.Message); }
+        }
+        static string PiPath(string dir, DAction a) {
+            string mf = Path.Combine(dir, "manifest.json"); string txt = File.Exists(mf) ? File.ReadAllText(mf) : "";
+            if (txt.TrimStart().StartsWith("{")) {
+                Dictionary<string, object> m = Js.Deserialize<Dictionary<string, object>>(txt); string pi = S(m, "PropertyInspectorPath");
+                foreach (object o in (O(m, "Actions") as ArrayList) ?? new ArrayList()) { Dictionary<string, object> ac = o as Dictionary<string, object>; if (ac != null && string.Equals(S(ac, "UUID"), a.Uuid, StringComparison.OrdinalIgnoreCase) && S(ac, "PropertyInspectorPath") != null) pi = S(ac, "PropertyInspectorPath"); }
+                if (pi != null) { string f = Path.Combine(dir, pi.Replace('/', '\\')); if (File.Exists(f)) return f; }
+            }
+            // encrypted manifest: best html match under a property-inspector folder
+            string suffix = a.Uuid.Substring(a.Uuid.LastIndexOf('.') + 1).ToLowerInvariant(); string best = null; int bs = int.MaxValue;
+            foreach (string f in Directory.GetFiles(dir, "*.htm*", SearchOption.AllDirectories)) {
+                string rel = f.Substring(dir.Length).ToLowerInvariant(); if (rel.Contains("node_modules")) continue;
+                bool piDir = rel.Contains("propertyinspector") || rel.Contains("\\pi\\") || rel.Contains("inspector") || rel.Contains("\\ui\\");
+                if (!piDir) continue; string n = Norm(Path.GetFileNameWithoutExtension(rel));
+                int score = rel.Length + (n == Norm(suffix) || Norm(suffix).Contains(n) && n.Length > 3 || n.Contains(Norm(suffix)) ? -200 : 0) + (rel.Contains("setup") ? 100 : 0);
+                if (score < bs) { bs = score; best = f; }
+            }
+            return best;
+        }
+        static string Hub() {
+            StringBuilder b = new StringBuilder("<!doctype html><html><head><meta charset='utf-8'><title>MooseNet deck - plugin settings</title><style>body{font-family:Segoe UI,sans-serif;background:#0D0B1A;color:#B9B4D0;margin:24px}h1{color:#F3F0FF;font-weight:600}a{color:#2BE7DF}td{padding:6px 12px;border-bottom:1px solid #432566}.m{color:#77718F}</style></head><body><h1>Stream Deck plugin settings</h1><p class='m'>Open a key's settings to sign in or configure it. Changes apply live.</p><table>");
+            HashSet<string> seen = new HashSet<string>();
+            List<DAction> list = new List<DAction>(); lock (pageLock) { if (cur != null) list.AddRange(cur.Keys.Where(x => x != null)); } list.AddRange(allCtx.Values);
+            foreach (DAction a in list) {
+                if (!seen.Add(a.Context)) continue; string pu = PluginOf(a); if (pu == null) continue;
+                Plugin p; bool live = plugins.TryGetValue(pu, out p) && p.Conn != null;
+                string title = S(StateOf(a), "Title"); b.Append("<tr><td>" + System.Net.WebUtility.HtmlEncode(string.IsNullOrEmpty(title) ? a.Uuid.Substring(a.Uuid.LastIndexOf('.') + 1) : title.Replace("\n", " ")) + "</td><td class='m'>" + System.Net.WebUtility.HtmlEncode(a.Uuid) + "</td><td>" + (live ? "running" : "<span class='m'>not running</span>") + "</td><td><a href='/pi/open?ctx=" + Uri.EscapeDataString(a.Context) + "'>settings</a></td></tr>");
+            }
+            return b.Append("</table></body></html>").ToString();
+        }
+        static string Mime(string ext) {
+            switch (ext) { case ".html": case ".htm": return "text/html; charset=utf-8"; case ".js": case ".mjs": return "text/javascript"; case ".css": return "text/css"; case ".json": return "application/json";
+                case ".png": return "image/png"; case ".svg": return "image/svg+xml"; case ".jpg": case ".jpeg": return "image/jpeg"; case ".gif": return "image/gif"; case ".woff": return "font/woff"; case ".woff2": return "font/woff2"; case ".ttf": return "font/ttf"; }
+            return "application/octet-stream";
+        }
+        static void Reply(WsConn w, int code, string type, byte[] body) {
+            byte[] h = Encoding.ASCII.GetBytes("HTTP/1.1 " + code + (code == 200 ? " OK" : " Not Found") + "\r\nContent-Type: " + type + "\r\nContent-Length: " + body.Length + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
+            w.S.Write(h, 0, h.Length); w.S.Write(body, 0, body.Length); w.S.Flush();
+        }
+        static void Redirect(WsConn w, string to) { byte[] h = Encoding.ASCII.GetBytes("HTTP/1.1 302 Found\r\nLocation: " + to + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); w.S.Write(h, 0, h.Length); w.S.Flush(); }
+    }
+
     // ---------------- main ----------------
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -454,6 +610,18 @@ static class DeckHost {
             if ((DateTime.Now - lastState).TotalSeconds > 1) {
                 lastState = DateTime.Now;
                 if (!force && Process.GetProcessesByName("StreamDeck").Length > 0) { Log("Elgato app started - handing the deck back"); break; }
+                // debug: state\deck-dump -> state\deck-sheet.png (what each key shows, as the user sees it)
+                if (File.Exists(Path.Combine(Root, "state", "deck-dump"))) {
+                    try { File.Delete(Path.Combine(Root, "state", "deck-dump")); DPage dp; lock (pageLock) dp = cur;
+                          using (Bitmap sheet = new Bitmap(8 * 100, 4 * 100)) { using (Graphics sg = Graphics.FromImage(sheet)) { sg.Clear(Color.FromArgb(40, 40, 40));
+                              for (int k = 0; k < 32; k++) { int dd; byte[] jb = Render(dp.Keys[k], frame[k], false, out dd); using (MemoryStream ms = new MemoryStream(jb)) using (Bitmap kb = new Bitmap(ms)) { kb.RotateFlip(RotateFlipType.Rotate180FlipNone); sg.DrawImage(kb, (k % 8) * 100 + 2, (k / 8) * 100 + 2, 96, 96); } } }
+                              sheet.Save(Path.Combine(Root, "state", "deck-sheet.png"), ImageFormat.Png); }
+                          List<string> info = new List<string>();
+                          for (int k = 0; k < 32; k++) { DAction ka = dp.Keys[k]; if (ka == null) continue; string ov2; string src = ka.ImgByState.TryGetValue(ka.State, out ov2) ? ov2 : ka.ImgOverride;
+                              info.Add(k + " " + ka.Uuid + " state=" + ka.State + " src=" + (src == null ? "-" : src.Length > 400 ? src.Substring(0, 400) : src) + " default=" + DefaultIcon(ka)); }
+                          File.WriteAllLines(Path.Combine(Root, "state", "deck-sheet.txt"), info.ToArray());
+                          Log("deck sheet written"); } catch (Exception e) { Log("dump: " + e.Message); }
+                }
                 // profile picked in the tray panel
                 try { string wantProf = File.Exists(Path.Combine(Root, "state", "deck-profile.txt")) ? File.ReadAllText(Path.Combine(Root, "state", "deck-profile.txt")).Trim() : "";
                       if (wantProf != "" && wantProf != lastPick) { lastPick = wantProf; DProfile wp = profiles.Values.FirstOrDefault(pr => string.Equals(pr.Name, wantProf, StringComparison.OrdinalIgnoreCase)); if (wp != null) { folderStack.Clear(); Show(wp, First(wp)); } } } catch (Exception) { }
