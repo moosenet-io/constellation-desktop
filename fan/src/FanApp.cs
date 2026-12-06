@@ -394,7 +394,7 @@ static class FanApp {
     static void Main(string[] args) {
         Application.EnableVisualStyles();
         if (args.Length > 0 && args[0] == "--flyout") { Flyout.Run(args.Length > 1 ? args[1] : "left"); return; }
-        if (args.Length > 1 && args[0] == "--flyout-shot") { Flyout.Shot(args[1]); return; }
+        if (args.Length > 1 && args[0] == "--flyout-shot") { int sk = -1; if (args.Length > 3) int.TryParse(args[3], out sk); Flyout.Shot(args[1], args.Length > 2 ? args[2] : "left", sk); return; }
         if (args.Length > 0 && args[0] == "--widget") {
             bool first; System.Threading.Mutex mx = new System.Threading.Mutex(true, "MooseNetFanWidget", out first); if (!first) return;
             Application.Run(new BubbleWidget()); GC.KeepAlive(mx); return;

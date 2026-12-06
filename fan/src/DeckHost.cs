@@ -432,11 +432,21 @@ static class DeckHost {
         if (!force && Process.GetProcessesByName("StreamDeck").Length > 0) { Log("Elgato app running - deck host not started"); return 2; }
         try { store = File.Exists(StorePath) ? Js.Deserialize<Dictionary<string, object>>(File.ReadAllText(StorePath)) : null; } catch (Exception) { } if (store == null) store = new Dictionary<string, object>();
         LoadProfiles(); if (!Open()) { Log("no Stream Deck"); return 1; }
+        // Volume Controller actions need Elgato's audio server; it is no longer a startup app, so start it on demand.
+        try {
+            string vw = @"C:\Program Files\Elgato\Volume Controller\ElgatoAudioControlServerWatcher.exe";
+            if (File.Exists(vw) && Process.GetProcessesByName("ElgatoAudioControlServer").Length == 0 && Process.GetProcessesByName("ElgatoAudioControlServerWatcher").Length == 0) {
+                Process.Start(new ProcessStartInfo(vw) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(vw) });
+                Log("started Elgato audio server (volume controller)");
+            }
+        } catch (Exception ex) { Log("audio server start failed: " + ex.Message); }
         Listen();
         string startName = args.SkipWhile(x => x != "--profile").Skip(1).FirstOrDefault() ?? "Home";
         DProfile home = profiles.Values.FirstOrDefault(p => string.Equals(p.Name, startName, StringComparison.OrdinalIgnoreCase)) ?? profiles.Values.FirstOrDefault();
         if (home == null) { Log("no profiles"); return 1; }
         Show(home, First(home));
+        try { File.WriteAllLines(Path.Combine(Root, "state", "deck-profiles.txt"), profiles.Values.Select(pr => pr.Name).OrderBy(n => n).ToArray()); } catch (Exception) { }
+        string lastPick = File.Exists(Path.Combine(Root, "state", "deck-profile.txt")) ? File.ReadAllText(Path.Combine(Root, "state", "deck-profile.txt")).Trim() : "";
         int lastBri = -1; DateTime lastState = DateTime.MinValue; byte[] input = new byte[dev.GetMaxInputReportLength()]; string lastFg = "";
         string quit = Path.Combine(Root, "state", "deck-quit");
         while (true) {
@@ -444,6 +454,9 @@ static class DeckHost {
             if ((DateTime.Now - lastState).TotalSeconds > 1) {
                 lastState = DateTime.Now;
                 if (!force && Process.GetProcessesByName("StreamDeck").Length > 0) { Log("Elgato app started - handing the deck back"); break; }
+                // profile picked in the tray panel
+                try { string wantProf = File.Exists(Path.Combine(Root, "state", "deck-profile.txt")) ? File.ReadAllText(Path.Combine(Root, "state", "deck-profile.txt")).Trim() : "";
+                      if (wantProf != "" && wantProf != lastPick) { lastPick = wantProf; DProfile wp = profiles.Values.FirstOrDefault(pr => string.Equals(pr.Name, wantProf, StringComparison.OrdinalIgnoreCase)); if (wp != null) { folderStack.Clear(); Show(wp, First(wp)); } } } catch (Exception) { }
                 bool night = File.Exists(Path.Combine(Node, "ops", "control", "OVERNIGHT"));
                 int bri = 80; try { foreach (string l in File.ReadAllLines(Path.Combine(Root, "state", "light.txt"))) if (l.StartsWith("deck_brightness=")) int.TryParse(l.Substring(16), out bri); } catch (Exception) { }
                 int want = night ? 0 : (bri <= 0 ? 80 : bri); if (want != lastBri) { Brightness(want); lastBri = want; }
