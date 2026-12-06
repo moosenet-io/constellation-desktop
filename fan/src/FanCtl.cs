@@ -57,7 +57,7 @@ class Controller {
     Chan rad, pump, bottom, rear;
     double water = double.NaN, loadAvg = 0, cpuSmooth = double.NaN;
     bool caseOn = false; double caseHeld = -1; DateTime caseHighSince = DateTime.MinValue, caseLowSince = DateTime.MinValue, caseOnAt = DateTime.MinValue;
-    int pumpLevel = 0; DateTime pumpHoldUntil = DateTime.MinValue; DateTime highLoadSince = DateTime.MinValue, lowLoadSince = DateTime.MinValue;
+    int pumpLevel = 1; DateTime pumpHoldUntil = DateTime.MinValue; DateTime highLoadSince = DateTime.MinValue, lowLoadSince = DateTime.MinValue;
     int sensorFailSecs = 0; StreamWriter csv; string csvDay = "";
     public volatile bool Stop;
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -149,15 +149,27 @@ class Controller {
         if (emergency) radT = 100;
         rad.Drive(radT, dt, emergency);
 
-        // Pump: two levels, step up only after sustained load, hold time between changes, slow ramp (no cycling).
+        // Pump: stepped levels chosen from water temperature and sustained load (whichever asks for more), so flow
+        // rises as heat soaks into the loop. Gentle on the pump: an up-step needs the condition held for pump_up_after_s,
+        // a down-step for pump_down_after_s, any change then holds for pump_hold_min, and the speed ramps 1 %/s.
         DateTime now = DateTime.UtcNow;
-        if (loadAvg >= cfg.D("pump_up_watts", 250)) { if (highLoadSince == DateTime.MinValue) highLoadSince = now; lowLoadSince = DateTime.MinValue; }
-        else if (loadAvg <= cfg.D("pump_down_watts", 150)) { if (lowLoadSince == DateTime.MinValue) lowLoadSince = now; highLoadSince = DateTime.MinValue; }
+        double[] pl = { cfg.D("pump_l0", 70), cfg.D("pump_l1", 79), cfg.D("pump_l2", 88), cfg.D("pump_l3", 100) };
+        int wantLvl = 0;
+        if (!double.IsNaN(water)) {
+            if (water >= cfg.D("pump_w3", 39)) wantLvl = 3; else if (water >= cfg.D("pump_w2", 36)) wantLvl = 2; else if (water >= cfg.D("pump_w1", 33)) wantLvl = 1;
+        } else wantLvl = 2;
+        if (loadAvg >= cfg.D("pump_load_w3", 400)) wantLvl = Math.Max(wantLvl, 3);
+        else if (loadAvg >= cfg.D("pump_load_w2", 250)) wantLvl = Math.Max(wantLvl, 2);
+        else if (loadAvg >= cfg.D("pump_load_w1", 120)) wantLvl = Math.Max(wantLvl, 1);
+        if (wantLvl > pumpLevel) { lowLoadSince = DateTime.MinValue; if (highLoadSince == DateTime.MinValue) highLoadSince = now; }
+        else if (wantLvl < pumpLevel) { highLoadSince = DateTime.MinValue; if (lowLoadSince == DateTime.MinValue) lowLoadSince = now; }
+        else { highLoadSince = DateTime.MinValue; lowLoadSince = DateTime.MinValue; }
         if (now >= pumpHoldUntil) {
-            if (pumpLevel == 0 && highLoadSince != DateTime.MinValue && (now - highLoadSince).TotalSeconds >= cfg.D("pump_up_after_s", 180)) { pumpLevel = 1; pumpHoldUntil = now.AddMinutes(cfg.D("pump_hold_min", 15)); Log("pump -> load level"); }
-            else if (pumpLevel == 1 && lowLoadSince != DateTime.MinValue && (now - lowLoadSince).TotalSeconds >= cfg.D("pump_down_after_s", 600)) { pumpLevel = 0; pumpHoldUntil = now.AddMinutes(cfg.D("pump_hold_min", 15)); Log("pump -> desktop level"); }
+            if (highLoadSince != DateTime.MinValue && (now - highLoadSince).TotalSeconds >= cfg.D("pump_up_after_s", 90)) { pumpLevel = wantLvl; pumpHoldUntil = now.AddMinutes(cfg.D("pump_hold_min", 10)); highLoadSince = DateTime.MinValue; Log("pump -> level " + pumpLevel); }
+            else if (lowLoadSince != DateTime.MinValue && (now - lowLoadSince).TotalSeconds >= cfg.D("pump_down_after_s", 600)) { pumpLevel = Math.Max(wantLvl, pumpLevel - 1); pumpHoldUntil = now.AddMinutes(cfg.D("pump_hold_min", 10)); lowLoadSince = DateTime.MinValue; Log("pump -> level " + pumpLevel); }
         }
-        double pumpT = pumpLevel == 1 ? cfg.D("pump_load", 90) : cfg.D("pump_desktop", 79);
+        if (pumpLevel < 0 || pumpLevel > 3) pumpLevel = 1;
+        double pumpT = pl[pumpLevel];
         if (ovMode == "manual") pumpT = Math.Max(cfg.D("pump_manual_min", 50), ov.D("pump", pumpT));
         if (emergency) pumpT = 100;
         pump.Drive(pumpT, dt, emergency);
@@ -248,7 +260,7 @@ class Controller {
         try {
             File.WriteAllText(P("state", "status.txt"), string.Format(Inv,
                 "rad_rpm=" + V(radRpm).ToString("0", Inv) + "\r\npump_rpm=" + V(pumpRpm).ToString("0", Inv) + "\r\ncpu_w=" + V(cpuW).ToString("0", Inv) + "\r\ngpu_w=" + V(gpuW).ToString("0", Inv) + "\r\nprofile=" + profLabel + "\r\nupdated={0:o}\r\nmode={1}\r\nwater_est_c={2:0.0}\r\nload_w={3:0}\r\nradiator_pct={4:0}\r\npump_pct={5:0}\r\ncase_pct={6:0}\r\ngpu_c={7:0.0}\r\ncpu_c={8:0.0}\r\n",
-                DateTime.UtcNow, emergency ? "EMERGENCY" : (ovMode != "auto" ? ovMode : (pumpLevel == 1 ? "load" : "desktop")), water, loadAvg, rad.Cur, pump.Cur, bottom.Cur, gt, ct));
+                DateTime.UtcNow, emergency ? "EMERGENCY" : (ovMode != "auto" ? ovMode : (pumpLevel >= 2 ? "load" : "desktop")), water, loadAvg, rad.Cur, pump.Cur, bottom.Cur, gt, ct));
         } catch (IOException) { }
     }
 

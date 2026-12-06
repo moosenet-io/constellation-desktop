@@ -318,11 +318,11 @@ class Widget : Form {
     Label l1 = new Label(), l2 = new Label(), l3 = new Label(); Point drag; bool locked;
     string ini = Data.PathOf("state", "widget.ini");
     public Widget() {
-        FormBorderStyle = FormBorderStyle.None; TopMost = true; ShowInTaskbar = false; BackColor = Theme.Panel; Size = new Size(230, 112); StartPosition = FormStartPosition.Manual;
-        Opacity = 0.85; Location = new Point(Screen.PrimaryScreen.WorkingArea.Right - 250, 40);
-        foreach (Label l in new Label[] { l1, l2, l3 }) { l.AutoSize = false; l.Width = 214; l.Left = 10; l.ForeColor = Theme.Head; Controls.Add(l); }
+        FormBorderStyle = FormBorderStyle.None; TopMost = true; ShowInTaskbar = false; BackColor = Theme.Panel; Size = new Size(300, 112); StartPosition = FormStartPosition.Manual;
+        Opacity = 0.85; Location = new Point(Screen.PrimaryScreen.WorkingArea.Right - 320, 40);
+        foreach (Label l in new Label[] { l1, l2, l3 }) { l.AutoSize = false; l.Width = 284; l.Left = 10; l.ForeColor = Theme.Head; Controls.Add(l); }
         l1.Top = 8; l1.Height = 34; l1.Font = Theme.F(17f, true); l1.ForeColor = Theme.Aqua;
-        l2.Top = 46; l2.Height = 28; l2.Font = Theme.F(10f, false); l3.Top = 76; l3.Height = 28; l3.Font = Theme.F(10f, false); l3.ForeColor = Theme.Body;
+        l2.Top = 46; l2.Height = 28; l2.Font = Theme.F(9.5f, false); l3.Top = 76; l3.Height = 28; l3.Font = Theme.F(9.5f, false); l3.ForeColor = Theme.Body;
         LoadPos();
         MouseDown += Down; MouseMove += Move2; foreach (Control c in Controls) { c.MouseDown += Down; c.MouseMove += Move2; }
         Paint += delegate(object s, PaintEventArgs e) { using (Pen p = new Pen(Theme.Border, 2)) e.Graphics.DrawRectangle(p, 1, 1, Width - 3, Height - 3); };
@@ -345,8 +345,8 @@ class Widget : Form {
         Dictionary<string, string> d = Data.Status();
         if (!Data.Fresh(d)) { l1.Text = "Fans: no data"; l2.Text = "service not reporting"; l3.Text = ""; return; }
         l1.Text = "Water " + Data.G(d, "water_est_c") + " C";
-        l2.Text = string.Format("CPU {0} C  {1} W   GPU {2} C  {3} W", Data.G(d, "cpu_c"), Data.G(d, "cpu_w"), Data.G(d, "gpu_c"), Data.G(d, "gpu_w"));
-        l3.Text = string.Format("Rad {0}%  Pump {1}%  Case {2}%  {3}", Data.G(d, "radiator_pct"), Data.G(d, "pump_pct"), Data.G(d, "case_pct"), Data.G(d, "mode"));
+        l2.Text = string.Format("CPU {0}C {1}W  |  GPU {2}C {3}W", Data.G(d, "cpu_c"), Data.G(d, "cpu_w"), Data.G(d, "gpu_c"), Data.G(d, "gpu_w"));
+        l3.Text = string.Format("Rad {0}%  Pump {1}%  Case {2}%  ({3})", Data.G(d, "radiator_pct"), Data.G(d, "pump_pct"), Data.G(d, "case_pct"), Data.G(d, "mode"));
         l1.ForeColor = Data.G(d, "mode") == "EMERGENCY" ? Theme.Coral : Theme.Aqua;
     }
     void LoadPos() {
