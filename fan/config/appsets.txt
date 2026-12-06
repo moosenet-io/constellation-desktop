@@ -1,0 +1,18 @@
+# MooseNet app sets - companion apps run only while their trigger runs, then close (after "grace" seconds).
+# trigger = process names (any running turns the set on); flag = a file in fan\state the panel creates.
+# start = full path of each companion. Edit freely; the lighting engine reloads this file on change.
+
+[flightsim]
+trigger = FlightSimulator.exe, FlightSimulator2024.exe
+start = C:\Program Files\Navigraph\Simlink\NavigraphSimlink.exe
+start = C:\Users\pboos\AppData\Local\Programs\SimBrief Downloader\SimBrief Downloader.exe
+start = C:\Program Files\Logitech\Flight Rudder Pedals\RudderPedals_Profiler.exe
+stop_after = 1
+grace = 60
+
+[remote-play]
+# on-demand remote play host (Parsec today; Sunshine later). Toggled from the tray panel.
+flag = remote-play-on
+start = C:\Program Files\Parsec\parsecd.exe
+stop_after = 1
+grace = 5

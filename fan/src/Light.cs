@@ -491,6 +491,11 @@ static class LightMain {
         string ctl = Log.P("state", "light.txt");
         if (!File.Exists(ctl)) File.WriteAllText(ctl, "enabled=1\r\nscene=neon\r\ncolor=#00E5FF\r\nbrightness=60\r\nanim=1\r\nevents=1\r\ngame_scene=auto\r\n");
         Log.W("start"); Scenes.Load(); Layout.Load();
+        // companion engines: Stream Deck host (only when the Elgato app is not running)
+        try {
+            string deck = Log.P("bin", "MooseNetDeckHost.exe");
+            if (File.Exists(deck) && System.Diagnostics.Process.GetProcessesByName("MooseNetDeckHost").Length == 0 && System.Diagnostics.Process.GetProcessesByName("StreamDeck").Length == 0) { System.Diagnostics.Process.Start(deck); Log.W("started deck host"); }
+        } catch (Exception e) { Log.W("deck host start: " + e.Message); }
         Gigabyte gb = new Gigabyte(); gb.Open();
         Razer rz = new Razer(); SteelSeries ss = new SteelSeries();
         RamDev ram = new RamDev(); if (G(Kv(ctl), "ram", "1") == "1") ram.Open();
@@ -510,7 +515,7 @@ static class LightMain {
             // presence (tray): building / game mode -> events
             string pj = ""; try { pj = File.ReadAllText(NodeCtl(".presence.json")); } catch (Exception) { }
             string st = PresenceField(pj, "state"); bool game = PresenceField(pj, "game_mode") == "true";
-            if ((DateTime.Now - lastGameCheck).TotalSeconds > 10) { lastGameCheck = DateTime.Now; gameScene = GameScene(); }
+            if ((DateTime.Now - lastGameCheck).TotalSeconds > 10) { lastGameCheck = DateTime.Now; gameScene = GameScene(); try { AppSets.Tick(); } catch (Exception) { } }
             if (gameScene != "") game = true;
             if (events) {
                 if (lastState == "building" && st == "idle") { eventScene = "build-done"; eventUntil = DateTime.Now.AddSeconds(8); }
