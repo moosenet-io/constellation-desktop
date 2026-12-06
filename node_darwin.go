@@ -9,3 +9,4 @@ func nodeServiceState() string           { return "" }
 func installNodeServiceElevated() string { return "" }
 
 func setLastState(string) {}
+func tooltipWithFans(t string) string { return t }

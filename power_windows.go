@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +29,10 @@ var (
 	lastStateMu sync.Mutex
 	queueDepth  = -1 // build-door queue (offloadable jobs), -1 = unknown
 	queueMu     sync.Mutex
+	queueHist   []int   // last polls (1/min) of the door's offloadable count
+	pressOn     = 3.0   // boost when the 10-min average reaches this...
+	pressOff    = 1.0   // ...and drop back when it falls to this (hysteresis). The door may publish better values.
+	pressure    bool
 )
 
 func setLastState(st string) { lastStateMu.Lock(); lastState = st; lastStateMu.Unlock() }
@@ -37,7 +40,7 @@ func getLastState() string  { lastStateMu.Lock(); defer lastStateMu.Unlock(); re
 
 const fanRoot = `B:\MooseNet\fan`
 
-func powerTarget(st string, game bool, q int) (pct int, why string) {
+func powerTarget(st string, game bool, _ int) (pct int, why string) {
 	mode := getSetting("power_mode", "auto").s
 	switch mode {
 	case "performance":
@@ -51,9 +54,8 @@ func powerTarget(st string, game bool, q int) (pct int, why string) {
 	if game || st != "building" {
 		return 100, "not building"
 	}
-	hi, _ := strconv.Atoi(getSetting("power_queue_high", "10").s)
-	if q >= hi {
-		return 100, fmt.Sprintf("door queue %d >= %d: full boost (pressure valve)", q, hi)
+	if pressure {
+		return 100, fmt.Sprintf("door queue pressure (10-min avg >= %.1f): full boost", pressOn)
 	}
 	return 99, "building, door queue low: quiet builds (boost off)"
 }
@@ -122,13 +124,17 @@ func pollQueue() {
 		c := http.Client{Timeout: 5 * time.Second}
 		if r, err := c.Get(u); err == nil {
 			var v struct {
-				Queued      int `json:"queued"`
-				Offloadable int `json:"offloadable"`
+				Queued      int     `json:"queued"`
+				Offloadable int     `json:"offloadable"`
+				PressureOn  float64 `json:"pressure_on"`  // the door's data-derived thresholds, when published
+				PressureOff float64 `json:"pressure_off"`
 			}
 			if r.StatusCode == 200 && json.NewDecoder(r.Body).Decode(&v) == nil {
 				q = v.Offloadable
-				if q == 0 {
-					q = v.Queued
+				if v.PressureOn > 0 && v.PressureOff >= 0 && v.PressureOff < v.PressureOn {
+					queueMu.Lock()
+					pressOn, pressOff = v.PressureOn, v.PressureOff
+					queueMu.Unlock()
 				}
 			}
 			r.Body.Close()
@@ -136,6 +142,26 @@ func pollQueue() {
 	}
 	queueMu.Lock()
 	queueDepth = q
+	if q >= 0 {
+		queueHist = append(queueHist, q)
+		if len(queueHist) > 10 {
+			queueHist = queueHist[len(queueHist)-10:]
+		}
+		sum := 0
+		for _, x := range queueHist {
+			sum += x
+		}
+		avg := float64(sum) / float64(len(queueHist))
+		if !pressure && len(queueHist) >= 5 && avg >= pressOn {
+			pressure = true
+			logLine(fmt.Sprintf("power: door queue pressure ON (10-min avg %.1f >= %.1f)", avg, pressOn))
+		} else if pressure && avg <= pressOff {
+			pressure = false
+			logLine(fmt.Sprintf("power: door queue pressure OFF (10-min avg %.1f <= %.1f)", avg, pressOff))
+		}
+	} else {
+		queueHist, pressure = nil, false
+	}
 	queueMu.Unlock()
 }
 
@@ -159,7 +185,7 @@ func powerTick() {
 		label = "Quiet builds (boost off)"
 	}
 	if mPower != nil {
-		mPower.SetTitle(fmt.Sprintf("Now: %s | door queue %s", label, qs))
+		mPower.SetTitle(fmt.Sprintf("Now: %s | door queue %s (boost at 10-min avg >= %.1f)", label, qs, pressOn))
 		mode := getSetting("power_mode", "auto").s
 		setCheck(mPwrAuto, mode == "auto")
 		setCheck(mPwrQuiet, mode == "quiet")
@@ -176,14 +202,11 @@ func setCheck(m *systray.MenuItem, on bool) {
 	}
 }
 
-func fanMenuRefresh() {
-	if mFanStat == nil {
-		return
-	}
+// fanStatus reads the fan controller's status file; ok=false when it is missing or stale.
+func fanStatus() (map[string]string, bool) {
 	b, err := os.ReadFile(filepath.Join(fanRoot, "state", "status.txt"))
 	if err != nil {
-		mFanStat.SetTitle("Fans: fan service not reporting")
-		return
+		return nil, false
 	}
 	kv := map[string]string{}
 	for _, l := range strings.Split(string(b), "\n") {
@@ -191,7 +214,30 @@ func fanMenuRefresh() {
 			kv[strings.TrimSpace(l[:i])] = strings.TrimSpace(l[i+1:])
 		}
 	}
-	if t, err := time.Parse(time.RFC3339Nano, kv["updated"]); err != nil || time.Since(t) > 20*time.Second {
+	t, err := time.Parse(time.RFC3339Nano, kv["updated"])
+	return kv, err == nil && time.Since(t) < 20*time.Second
+}
+
+// tooltipWithFans adds the fan line under the node status (Windows tooltips hold about 127 characters).
+func tooltipWithFans(node string) string {
+	kv, ok := fanStatus()
+	line := "Fans: not reporting (BIOS control)"
+	if ok {
+		line = fmt.Sprintf("Fans %s: water ~%sC, %sW\nRad %s%%  Pump %s%%  Case %s%%", kv["mode"], kv["water_est_c"], kv["load_w"], kv["radiator_pct"], kv["pump_pct"], kv["case_pct"])
+	}
+	t := node + "\n" + line
+	if len(t) > 127 {
+		t = t[:127]
+	}
+	return t
+}
+
+func fanMenuRefresh() {
+	if mFanStat == nil {
+		return
+	}
+	kv, ok := fanStatus()
+	if !ok {
 		mFanStat.SetTitle("Fans: fan service not reporting (BIOS control)")
 		return
 	}

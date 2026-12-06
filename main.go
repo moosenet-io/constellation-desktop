@@ -373,7 +373,7 @@ func refresh() {
 		setIcon(st)
 		lastIcon = st
 	}
-	systray.SetTooltip("MooseNet node: " + label)
+	systray.SetTooltip(tooltipWithFans("MooseNet node: " + label))
 }
 
 // ---------- control files
