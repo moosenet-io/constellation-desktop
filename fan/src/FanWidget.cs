@@ -71,6 +71,11 @@ static class Glyph {
                     GraphicsPath cut = new GraphicsPath(); cut.AddEllipse(x + w * 0.32f, y - h * 0.1f, w * 0.85f, h * 0.85f);
                     GraphicsPath disc = new GraphicsPath(); disc.AddEllipse(x + 0.5f, y + 0.5f, w - 1, h - 1);
                     rg.Intersect(disc); rg.Exclude(cut); g.FillRegion(b, rg); rg.Dispose(); cut.Dispose(); disc.Dispose(); break; }
+                case "rgb":
+                    using (SolidBrush b1 = new SolidBrush(Color.FromArgb(200, 0x8A, 0x2B, 0xFF))) g.FillEllipse(b1, x, y + h * 0.3f, w * 0.6f, h * 0.6f);
+                    using (SolidBrush b2 = new SolidBrush(Color.FromArgb(200, 0x00, 0xE5, 0xFF))) g.FillEllipse(b2, x + w * 0.4f, y + h * 0.3f, w * 0.6f, h * 0.6f);
+                    using (SolidBrush b3 = new SolidBrush(Color.FromArgb(200, 0x00, 0xFF, 0x88))) g.FillEllipse(b3, x + w * 0.2f, y, w * 0.6f, h * 0.6f);
+                    break;
                 default: g.FillEllipse(b, cx - w * 0.2f, cy - h * 0.2f, w * 0.4f, h * 0.4f); break;
             }
         }
@@ -122,7 +127,7 @@ class BubbleWidget : Form {
         List<Item> L = new List<Item>();
         Dictionary<string, string> d = Data.Status(); bool fresh = Data.Fresh(d);
         Dictionary<string, string> pr = Presence(); bool prFresh = pr.ContainsKey("_fresh");
-        bool overnight = File.Exists(Data.PathOf("state", "override.txt.pre-overnight"));
+        bool overnight = File.Exists(CtlPath("OVERNIGHT")) || File.Exists(Data.PathOf("state", "override.txt.pre-overnight"));
         // header state pill
         if (overnight) { stateText = "Overnight"; stateC = Blue; }
         else if (!prFresh) { stateText = "Tray offline"; stateC = Muted; }
@@ -162,6 +167,9 @@ class BubbleWidget : Form {
             MEMORYSTATUSEX m = new MEMORYSTATUSEX(); m.dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX)); GlobalMemoryStatusEx(ref m);
             double usedGb = (m.ullTotalPhys - m.ullAvailPhys) / 1073741824.0, totGb = m.ullTotalPhys / 1073741824.0;
             Add(L, "sys", Violet, "CPU load", F0(cpu) + "%", Grade(cpu, 85, 97), "RAM " + F0(usedGb) + "/" + F0(totGb) + " G");
+            Dictionary<string, string> ls = new Dictionary<string, string>();
+            try { foreach (string l in File.ReadAllLines(Data.PathOf("state", "light-status.txt"))) { int i = l.IndexOf('='); if (i > 0) ls[l.Substring(0, i)] = l.Substring(i + 1); } } catch (Exception) { }
+            if (ls.Count > 0) Add(L, "rgb", Pink, "Lighting", G(ls, "scene"), G(ls, "scene") == "off" ? Muted : Green, G(ls, "mode") == "scene" ? "" : G(ls, "mode"));
             try { DriveInfo di = new DriveInfo("B"); if (di.IsReady) Add(L, "disk", Blue, "B: free", F0(di.AvailableFreeSpace / 1073741824.0) + " G", di.AvailableFreeSpace < 50L * 1073741824 ? Amber : Body); } catch (Exception) { }
         }
         items = L; Render();
@@ -343,6 +351,11 @@ class BubbleWidget : Form {
         ToolStripMenuItem sm = Sub(m, "Sections");
         foreach (string k in new List<string>(sec.Keys)) { string kk = k; Toggle(sm, k == "build" ? "Build + door queue" : k == "tdarr" ? "Tdarr" : char.ToUpperInvariant(k[0]) + k.Substring(1), delegate { return sec[kk]; }, delegate { sec[kk] = !sec[kk]; }); }
         Toggle(sm, "Section headings", delegate { return showHead; }, delegate { showHead = !showHead; });
+        ToolStripMenuItem lm = Sub(m, "Lighting (RGB)");
+        foreach (string sc in new string[] { "neon", "deep", "emerald", "ocean", "violet", "off" }) { string ss = sc; Opt(lm, "Scene: " + sc, delegate { return LightGet("scene") == ss; }, delegate { LightSet("scene", ss); }); }
+        ToolStripMenuItem lb = Sub(lm, "Brightness"); foreach (int b in new int[] { 20, 40, 60, 80, 100 }) { int bb = b; Opt(lb, b + "%", delegate { return LightGet("brightness") == bb.ToString(); }, delegate { LightSet("brightness", bb.ToString()); }); }
+        Toggle(lm, "Animate", delegate { return LightGet("anim") != "0"; }, delegate { LightSet("anim", LightGet("anim") == "0" ? "1" : "0"); });
+        Toggle(lm, "Lighting engine on (off = Razer/SteelSeries apps take over)", delegate { return LightGet("enabled") != "0"; }, delegate { LightSet("enabled", LightGet("enabled") == "0" ? "1" : "0"); });
         m.Items.Add(new ToolStripSeparator());
         Toggle(m, "Lock position", delegate { return locked; }, delegate { locked = !locked; });
         Toggle(m, "Always on top", delegate { return TopMost; }, delegate { TopMost = !TopMost; });
@@ -365,6 +378,12 @@ class BubbleWidget : Form {
     void Refresh3(ToolStripItemCollection c) {
         foreach (ToolStripItem x in c) { ToolStripMenuItem i = x as ToolStripMenuItem; if (i == null) continue;
             Func<bool> f = i.Tag as Func<bool>; if (f != null) i.Checked = f(); Refresh3(i.DropDownItems); }
+    }
+    static string LightFile { get { return Data.PathOf("state", "light.txt"); } }
+    static string LightGet(string k) { try { foreach (string l in File.ReadAllLines(LightFile)) if (l.StartsWith(k + "=")) return l.Substring(k.Length + 1).Trim(); } catch (Exception) { } return ""; }
+    static void LightSet(string k, string v) {
+        try { List<string> o = new List<string>(); bool done = false; if (File.Exists(LightFile)) foreach (string l in File.ReadAllLines(LightFile)) { if (l.StartsWith(k + "=")) { o.Add(k + "=" + v); done = true; } else o.Add(l); }
+              if (!done) o.Add(k + "=" + v); File.WriteAllLines(LightFile, o.ToArray()); } catch (Exception) { }
     }
     void LoadSettings() {
         try { foreach (string l in File.ReadAllLines(ini)) { int i = l.IndexOf('='); if (i > 0) S[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim(); } } catch (Exception) { }

@@ -88,6 +88,10 @@ func startPowerAndFans() {
 	if b, err := os.ReadFile(filepath.Join(fanRoot, "state", "widget.ini")); err == nil && strings.Contains(string(b), "visible=1") {
 		_ = exec.Command(filepath.Join(fanRoot, "bin", "FanApp.exe"), "--widget").Start()
 	}
+	// Lighting engine (MooseNet Light): single instance; it reads fan\state\light.txt (enabled=0 hands lighting back to the Razer/SteelSeries apps).
+	if _, err := os.Stat(filepath.Join(fanRoot, "bin", "MooseNetLight.exe")); err == nil {
+		_ = exec.Command(filepath.Join(fanRoot, "bin", "MooseNetLight.exe")).Start()
+	}
 	go func() {
 		for {
 			select {

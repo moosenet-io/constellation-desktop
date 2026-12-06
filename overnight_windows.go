@@ -58,6 +58,9 @@ func startSystemModes() {
 	mModes := systray.AddMenuItem("System mode", "")
 	mModeNormal = mModes.AddSubMenuItemCheckbox("Normal", "", true)
 	mModeOvernight = mModes.AddSubMenuItemCheckbox("Overnight (quiet builds, quiet fans, screens off until a key is pressed)", "", false)
+	if _, err := os.Stat(ctl("OVERNIGHT")); err == nil {
+		go enterOvernightMode(true)
+	}
 	go func() {
 		for {
 			select {
@@ -70,21 +73,33 @@ func startSystemModes() {
 	}()
 }
 
-func enterOvernight() {
+func enterOvernight() { enterOvernightMode(false) }
+
+// enterOvernightMode: resume=true re-enters Overnight after a tray restart (control\OVERNIGHT present) without
+// re-saving the "previous" power/fan state, which was saved when Overnight was first switched on.
+func enterOvernightMode(resume bool) {
 	if overnightOn {
 		return
 	}
-	setSetting("overnight_prev_power", getSetting("power_mode", "auto").s)
-	setSetting("power_mode", "quiet")
 	fanOv := filepath.Join(fanRoot, "state", "override.txt")
-	if b, err := os.ReadFile(fanOv); err == nil {
-		_ = os.WriteFile(fanOv+".pre-overnight", b, 0o644)
+	if !resume {
+		setSetting("overnight_prev_power", getSetting("power_mode", "auto").s)
+		if b, err := os.ReadFile(fanOv); err == nil {
+			_ = os.WriteFile(fanOv+".pre-overnight", b, 0o644)
+		}
+		// Marker for the other MooseNet apps (lighting engine: all off; widget: Overnight badge).
+		_ = os.WriteFile(ctl("OVERNIGHT"), []byte("since="+time.Now().UTC().Format(time.RFC3339)+"\r\n"), 0o644)
 	}
+	setSetting("power_mode", "quiet")
 	_ = os.WriteFile(fanOv, []byte("mode=quiet\r\n"), 0o644)
 	overnightOn = true
 	mModeOvernight.Check()
 	mModeNormal.Uncheck()
-	logLine("system mode: Overnight on")
+	if resume {
+		logLine("system mode: Overnight resumed after tray restart")
+	} else {
+		logLine("system mode: Overnight on")
+	}
 	powerTick()
 	time.Sleep(1500 * time.Millisecond) // let the menu close before the screens go dark
 	keyboardPressed()                   // clear the press history
@@ -111,6 +126,7 @@ func leaveOvernight(why string) {
 		return
 	}
 	overnightOn = false
+	_ = os.Remove(ctl("OVERNIGHT"))
 	setSetting("power_mode", getSetting("overnight_prev_power", "auto").s)
 	fanOv := filepath.Join(fanRoot, "state", "override.txt")
 	if b, err := os.ReadFile(fanOv + ".pre-overnight"); err == nil {
