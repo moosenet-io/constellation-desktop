@@ -139,21 +139,22 @@ static class RazerPadHid {
         } catch (Exception e) { Log.W("razer hid: " + e.Message); }
         return false;
     }
-    static void Cmd(byte cls, byte id, byte size, byte[] args) {
+    static void Cmd(byte cls, byte id, byte size, byte[] args) { Cmd(cls, id, size, args, true); }
+    static void Cmd(byte cls, byte id, byte size, byte[] args, bool readBack) {
         byte[] p = new byte[91]; p[2] = 0x0C; p[6] = size; p[7] = cls; p[8] = id; Array.Copy(args, 0, p, 9, Math.Min(80, args.Length));
         byte c = 0; for (int i = 3; i < 89; i++) c ^= p[i]; p[89] = c;
         if (!HidD_SetFeature(h, p, 91)) { h.Dispose(); h = null; return; }
-        byte[] r = new byte[91]; HidD_GetFeature(h, r, 91);
+        if (readBack) { byte[] r = new byte[91]; HidD_GetFeature(h, r, 91); }
     }
     public static bool Apply(Rgb[] pad, Rgb accent) {
         if (!Open()) return false;
         StringBuilder k = new StringBuilder(); foreach (Rgb q in pad) k.Append(q); k.Append(accent); string key = k.ToString();
         if (key == last && (DateTime.Now - lastSend).TotalSeconds < 5) return true;
-        if ((DateTime.Now - lastSend).TotalMilliseconds < 60) return true;
+        if ((DateTime.Now - lastSend).TotalMilliseconds < 16) return true;
         byte[] a = new byte[5 + 66]; a[4] = 0x14;
         for (int i = 0; i < 22; i++) { Rgb c = i < 20 ? pad[i] : accent; a[5 + i * 3] = c.R; a[6 + i * 3] = c.G; a[7 + i * 3] = c.B; }
         bool got = false; try { got = mx.WaitOne(50); } catch (AbandonedMutexException) { got = true; }
-        try { Cmd(0x0F, 0x03, 0x47, a); if (h != null) Cmd(0x0F, 0x02, 0x0C, new byte[] { 0x00, 0x00, 0x08 }); } finally { if (got) mx.ReleaseMutex(); }
+        try { Cmd(0x0F, 0x03, 0x47, a, false); if (h != null) Cmd(0x0F, 0x02, 0x0C, new byte[] { 0x00, 0x00, 0x08 }); } finally { if (got) mx.ReleaseMutex(); }
         last = key; lastSend = DateTime.Now; return h != null;
     }
 }
@@ -232,7 +233,7 @@ class SteelSeries {
         if (!bound && !Setup()) return;
         StringBuilder kk = new StringBuilder(); foreach (Rgb c0 in kbGrid) kk.Append(c0); foreach (Rgb c1 in mouseZ) kk.Append(c1); string key = kk.ToString() + mouse;
         if (key == last && (DateTime.Now - lastSend).TotalSeconds < 10) return;
-        if (key != last && (DateTime.Now - lastSend).TotalSeconds < 0.2) return;   // animated: max 5 frames/s
+        if (key != last && (DateTime.Now - lastSend).TotalMilliseconds < 45) return;   // animated: up to ~20 frames/s through GG
         try {
             counter = (counter % 99) + 1;
             foreach (string[] h in Handlers) {
@@ -467,7 +468,18 @@ static class Wallpaper {
 }
 
 static class LightMain {
+    static Dictionary<string, object[]> kvCache = new Dictionary<string, object[]>();
+    // cached read: re-parses only when the file's timestamp changes (checked at most every 250 ms)
     static Dictionary<string, string> Kv(string path) {
+        lock (kvCache) {
+            object[] e; DateTime now = DateTime.Now;
+            if (kvCache.TryGetValue(path, out e) && (now - (DateTime)e[1]).TotalMilliseconds < 250) return (Dictionary<string, string>)e[0];
+            DateTime mt = DateTime.MinValue; try { mt = File.GetLastWriteTimeUtc(path); } catch (Exception) { }
+            if (e != null && (DateTime)e[2] == mt) { e[1] = now; return (Dictionary<string, string>)e[0]; }
+            Dictionary<string, string> d = KvRead(path); kvCache[path] = new object[] { d, now, mt }; return d;
+        }
+    }
+    static Dictionary<string, string> KvRead(string path) {
         Dictionary<string, string> d = new Dictionary<string, string>();
         try { foreach (string l in File.ReadAllLines(path)) { int i = l.IndexOf('='); if (i > 0) d[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim(); } } catch (Exception) { }
         return d;
@@ -487,6 +499,16 @@ static class LightMain {
 
     [STAThread]
     static void Main(string[] args) {
+        if (args.Length > 0 && args[0] == "--bench") {   // per-effect Step() cost at 30 fps, 300 frames each
+            List<string> outl = new List<string>(); List<string> names = new List<string>(FxExtra.All().Keys);
+            foreach (string n in new[] { "aquarium", "hyperspace", "fireworks", "bubbles", "neural", "lava", "radar", "aurora" }) names.Add(n);
+            foreach (string n in names) { CanvasFx fx = CanvasFx.Create(n); if (fx == null) { outl.Add(n + " missing"); continue; }
+                for (int i = 0; i < 30; i++) fx.Advance(1 / 30.0);
+                System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew(); double worst = 0;
+                for (int i = 0; i < 300; i++) { double b0 = sw.Elapsed.TotalMilliseconds; fx.Advance(1 / 30.0); double d = sw.Elapsed.TotalMilliseconds - b0; if (d > worst) worst = d; }
+                outl.Add(string.Format(CultureInfo.InvariantCulture, "{0,-16} avg {1:0.00} ms  worst {2:0.00} ms", n, sw.Elapsed.TotalMilliseconds / 300, worst)); }
+            File.WriteAllLines(Log.P("state", "fx-bench.txt"), outl.ToArray()); return;
+        }
         bool first; Mutex mx = new Mutex(true, "MooseNetLight", out first); if (!first) return;
         string ctl = Log.P("state", "light.txt");
         if (!File.Exists(ctl)) File.WriteAllText(ctl, "enabled=1\r\nscene=neon\r\ncolor=#00E5FF\r\nbrightness=60\r\nanim=1\r\nevents=1\r\ngame_scene=auto\r\n");
@@ -501,6 +523,8 @@ static class LightMain {
         RamDev ram = new RamDev(); if (G(Kv(ctl), "ram", "1") == "1") ram.Open();
         GpuDev gpu = new GpuDev(); if (G(Kv(ctl), "gpu", "1") == "1") gpu.Open();
         DateTime t0 = DateTime.Now, lastOpen = DateTime.Now, lastLoad = DateTime.Now, lastGameCheck = DateTime.MinValue, eventUntil = DateTime.MinValue;
+        string pjCache = ""; DateTime pjAt = DateTime.MinValue, frameAt = DateTime.Now;
+        Worker wGb = new Worker("mobo", 25), wRz = new Worker("razer", 16), wSs = new Worker("steelseries", 33), wRam = new Worker("ram", 50), wGpu = new Worker("gpu", 50);
         string lastKey = "", lastMode = "", eventScene = "", lastState = "", gameScene = ""; bool released = false, wasGame = false, deckDark = false; DateTime deckAt = DateTime.MinValue;
         while (true) {
             Dictionary<string, string> c = Kv(ctl);
@@ -513,7 +537,7 @@ static class LightMain {
             released = false;
             string scene = G(c, "scene", "neon"), mode = "scene"; bool events = G(c, "events", "1") == "1";
             // presence (tray): building / game mode -> events
-            string pj = ""; try { pj = File.ReadAllText(NodeCtl(".presence.json")); } catch (Exception) { }
+            if ((DateTime.Now - pjAt).TotalSeconds >= 1) { pjAt = DateTime.Now; try { pjCache = File.ReadAllText(NodeCtl(".presence.json")); } catch (Exception) { pjCache = ""; } } string pj = pjCache;
             string st = PresenceField(pj, "state"); bool game = PresenceField(pj, "game_mode") == "true";
             if ((DateTime.Now - lastGameCheck).TotalSeconds > 10) { lastGameCheck = DateTime.Now; gameScene = GameScene(); try { AppSets.Tick(); } catch (Exception) { } }
             if (gameScene != "") game = true;
@@ -537,12 +561,12 @@ static class LightMain {
             string key = f.Key();
             if (key != lastKey) {
                 if (!gb.Ok && (DateTime.Now - lastOpen).TotalSeconds > 60) { lastOpen = DateTime.Now; gb.Open(); }
-                gb.Apply(f); lastKey = key;
+                Frame ff = f; wGb.Post(delegate { gb.Apply(ff); }); lastKey = key;
             }
-            rz.Apply(f.Razer, f.PadGrid); ss.mouseZ = f.MouseZ; ss.Apply(f.KbGrid, f.Mouse);
+            wRz.Post(delegate { rz.Apply(f.Razer, f.PadGrid); }); wSs.Post(delegate { ss.mouseZ = f.MouseZ; ss.Apply(f.KbGrid, f.Mouse); });
             // RAM: full per-LED scene only when the bus is quiet (no game, no heavy load, not overnight); otherwise one
             // steady colour (ram_busy=static, default) or off (ram_busy=off). Animated frames are rate-limited to 4/s.
-            if (G(c, "ram", "1") == "1" && ram.Ok) {
+            if (G(c, "ram", "1") == "1" && ram.Ok) wRam.Post(delegate {
                 double loadW; double.TryParse(G(Kv(Log.P("state", "status.txt")), "load_w", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out loadW);
                 bool busy = game || loadW >= double.Parse(G(c, "ram_busy_w", "250"), CultureInfo.InvariantCulture);
                 if (mode == "overnight" || scene == "off") ram.Apply(new Rgb[][] { new Rgb[10], new Rgb[10] }, 0);
@@ -550,9 +574,9 @@ static class LightMain {
                     Rgb fc = G(c, "ram_busy", "static") == "off" ? new Rgb(0, 0, 0) : (mode == "fan-emergency" ? f.Ram[0][0] : f.RamFallback);
                     Rgb[] one = new Rgb[10]; for (int i = 0; i < 10; i++) one[i] = fc; ram.Apply(new Rgb[][] { one, one }, 0);
                 } else ram.Apply(f.Ram, 0.25);
-            }
+            });
             // GPU (one zone): follows the canvas when idle (max 2 writes/s), steady scene colour during games/high load.
-            if (G(c, "gpu", "1") == "1" && gpu.Ok) {
+            if (G(c, "gpu", "1") == "1" && gpu.Ok) wGpu.Post(delegate {
                 // GPU styles (the card exposes one zone, but it can be driven several ways):
                 //  canvas  - static mode re-written ~6x/s with the canvas sampled along the light bar, so drops, scanner bars,
                 //            comets and fire licks pass across the GPU in step with every other device
@@ -578,7 +602,7 @@ static class LightMain {
                     gpu.Apply(outc, 0.16);
                 }
                 else gpu.Apply(f.Gpu, 0.5);
-            }
+            });
             // Stream Deck: dark in Overnight (re-asserted every 60 s in case the Elgato app raises it), restored after.
             if (G(c, "deck", "1") == "1") {
                 bool night = mode == "overnight";
@@ -587,8 +611,11 @@ static class LightMain {
             }
             if (mode + scene != lastMode) { Log.W("mode=" + mode + " scene=" + scene + " brightness=" + bri); lastMode = mode + scene; }
             WriteStatus(mode, scene, gb.Ok, false);
-            Thread.Sleep(sc.Anim == "static" || scene == "off" ? 1000 : Scenes.Fx != null ? 40 : 66);
+            int fps; if (!int.TryParse(G(c, "fps", "30"), out fps)) fps = 30; fps = Math.Max(5, Math.Min(60, fps));
+            int period = sc.Anim == "static" || scene == "off" ? 1000 : 1000 / fps;
+            int spent = (int)(DateTime.Now - frameAt).TotalMilliseconds; Thread.Sleep(Math.Max(1, period - spent)); frameAt = DateTime.Now;
         }
+        foreach (Worker wk in new[] { wGb, wRz, wSs, wRam, wGpu }) wk.Stop();
         rz.Release(); ss.Release(); gb.Close(); ram.Close(); Log.W("stop"); GC.KeepAlive(mx);
     }
     static DateTime lastStatus = DateTime.MinValue;

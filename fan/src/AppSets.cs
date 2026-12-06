@@ -1,5 +1,6 @@
 // MooseNet app sets: companion apps that run only while a trigger app runs (or a panel flag is on),
 // instead of starting with Windows. Config: config\appsets.txt   Status: state\appsets-status.txt
+using System.Threading;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -56,5 +57,22 @@ static class AppSets {
             status.Add(s.Name + "=" + (s.Active ? "on" : "off"));
         }
         try { File.WriteAllLines(Log.P("state", "appsets-status.txt"), status.ToArray()); } catch (Exception) { }
+    }
+}
+
+// One background thread per device: the render loop posts the newest frame; the worker sends it as fast as the device
+// allows (min interval per device). A slow device (HTTP, SMBus) never holds up the others; stale frames are dropped.
+class Worker {
+    readonly object lk = new object(); Action pending; volatile bool stop; readonly int minMs; readonly string name; Thread th;
+    public Worker(string name, int minMs) { this.name = name; this.minMs = minMs; th = new Thread(Run) { IsBackground = true, Name = "light-" + name }; th.Start(); }
+    public void Post(Action a) { lock (lk) { pending = a; Monitor.Pulse(lk); } }
+    public void Stop() { stop = true; lock (lk) Monitor.Pulse(lk); th.Join(2000); }
+    void Run() {
+        while (!stop) {
+            Action a; lock (lk) { while (pending == null && !stop) Monitor.Wait(lk, 500); a = pending; pending = null; }
+            if (a == null) continue; DateTime t0 = DateTime.Now;
+            try { a(); } catch (Exception e) { Log.W("worker " + name + ": " + e.Message); }
+            int left = minMs - (int)(DateTime.Now - t0).TotalMilliseconds; if (left > 0) Thread.Sleep(left);
+        }
     }
 }

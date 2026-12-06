@@ -223,8 +223,70 @@ static class DeckHost {
         if (best != null && best.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) { string x2 = best.Substring(0, best.Length - 4) + "@2x.png"; if (File.Exists(x2)) best = x2; }
         return best;
     }
+    // Animated WebP (how the Elgato app stores GIF buttons). Windows' WebP codec decodes still images only, so each
+    // ANMF frame is re-wrapped as a still WebP, decoded with WIC, then composited (blend/dispose) onto the canvas.
+    static Anim DecodeWebpAnim(byte[] b) {
+        if (b.Length < 30 || Encoding.ASCII.GetString(b, 0, 4) != "RIFF" || Encoding.ASCII.GetString(b, 8, 4) != "WEBP" || Encoding.ASCII.GetString(b, 12, 4) != "VP8X") return null;
+        if ((b[20] & 0x02) == 0) return null;   // not animated
+        int cw = 1 + (b[24] | b[25] << 8 | b[26] << 16), ch = 1 + (b[27] | b[28] << 8 | b[29] << 16);
+        Anim a = new Anim();
+        using (Bitmap canvas = new Bitmap(cw, ch, System.Drawing.Imaging.PixelFormat.Format32bppArgb)) {
+            Rectangle prevRect = Rectangle.Empty; bool prevDispose = false;
+            int pos = 12;
+            while (pos + 8 <= b.Length && a.Frames.Count < 240) {
+                string id = Encoding.ASCII.GetString(b, pos, 4); int size = BitConverter.ToInt32(b, pos + 4); int data = pos + 8;
+                if (size < 0 || data + size > b.Length) break;
+                if (id == "ANMF" && size >= 16) {
+                    int fx = 2 * (b[data] | b[data + 1] << 8 | b[data + 2] << 16), fy = 2 * (b[data + 3] | b[data + 4] << 8 | b[data + 5] << 16);
+                    int fw = 1 + (b[data + 6] | b[data + 7] << 8 | b[data + 8] << 16), fh = 1 + (b[data + 9] | b[data + 10] << 8 | b[data + 11] << 16);
+                    int dur = b[data + 12] | b[data + 13] << 8 | b[data + 14] << 16; byte flags = b[data + 15];
+                    bool noBlend = (flags & 0x02) != 0, dispose = (flags & 0x01) != 0;
+                    // frame sub-chunks (optional ALPH + VP8/VP8L) -> standalone WebP
+                    int sub = data + 16, end = data + size; byte[] alph = null, img = null; string imgId = null;
+                    while (sub + 8 <= end) { string sid = Encoding.ASCII.GetString(b, sub, 4); int ss = BitConverter.ToInt32(b, sub + 4); if (ss < 0 || sub + 8 + ss > end) break;
+                        byte[] chunk = new byte[8 + ss + (ss & 1)]; Array.Copy(b, sub, chunk, 0, Math.Min(chunk.Length, end - sub));
+                        if (sid == "ALPH") alph = chunk; else if (sid == "VP8 " || sid == "VP8L") { img = chunk; imgId = sid; }
+                        sub += 8 + ss + (ss & 1); }
+                    if (img != null) {
+                        MemoryStream w = new MemoryStream(); BinaryWriter bw = new BinaryWriter(w);
+                        bw.Write(Encoding.ASCII.GetBytes("RIFF")); bw.Write(0); bw.Write(Encoding.ASCII.GetBytes("WEBP"));
+                        if (alph != null && imgId == "VP8 ") {
+                            bw.Write(Encoding.ASCII.GetBytes("VP8X")); bw.Write(10); bw.Write((byte)0x10); bw.Write(new byte[3]);
+                            int w1 = fw - 1, h1 = fh - 1; bw.Write((byte)w1); bw.Write((byte)(w1 >> 8)); bw.Write((byte)(w1 >> 16)); bw.Write((byte)h1); bw.Write((byte)(h1 >> 8)); bw.Write((byte)(h1 >> 16));
+                            bw.Write(alph);
+                        }
+                        bw.Write(img); bw.Flush(); byte[] still = w.ToArray(); BitConverter.GetBytes(still.Length - 8).CopyTo(still, 4);
+                        Bitmap fr = DecodeStill(still);
+                        using (Graphics g = Graphics.FromImage(canvas)) {
+                            if (prevDispose && prevRect.Width > 0) { g.CompositingMode = CompositingMode.SourceCopy; using (SolidBrush clr = new SolidBrush(Color.Transparent)) g.FillRectangle(clr, prevRect); }
+                            if (fr != null) { g.CompositingMode = noBlend ? CompositingMode.SourceCopy : CompositingMode.SourceOver; g.DrawImage(fr, new Rectangle(fx, fy, fw, fh)); fr.Dispose(); }
+                        }
+                        Bitmap k = new Bitmap(96, 96); using (Graphics g = Graphics.FromImage(k)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(canvas, 0, 0, 96, 96); }
+                        a.Frames.Add(k); a.Delays.Add(Math.Max(20, dur == 0 ? 100 : dur));
+                        prevRect = new Rectangle(fx, fy, fw, fh); prevDispose = dispose;
+                    }
+                }
+                pos = data + size + (size & 1);
+            }
+        }
+        return a.Frames.Count > 0 ? a : null;
+    }
+    static Bitmap DecodeStill(byte[] webp) {
+        try {
+            using (MemoryStream ms = new MemoryStream(webp)) {
+                var dec = System.Windows.Media.Imaging.BitmapDecoder.Create(ms, System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                var src = new System.Windows.Media.Imaging.FormatConvertedBitmap(dec.Frames[0], System.Windows.Media.PixelFormats.Bgra32, null, 0);
+                int w = src.PixelWidth, h = src.PixelHeight; byte[] px = new byte[w * h * 4]; src.CopyPixels(px, w * 4, 0);
+                Bitmap bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                var bd = bmp.LockBits(new Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                for (int y = 0; y < h; y++) System.Runtime.InteropServices.Marshal.Copy(px, y * w * 4, bd.Scan0 + y * bd.Stride, w * 4);
+                bmp.UnlockBits(bd); return bmp;
+            }
+        } catch (Exception e) { Log("webp frame: " + e.Message); return null; }
+    }
     static Anim Decode(byte[] bytes) {
         Anim a = new Anim();
+        try { Anim wa = DecodeWebpAnim(bytes); if (wa != null) return wa; } catch (Exception e) { Log("webp anim: " + e.Message); }
         try {
             using (MemoryStream ms = new MemoryStream(bytes)) using (Image img = Image.FromStream(ms)) {
                 int frames = 1; FrameDimension fd = null;
@@ -249,7 +311,7 @@ static class DeckHost {
     }
 
     // ---------------- rendering ----------------
-    static ImageCodecInfo jpeg; static EncoderParameters jq;
+    static ImageCodecInfo jpeg; static EncoderParameters jq; static bool Shine = true;   // light.txt deck_shine=0 turns the sweep off
     static Dictionary<string, object> StateOf(DAction a) { return a.States.Count == 0 ? new Dictionary<string, object>() : a.States[Math.Max(0, Math.Min(a.States.Count - 1, a.State))]; }
     static byte[] Render(DAction a, int frame, bool pressed, out int delay) {
         delay = 0;
@@ -260,9 +322,21 @@ static class DeckHost {
                     Dictionary<string, object> st = StateOf(a);
                     string img = null; string ov; if (a.ImgByState.TryGetValue(a.State, out ov)) img = ov; else if (a.ImgOverride != null) img = a.ImgOverride;
                     if (img == null && S(st, "Image") != null) img = Path.Combine(a.PageDir, S(st, "Image").Replace('/', '\\'));
+                    // a user-chosen animated image (GIF buttons) beats a plugin-supplied icon, as in the Elgato app
+                    string userImg = S(st, "Image") != null ? Path.Combine(a.PageDir, S(st, "Image").Replace('/', '\\')) : null;
+                    if (userImg != null && img != userImg) { Anim ua = LoadImage(userImg); if (ua != null && ua.Frames.Count > 1) img = userImg; }
                     if (img == null) img = DefaultIcon(a);
                     Anim an = LoadImage(img);
-                    if (an != null && an.Frames.Count > 0) { int f = frame % an.Frames.Count; g.DrawImage(an.Frames[f], 0, 0, 96, 96); if (an.Frames.Count > 1) delay = an.Delays[f]; }
+                    if (an != null && an.Frames.Count > 0) { int f = frame % an.Frames.Count; g.DrawImage(an.Frames[f], 0, 0, 96, 96); if (an.Frames.Count > 1) delay = an.Delays[f];
+                        else if (Shine && S(st, "Image") != null) {   // static picture: a light sweep every ~8 s, staggered per key
+                            long ms = (long)(DateTime.Now - DateTime.Today).TotalMilliseconds + (a.Context.GetHashCode() & 0x1FFF); long ph = ms % 8000;
+                            if (ph < 700) { float x = -60 + 216 * ph / 700f;
+                                using (LinearGradientBrush lb = new LinearGradientBrush(new PointF(x, 0), new PointF(x + 40, 40), Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0, 255, 255, 255))) {
+                                    ColorBlend cb = new ColorBlend(3); cb.Colors = new[] { Color.FromArgb(0, 255, 255, 255), Color.FromArgb(110, 255, 255, 255), Color.FromArgb(0, 255, 255, 255) }; cb.Positions = new[] { 0f, 0.5f, 1f }; lb.InterpolationColors = cb;
+                                    g.FillRectangle(lb, 0, 0, 96, 96); }
+                                delay = 40; }
+                            else delay = (int)Math.Min(8000 - ph, 2000);
+                        } }
                     else if (!(st.ContainsKey("Title") || a.TitleOverride != null)) { using (SolidBrush br = new SolidBrush(Color.FromArgb(28, 24, 56))) g.FillRectangle(br, 4, 4, 88, 88); }
                     string title = null; if (a.TitleByState.TryGetValue(a.State, out ov)) title = ov; else if (a.TitleOverride != null) title = a.TitleOverride; else title = S(st, "Title");
                     bool show = !(O(st, "ShowTitle") is bool) || (bool)O(st, "ShowTitle");
@@ -626,7 +700,7 @@ static class DeckHost {
                 try { string wantProf = File.Exists(Path.Combine(Root, "state", "deck-profile.txt")) ? File.ReadAllText(Path.Combine(Root, "state", "deck-profile.txt")).Trim() : "";
                       if (wantProf != "" && wantProf != lastPick) { lastPick = wantProf; DProfile wp = profiles.Values.FirstOrDefault(pr => string.Equals(pr.Name, wantProf, StringComparison.OrdinalIgnoreCase)); if (wp != null) { folderStack.Clear(); Show(wp, First(wp)); } } } catch (Exception) { }
                 bool night = File.Exists(Path.Combine(Node, "ops", "control", "OVERNIGHT"));
-                int bri = 80; try { foreach (string l in File.ReadAllLines(Path.Combine(Root, "state", "light.txt"))) if (l.StartsWith("deck_brightness=")) int.TryParse(l.Substring(16), out bri); } catch (Exception) { }
+                int bri = 80; try { foreach (string l in File.ReadAllLines(Path.Combine(Root, "state", "light.txt"))) { if (l.StartsWith("deck_brightness=")) int.TryParse(l.Substring(16), out bri); if (l.StartsWith("deck_shine=")) Shine = l.Substring(11).Trim() != "0"; } } catch (Exception) { }
                 int want = night ? 0 : (bri <= 0 ? 80 : bri); if (want != lastBri) { Brightness(want); lastBri = want; }
                 // application monitoring for plugins (applicationDidLaunch / Terminate)
                 string fg = ""; try { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); fg = Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant() + ".exe"; } catch (Exception) { }

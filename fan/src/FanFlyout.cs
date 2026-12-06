@@ -352,7 +352,7 @@ class Flyout : Form {
         float h = 132; RectangleF card = R(Pad, y, W - Pad * 2, h); Card(g, card, Hover(card));
         Caps(g, "Devices", Muted, Pad + 14, y + 12);
         // Tartarus
-        float ry = y + 34; Ico(g, "gpu", R(Pad + 14, ry, 20, 20), Aqua);
+        float ry = y + 34; Ico(g, "keypad", R(Pad + 14, ry, 20, 20), Aqua);
         Txt(g, "Tartarus Pro", fBody, Head, Pad + 42, ry - 1);
         string pm = G(pad, "mode", "stopped"); string prof = G(pad, "profile", "-");
         string over = ""; try { over = File.ReadAllText(St("pad-profile.txt")).Trim(); } catch (Exception) { }
@@ -364,13 +364,13 @@ class Flyout : Form {
         DrawChevron(g, new RectangleF(dd.Right - 20 * S, dd.Y, 16 * S, dd.Height), false, false);
         hits.Add(new Hit { R = dd, Click = delegate { menuOpen = menuOpen == "pad" ? "" : "pad"; menuAnchor = dd; } });
         // Stream Deck
-        ry += 44; Ico(g, "build", R(Pad + 14, ry, 20, 20), Violet);
+        ry += 44; Ico(g, "stream-deck", R(Pad + 14, ry, 20, 20), Violet);
         Txt(g, "Stream Deck", fBody, Head, Pad + 42, ry - 1);
         int db; int.TryParse(G(light, "deck_brightness", "80"), out db); if (db == 0) db = 80;
         RectangleF sl = R(Pad + 150, ry + 2, 150, 18); Slider(g, sl, db / 100.0, Violet, Pink); TextR(g, db + "%", fSmall, Body, W - Pad - 14, ry + 1);
         hits.Add(new Hit { R = RectangleF.Inflate(sl, 0, 6 * S), Drag = delegate (float f) { int v = (int)Math.Round(Math.Max(10, Math.Min(100, f * 100)) / 10) * 10; light["deck_brightness"] = v.ToString(); SetKv(St("light.txt"), "deck_brightness", v.ToString()); } });
         // Keyboard + mouse
-        ry += 30; Ico(g, "sys", R(Pad + 14, ry, 20, 20), Pink);
+        ry += 30; Ico(g, "keyboard", R(Pad + 14, ry, 20, 20), Pink);
         Txt(g, "Keyboard · mouse · pad", fBody, Head, Pad + 42, ry - 1);
         TextR(g, IsOn("enabled") ? "lit by MooseNet" : "vendor apps", fSmall, IsOn("enabled") ? Live : Muted, W - Pad - 14, ry + 1);
         return y + h;
@@ -483,7 +483,7 @@ class Flyout : Form {
         // card height follows content: 4 key rows + help line, or + the editor (title + chips, may wrap)
         float h = selKey < 0 ? 252 : 312; RectangleF card = R(Pad, y, W - Pad * 2, h); Card(g, card, false);
         float inL = Pad + 14, inR = W - Pad - 14;   // inner edges of the card
-        Ico(g, "gpu", R(inL, y + 14, 20, 20), Aqua); Txt(g, "Tartarus Pro  ·  key map", fLabel, Head, inL + 28, y + 14);
+        Ico(g, "keypad", R(inL, y + 14, 20, 20), Aqua); Txt(g, "Tartarus Pro  ·  key map", fLabel, Head, inL + 28, y + 14);
         RectangleF dd = R(inR - 140, y + 10, 140, 26);
         using (GraphicsPath p = Round(dd, 8 * S)) { using (SolidBrush b = new SolidBrush(Hover(dd) || menuOpen == "edit" ? C(0x2A2546) : C(0x1F1B3A))) g.FillPath(b, p); using (Pen pen = new Pen(menuOpen == "edit" ? Aqua : Border, 1f * S)) g.DrawPath(pen, p); }
         string shown = editProfile.Length > 18 ? editProfile.Substring(0, 17) + "…" : editProfile; using (SolidBrush b = new SolidBrush(Head)) g.DrawString(shown, fSmall, b, dd.X + 9 * S, dd.Y + 5 * S);
@@ -553,7 +553,7 @@ class Flyout : Form {
         float h = 182; RectangleF card = R(Pad, y, W - Pad * 2, h); Card(g, card, false);
         Caps(g, "Device control", Muted, Pad + 14, y + 12);
         // GPU style
-        float ry = y + 32; Ico(g, "gpu", R(Pad + 14, ry, 18, 18), Pink); Txt(g, "GPU light", fBody, Head, Pad + 40, ry);
+        float ry = y + 32; Ico(g, "lighting", R(Pad + 14, ry, 18, 18), Pink); Txt(g, "GPU light", fBody, Head, Pad + 40, ry);
         string gs = G(light, "gpu_style", "auto"); float cx = Pad + 130;
         foreach (string[] o in new[] { new[] { "auto", "Auto" }, new[] { "canvas", "Canvas" }, new[] { "breathe", "Breathe" }, new[] { "accent", "Accent" }, new[] { "pulse", "Pulse" } }) {
             float cw = g.MeasureString(o[1], fSmall).Width / S + 14; RectangleF r = R(cx, ry - 2, cw, 22); string v = o[0]; Chip(g, r, o[1], gs == v, Hover(r));
@@ -565,17 +565,19 @@ class Flyout : Form {
             float cw = g.MeasureString(o[1], fSmall).Width / S + 14; RectangleF r = R(cx, ry - 2, cw, 22); string v = o[0]; Chip(g, r, o[1], rb == v, Hover(r));
             hits.Add(new Hit { R = r, Click = delegate { SetKv(St("light.txt"), "ram_busy", v); light["ram_busy"] = v; } }); cx += cw + 4; }
         // Stream Deck profile
-        ry += 32; Ico(g, "build", R(Pad + 14, ry, 18, 18), Aqua); Txt(g, "Stream Deck", fBody, Head, Pad + 40, ry);
+        ry += 32; Ico(g, "stream-deck", R(Pad + 14, ry, 18, 18), Aqua); Txt(g, "Stream Deck", fBody, Head, Pad + 40, ry);
         Dictionary<string, string> ds = Kv(St("deck-status.txt")); string dp = G(ds, "profile", "-");
-        RectangleF dd = R(Pad + 130, ry - 3, 210, 24);
+        RectangleF dd = R(Pad + 130, ry - 3, 170, 24);
+        RectangleF pis = R(Pad + 306, ry - 3, W - Pad * 2 - 306 + Pad - 14, 24); Chip(g, pis, "Plugins", false, Hover(pis));
+        hits.Add(new Hit { R = pis, Click = delegate { try { string u = File.ReadAllText(St("deck-pi-url.txt")).Trim(); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(u) { UseShellExecute = true }); } catch (Exception) { } } });
         using (GraphicsPath p = Round(dd, 8 * S)) { using (SolidBrush b = new SolidBrush(Hover(dd) || menuOpen == "deck" ? C(0x2A2546) : C(0x1F1B3A))) g.FillPath(b, p); using (Pen pen = new Pen(menuOpen == "deck" ? Aqua : Border, 1f * S)) g.DrawPath(pen, p); }
-        using (SolidBrush b = new SolidBrush(Head)) g.DrawString(dp.Length > 26 ? dp.Substring(0, 25) + "…" : dp, fSmall, b, dd.X + 8 * S, dd.Y + 4 * S);
+        using (SolidBrush b = new SolidBrush(Head)) g.DrawString(dp.Length > 22 ? dp.Substring(0, 21) + "…" : dp, fSmall, b, dd.X + 8 * S, dd.Y + 4 * S);
         hits.Add(new Hit { R = dd, Click = delegate { menuOpen = menuOpen == "deck" ? "" : "deck"; menuAnchor = dd; } });
         // SteelSeries
-        ry += 32; Ico(g, "sys", R(Pad + 14, ry, 18, 18), Pink); Txt(g, "Keyboard · mouse · audio", fBody, Head, Pad + 40, ry);
+        ry += 32; Ico(g, "keyboard", R(Pad + 14, ry, 18, 18), Pink); Txt(g, "Keyboard · mouse · audio", fBody, Head, Pad + 40, ry);
         TextR(g, "SteelSeries takeover in progress", fSmall, Muted, W - Pad - 14, ry + 2);
         // Remote play host (on demand, not at boot): flag file read by the lighting engine's app sets
-        ry += 32; Ico(g, "gpu", R(Pad + 14, ry, 18, 18), Amber); Txt(g, "Remote play", fBody, Head, Pad + 40, ry);
+        ry += 32; Ico(g, "gamepad", R(Pad + 14, ry, 18, 18), Amber); Txt(g, "Remote play", fBody, Head, Pad + 40, ry);
         bool rp = File.Exists(St("remote-play-on")); string rps = G(Kv(St("appsets-status.txt")), "remote-play", "off"); cx = Pad + 130;
         foreach (string[] o in new[] { new[] { "on", "On" }, new[] { "off", "Off" } }) {
             float cw = g.MeasureString(o[1], fSmall).Width / S + 14; RectangleF r = R(cx, ry - 2, cw, 22); bool want = o[0] == "on"; Chip(g, r, o[1], rp == want, Hover(r));

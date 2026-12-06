@@ -39,6 +39,9 @@ abstract class CanvasFx {
         return new Rgb((int)L(R), (int)L(G), (int)L(B));
     }
     protected Rgb Mix(Rgb a, Rgb b, double f) { return Rgb.Lerp(a, b, Math.Max(0, Math.Min(1, f))); }
+    // visible ambient base: dark palette colour lifted toward the main colour, so every LED shows the scene's mood
+    protected Rgb Base { get { return Mix(Pal[1], Pal[2], 0.28); } }
+    protected void Ambient(double dt, double rate) { Fill(Base, Math.Min(1, rate * dt)); }
     protected double Rn() { return Rnd.NextDouble(); }
 
     // ---- registry: scene anim name -> effect ----
@@ -65,9 +68,10 @@ abstract class CanvasFx {
 class FxAquarium : CanvasFx {
     class Fish { public double X, Y, V, Ph, Size; public int Col; }
     List<Fish> fish = new List<Fish>();
-    public FxAquarium() { for (int i = 0; i < 9; i++) fish.Add(new Fish { X = Rn() * 320, Y = 10 + Rn() * 180, V = (Rn() < 0.5 ? -1 : 1) * (18 + Rn() * 22), Ph = Rn() * 6, Size = 5 + Rn() * 5, Col = 1 + i % 3 }); }
+    public FxAquarium() { for (int i = 0; i < 14; i++) fish.Add(new Fish { X = Rn() * 320, Y = 8 + Rn() * 184, V = (Rn() < 0.5 ? -1 : 1) * (22 + Rn() * 30), Ph = Rn() * 6, Size = 10 + Rn() * 9, Col = 2 + i % 2 }); }
     public override void Step(double dt) {
-        Fade(Math.Pow(0.04, dt)); Fill(Pal[1].Scale(0.10), 0.02);
+        Fade(Math.Pow(0.08, dt)); Ambient(dt, 3);
+        for (int k = 0; k < 6; k++) Glow((T * 25 + k * 57) % 360 - 20, 100 + Math.Sin(T * 0.5 + k) * 80, 28, Mix(Pal[2], Pal[3], 0.5), 0.10);   // caustic shimmer
         foreach (Fish f in fish) {
             f.X += f.V * dt; f.Y += Math.Sin(T * 1.3 + f.Ph) * 8 * dt;
             if (f.X > 340 || f.X < -20) { f.V = -f.V; f.Y = 10 + Rn() * 180; }
@@ -82,11 +86,11 @@ class FxHyperspace : CanvasFx {
     class Star { public double A, D, V; public int Side; }
     List<Star> s = new List<Star>();
     public override void Step(double dt) {
-        Fade(Math.Pow(0.002, dt));
-        while (s.Count < 70) s.Add(new Star { A = Rn() * 6.283, D = 2 + Rn() * 10, V = 30 + Rn() * 60, Side = Rnd.Next(2) });
+        Fade(Math.Pow(0.01, dt)); Ambient(dt, 2);
+        while (s.Count < 110) s.Add(new Star { A = Rn() * 6.283, D = 2 + Rn() * 10, V = 30 + Rn() * 60, Side = Rnd.Next(2) });
         for (int i = s.Count - 1; i >= 0; i--) {
             Star st = s[i]; double cx = st.Side == 0 ? 80 : 240, cy = 100; double d0 = st.D; st.D += st.V * dt * (1 + st.D / 40);
-            Line(cx + Math.Cos(st.A) * d0, cy + Math.Sin(st.A) * d0 * 0.8, cx + Math.Cos(st.A) * st.D, cy + Math.Sin(st.A) * st.D * 0.8, 2.2, Mix(Pal[2], Pal[3], st.D / 120), 0.8);
+            Line(cx + Math.Cos(st.A) * d0, cy + Math.Sin(st.A) * d0 * 0.8, cx + Math.Cos(st.A) * st.D, cy + Math.Sin(st.A) * st.D * 0.8, 4.5, Mix(Pal[2], Pal[3], st.D / 120), 0.9);
             if (st.D > 170) s.RemoveAt(i);
         }
     }
@@ -96,11 +100,11 @@ class FxFireworks : CanvasFx {
     class P { public double X, Y, VX, VY, Life; public int Col; public bool Rocket; }
     List<P> ps = new List<P>(); double next;
     public override void Step(double dt) {
-        Fade(Math.Pow(0.01, dt));
-        next -= dt; if (next <= 0) { next = 0.6 + Rn() * 1.2; ps.Add(new P { X = 20 + Rn() * 280, Y = 200, VX = (Rn() - 0.5) * 20, VY = -(90 + Rn() * 50), Life = 1.2 + Rn() * 0.6, Col = 1 + Rnd.Next(3), Rocket = true }); }
+        Fade(Math.Pow(0.03, dt)); Ambient(dt, 1.5);
+        next -= dt; if (next <= 0) { next = 0.35 + Rn() * 0.7; ps.Add(new P { X = 20 + Rn() * 280, Y = 200, VX = (Rn() - 0.5) * 20, VY = -(90 + Rn() * 50), Life = 1.2 + Rn() * 0.6, Col = 1 + Rnd.Next(3), Rocket = true }); }
         for (int i = ps.Count - 1; i >= 0; i--) {
             P p = ps[i]; p.X += p.VX * dt; p.Y += p.VY * dt; p.VY += (p.Rocket ? 30 : 45) * dt; p.Life -= dt;
-            Glow(p.X, p.Y, p.Rocket ? 4 : 3, p.Rocket ? new Rgb(255, 255, 255) : Pal[p.Col], p.Rocket ? 0.8 : Math.Max(0, p.Life));
+            Glow(p.X, p.Y, p.Rocket ? 7 : 6, p.Rocket ? new Rgb(255, 255, 255) : Pal[p.Col], p.Rocket ? 0.8 : Math.Max(0, p.Life));
             if (p.Life <= 0) { ps.RemoveAt(i); if (p.Rocket) for (int k = 0; k < 36; k++) { double a = k / 36.0 * 6.283, v = 30 + Rn() * 40; ps.Add(new P { X = p.X, Y = p.Y, VX = Math.Cos(a) * v, VY = Math.Sin(a) * v, Life = 0.9 + Rn() * 0.6, Col = p.Col }); } }
         }
     }
@@ -110,8 +114,8 @@ class FxBubbles : CanvasFx {
     class Bb { public double X, Y, R, V, Ph; public int Col; }
     List<Bb> bs = new List<Bb>();
     public override void Step(double dt) {
-        Fade(Math.Pow(0.02, dt)); Fill(Pal[1].Scale(0.12), 0.03);
-        while (bs.Count < 28) bs.Add(new Bb { X = Rn() * 320, Y = 205 + Rn() * 40, R = 3 + Rn() * 7, V = 14 + Rn() * 22, Ph = Rn() * 6, Col = 2 + Rnd.Next(2) });
+        Fade(Math.Pow(0.05, dt)); Ambient(dt, 3);
+        while (bs.Count < 45) bs.Add(new Bb { X = Rn() * 320, Y = 205 + Rn() * 40, R = 7 + Rn() * 11, V = 14 + Rn() * 22, Ph = Rn() * 6, Col = 2 + Rnd.Next(2) });
         for (int i = bs.Count - 1; i >= 0; i--) { Bb b = bs[i]; b.Y -= b.V * dt; double x = b.X + Math.Sin(T * 2 + b.Ph) * 4; Glow(x, b.Y, b.R, Pal[b.Col], 0.55); Glow(x - b.R * 0.3, b.Y - b.R * 0.3, b.R * 0.35, new Rgb(255, 255, 255), 0.25); if (b.Y < -15) bs.RemoveAt(i); }
     }
 }
@@ -121,14 +125,14 @@ class FxNeural : CanvasFx {
     List<N> ns = new List<N>();
     public FxNeural() { for (int i = 0; i < 26; i++) ns.Add(new N { X = Rn() * 320, Y = Rn() * 200, VX = (Rn() - 0.5) * 16, VY = (Rn() - 0.5) * 12 }); }
     public override void Step(double dt) {
-        Fade(Math.Pow(0.0005, dt)); Fill(Pal[1].Scale(0.05), 0.05);
+        Fade(Math.Pow(0.002, dt)); Ambient(dt, 4);
         foreach (N n in ns) { n.X += n.VX * dt; n.Y += n.VY * dt; if (n.X < 0 || n.X > 320) n.VX = -n.VX; if (n.Y < 0 || n.Y > 200) n.VY = -n.VY; }
         for (int i = 0; i < ns.Count; i++) for (int j = i + 1; j < ns.Count; j++) {
             double dx = ns[j].X - ns[i].X, dy = ns[j].Y - ns[i].Y, d = Math.Sqrt(dx * dx + dy * dy);
-            if (d < 60) { Line(ns[i].X, ns[i].Y, ns[j].X, ns[j].Y, 1.6, Pal[2], 0.35 * (1 - d / 60));
+            if (d < 70) { Line(ns[i].X, ns[i].Y, ns[j].X, ns[j].Y, 3.5, Pal[2], 0.45 * (1 - d / 70));
                 double ph = (T * 0.8 + i * 0.37 + j * 0.11) % 1.0; Glow(ns[i].X + dx * ph, ns[i].Y + dy * ph, 3, Pal[3], 0.7 * (1 - d / 60)); }
         }
-        foreach (N n in ns) Glow(n.X, n.Y, 3.5, Pal[3], 0.9);
+        foreach (N n in ns) Glow(n.X, n.Y, 7, Pal[3], 0.9);
     }
 }
 // Big soft blobs that rise, sink and merge (lava lamp) across both halves.
@@ -137,16 +141,16 @@ class FxLava : CanvasFx {
     List<Bl> bl = new List<Bl>();
     public FxLava() { for (int i = 0; i < 8; i++) bl.Add(new Bl { X = 20 + i * 40, Y = Rn() * 200, R = 22 + Rn() * 18, Ph = Rn() * 6, Sp = 0.15 + Rn() * 0.2, Col = 2 + i % 2 }); }
     public override void Step(double dt) {
-        Fill(Pal[1].Scale(0.15), 1.0);
+        Fill(Base, 1.0);
         foreach (Bl b in bl) { double y = 100 + Math.Sin(T * b.Sp * 2 + b.Ph) * 85; Glow(b.X + Math.Sin(T * 0.3 + b.Ph) * 10, y, b.R, Pal[b.Col], 0.8); }
     }
 }
 // Radar sweep on each half: a bright arm sweeps round, leaving a fading wake; blips appear when it passes.
 class FxRadar : CanvasFx {
     public override void Step(double dt) {
-        Fade(Math.Pow(0.15, dt));
+        Fade(Math.Pow(0.25, dt)); Ambient(dt, 1.5);
         double a = T * 1.6;
-        foreach (int cx in new[] { 80, 240 }) { for (int k = 0; k < 60; k++) { double d = k * 1.6; Glow(cx + Math.Cos(a) * d, 100 + Math.Sin(a) * d, 2.4, Pal[3], 0.5); }
+        foreach (int cx in new[] { 80, 240 }) { for (int k = 0; k < 60; k++) { double d = k * 1.6; Glow(cx + Math.Cos(a) * d, 100 + Math.Sin(a) * d, 5, Pal[3], 0.5); }
             if (Rn() < dt * 3) { double ba = a - 0.2, bd = 20 + Rn() * 70; Glow(cx + Math.Cos(ba) * bd, 100 + Math.Sin(ba) * bd, 5, Pal[2], 1.0); } }
     }
 }
@@ -157,7 +161,7 @@ class FxAurora : CanvasFx {
             double x = bx * 2, y = by * 2;
             double w = Math.Sin(x / 23 + T * 0.7 + Math.Sin(y / 31 + T * 0.4) * 1.8) * 0.5 + 0.5;
             double band = Math.Pow(Math.Max(0, Math.Sin(x / 11 - T * 0.9 + w * 3)), 3) * (0.35 + 0.65 * (1 - y / 200.0));
-            Rgb c = Mix(Pal[1].Scale(0.12), Mix(Pal[2], Pal[3], w), band); int i = by * BW + bx; R[i] = c.R; G[i] = c.G; B[i] = c.B;
+            Rgb c = Mix(Base, Mix(Pal[2], Pal[3], w), 0.15 + band * 0.85); int i = by * BW + bx; R[i] = c.R; G[i] = c.G; B[i] = c.B;
         }
     }
 }

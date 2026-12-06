@@ -225,7 +225,7 @@ static class PadEngine {
             // profile switching by foreground game, config hot reload, quit flag, keep driver mode asserted
             if ((DateTime.Now - lastFg).TotalMilliseconds > 500) {
                 lastFg = DateTime.Now; fg = ForegroundExe();
-                DateTime st = Directory.GetLastWriteTimeUtc(Cfg("")); if (st != cfgStamp) { cfgStamp = st; profiles = LoadAll(); fallback = profiles[0]; foreach (Profile p in profiles) if (p.Games.Count == 0) { fallback = p; break; } macros.Clear(); }
+                DateTime st = Directory.GetLastWriteTimeUtc(Cfg("")); foreach (string cf in Directory.GetFiles(Cfg(""), "*.txt")) { DateTime ft = File.GetLastWriteTimeUtc(cf); if (ft > st) st = ft; } if (st != cfgStamp) { cfgStamp = st; profiles = LoadAll(); fallback = profiles[0]; foreach (Profile p in profiles) if (p.Games.Count == 0) { fallback = p; break; } macros.Clear(); }
                 Profile want = fallback; foreach (Profile p in profiles) if (p.Games.Contains(fg)) { want = p; break; }
                 string over = ""; try { over = File.ReadAllText(Path.Combine(Root, "state", "pad-profile.txt")).Trim(); } catch (Exception) { }
                 if (over != "" && over != "auto") foreach (Profile p in profiles) if (string.Equals(p.Name, over, StringComparison.OrdinalIgnoreCase)) { want = p; break; }
