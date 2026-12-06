@@ -1,0 +1,64 @@
+# Converted from Synapse 3 profile "Battlefield 2042" (ba8319a7-26ce-48cc-b5c7-f5b7bf249bab)
+name = Battlefield 2042
+games = BF2042.exe   # exe names guessed - verify
+actuation = 110
+release = 80
+dual_mode = replace
+k01 = 1
+k02 = 2
+k03 = 3
+k04 = 4
+k05 = 5
+k06 = TAB
+k07 = Q
+k08 = W
+k09 = E
+k10 = R
+k11 = SHIFT
+k12 = A
+k13 = S
+k14 = D
+k15 = G
+k16 = CTRL
+k17 = Z
+k18 = X
+k19 = C
+k20 = SPACE
+h01 = 1
+h02 = 2
+h03 = 3
+h04 = 4
+h05 = 5
+h06 = TAB
+h07 = Q
+h08 = W
+h09 = E
+h10 = R
+h11 = CAPS
+h12 = A
+h13 = S
+h14 = D
+h15 = F
+h16 = SHIFT
+h17 = Z
+h18 = X
+h19 = C
+h20 = SPACE
+# --- not yet handled by the engine (thumbstick / wheel / thumb button pass through in v1):
+# Joystick -> Joystick
+# Keyboard -> DOWN
+# Keyboard -> LEFT
+# Keyboard -> RIGHT
+# Keyboard -> UP
+# ScrollButton -> MMB
+# ScrollDown -> 2
+# ScrollUp -> 1
+# hypershift Joystick -> Joystick
+# hypershift Keyboard -> DOWN
+# hypershift Keyboard -> LEFT
+# hypershift Keyboard -> RIGHT
+# hypershift Keyboard -> UP
+# hypershift ScrollButton -> MMB
+# hypershift ScrollDown -> WHEELDOWN
+# hypershift ScrollUp -> WHEELUP
+# Synapse also had keymaps: Controller, JoyStick (controller/joystick output - needs virtual gamepad, later phase)

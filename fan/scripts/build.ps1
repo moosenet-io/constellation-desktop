@@ -5,3 +5,6 @@ $bin = "$Root\bin"; $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.
 & $csc /nologo /target:exe /platform:x64 /optimize+ /out:"$bin\FanMon.exe" /r:"$bin\LibreHardwareMonitorLib.dll" "$Root\src\FanMon.cs"
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /win32icon:"$Root\assets\fan-cool.ico" /out:"$bin\FanApp.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:"$fx\System.Windows.Forms.DataVisualization.dll" /r:System.Core.dll "$Root\src\FanApp.cs" "$Root\src\FanWidget.cs"
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /win32icon:"$Root\assets\fan-cool.ico" /out:"$bin\MooseNetLight.exe" /r:"$bin\HidSharp.dll" /r:System.Core.dll /r:System.Drawing.dll "$Root\src\Light.cs" "$Root\src\RamDev.cs" "$Root\src\GpuDev.cs"
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /win32icon:"$Root\assets\fan-cool.ico" /out:"$bin\MooseNetInput.exe" /r:"$bin\HidSharp.dll" /r:System.Core.dll "$Root\src\PadEngine.cs"
+& $csc /nologo /target:exe /platform:x64 /out:"$bin\RazerTool.exe" /r:"$bin\HidSharp.dll" "$Root\src\RazerTool.cs"
+& $csc /nologo /target:exe /platform:x64 /out:"$bin\RawSpy.exe" /r:System.Windows.Forms.dll "$Root\src\RawSpy.cs"

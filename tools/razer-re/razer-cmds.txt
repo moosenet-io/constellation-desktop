@@ -1,0 +1,54 @@
+size   2 class 02 id 81  Get Single Hard Switch
+size   4 class 02 id 02  Get Debounce Time
+size   2 class 02 id 06  Get Fn Key State
+size  80 class 02 id 0C  Get Single Button Assignment
+size  80 class 02 id 0D  Get Single Key Assignment
+size  80 class 02 id 8E  Get Button Assignment List
+size  80 class 02 id 12  Get Single Analog Key Assignment
+size   2 class 02 id 14  Get Scroll Free-Notched Mode
+size   2 class 02 id 30  Get Scroll Tactile/Free Spin/Micro Tactile Mode
+size   2 class 15 id 0B  Get LK Scroll Wheel Mode Selected Information
+size   5 class 02 id 15  Get Profile Debounce Time
+size   2 class 02 id 16  Get Scroll Virtual Acceleration State
+size  80 class 02 id 17  Get Scroll Mode Auto Switch State
+size  80 class 02 id 19  Get Multi Analog Key Actuation Point
+size  80 class 02 id 1A  Get Multi Analog Key Rapid Trigger
+size  80 class 02 id 1B  Get Multi Mod Tap Key Assignment
+size  80 class 02 id 9C  Get Multi Analog Key ADC Data
+size  80 class 02 id 1E  Get Multi Key Assignment
+size   7 class 02 id 2D  Get Interruptible Macro Settings
+size   7 class 02 id 2E  Get Interruptible Dynamic Keystroke Settings
+size   2 class 02 id 1F  Get Analog Key Adjustment Mode Ctrl
+size   2 class 02 id 20  Get Analog Key Continuous Rapid Trigger
+size   1 class FE id 20  Set Analog Calibration Mode
+size   3 class FE id A7  Get Analog Key ADC Data By Key ID
+size   2 class FE id AE  Get Analog User Bottom Calibration
+size   1 class FE id 2D  Set Analog User Top Calibration
+size   2 class FE id AD  Get Analog User Top Calibration
+size   1 class 02 id 41  Set Analog Reset All User Calibration Data
+size   1 class 02 id C1  Get Analog Reset All User Calibration Data
+size   1 class 02 id 40  Set Analog User Calibration Mode Ctrl
+size   0 class 02 id C2  Get Analog User Calibration Status
+size   0 class 02 id 43  Set Analog Switch Type
+size   0 class 02 id C3  Get Analog Switch Type
+size   4 class 02 id 21  Get Keyboard Kill Switch Ctrl
+size   2 class 02 id 22  Get Scroll Virtual Acceleration Level
+size   2 class 02 id 23  Get Scroll Wheel Smart Reel Mode Threshold
+size   2 class 02 id 25  Get Button Mapping Mode
+size   1 class 02 id A4  Set Layout Switch
+size  15 class 02 id 27  Get Snap Tap Ctrl
+size  11 class 02 id 2C  Get Single-key Snap Tap Ctrl
+size   2 class 02 id 28  Get Analog Key Bottom Dead-Zone Value
+size   2 class 02 id 29  Get Analog Key Data Report Delta
+size   1 class 02 id 2A  Get Analog Report Mode
+size  10 class 00 id 5D  Get Game Mode Custom Keys Selection
+size   1 class 02 id A8  Set Function Key Swap
+size   7 class 02 id 31  Get Dual Keypress Priority
+size   1 class 02 id B2  Get Number of Keymaps
+size   2 class 02 id 33  Set Add Keymap
+size   2 class 02 id 34  Set Remove Keymap
+size  80 class 02 id 35  Get Keymap Name With Offset
+size   2 class 02 id 36  Get Active Keymap
+size   1 class 02 id 37  Get OBM Keymap
+size   1 class 02 id 38  Get Analog Joystick Report Mode
+size   2 class 02 id 39  Get Analog Joystick Mapping Mode

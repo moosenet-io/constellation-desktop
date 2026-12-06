@@ -1,0 +1,65 @@
+# Converted from Synapse 3 profile "Mindustry" (f00f145a-5f69-44d9-b956-43f16a3ad4d1)
+name = Mindustry
+games = Mindustry.exe   # exe names guessed - verify
+actuation = 110
+release = 80
+dual_mode = replace
+k01 = 1
+k02 = 2
+k03 = 3
+k04 = 4
+k05 = 5
+k06 = TAB
+k07 = Q
+k08 = W
+k09 = E
+k10 = R
+k11 = CAPS
+k12 = A
+k13 = S
+k14 = D
+k15 = F
+k16 = SHIFT
+k17 = Z
+k18 = X
+k19 = C
+k20 = SPACE
+h01 = 1
+h02 = 2
+h03 = 3
+h04 = 4
+h05 = 5
+h06 = TAB
+h07 = Q
+h08 = W
+h09 = E
+h10 = R
+h11 = CAPS
+h12 = A
+h13 = S
+h14 = D
+h15 = F
+h16 = SHIFT
+h17 = Z
+h18 = X
+h19 = C
+h20 = SPACE
+# --- not yet handled by the engine (thumbstick / wheel / thumb button pass through in v1):
+# Joystick -> Joystick
+# Keyboard -> A
+# Keyboard -> D
+# Keyboard -> S
+# Keyboard -> W
+# Keymap -> Keymap
+# ScrollButton -> MMB
+# ScrollDown -> WHEELDOWN
+# ScrollUp -> WHEELUP
+# hypershift Joystick -> Joystick
+# hypershift Keyboard -> DOWN
+# hypershift Keyboard -> LEFT
+# hypershift Keyboard -> RIGHT
+# hypershift Keyboard -> UP
+# hypershift ScrollButton -> MMB
+# hypershift ScrollDown -> WHEELDOWN
+# hypershift ScrollUp -> WHEELUP
+# Synapse also had keymaps: Controller, JoyStick (controller/joystick output - needs virtual gamepad, later phase)
