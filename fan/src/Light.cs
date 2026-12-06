@@ -184,33 +184,113 @@ class SteelSeries {
 }
 
 // ---------------- scenes ----------------
+// Scene library: fan\config\scenes.txt (art lane rgb-scenes-1206, one scene per line, '|' separated) + built-ins.
+class Scene {
+    public string Id, Name, Category, Source = "fixed", Anim = "static"; public Rgb[] Pal; public double Speed, Bright = 0.22;
+    public int[] Zones = { 1, 1, 2, 2, 0, 1, 2 }, Argb = { 2, 3, 1 }; public int Kb = 2, Mouse = 2, Pad = 3;
+    public static Scene Parse(string line) {
+        string[] f = line.Split('|'); if (f.Length < 14) return null;
+        Scene s = new Scene(); s.Id = f[0]; s.Name = f[1]; s.Category = f[2];
+        s.Pal = f[3].Split(',').Select(h => Rgb.Hex(h)).ToArray(); s.Source = f[4]; s.Anim = f[5];
+        s.Speed = double.Parse(f[6], CultureInfo.InvariantCulture); s.Bright = double.Parse(f[7], CultureInfo.InvariantCulture);
+        s.Zones = f[8].Split(',').Select(int.Parse).ToArray(); s.Argb = f[9].Split(',').Select(int.Parse).ToArray();
+        s.Kb = int.Parse(f[10]); s.Mouse = int.Parse(f[12]); s.Pad = int.Parse(f[13]); return s;
+    }
+    public static Scene Simple(string id, string anim, double speed, params string[] hex) {
+        Scene s = new Scene(); s.Id = id; s.Name = id; s.Category = "builtin"; s.Anim = anim; s.Speed = speed;
+        Rgb[] p = hex.Select(h => Rgb.Hex(h)).ToArray(); s.Pal = new Rgb[] { new Rgb(0, 0, 0), p[0], p[1 % p.Length], p[2 % p.Length] };
+        s.Zones = new int[] { 1, 2, 3, 1, 2, 3, 1 }; s.Argb = new int[] { 1, 2, 3 }; s.Kb = 2; s.Mouse = 1; s.Pad = 3; s.Bright = 0.22; return s;
+    }
+}
+
 static class Scenes {
-    public static readonly string[] Names = { "neon", "deep", "emerald", "ocean", "violet", "static", "off" };
-    // palette, animation: 0 static, 1 breathe, 2 drift
-    public static Rgb[] Palette(string scene, string color, out int anim) {
-        anim = 2;
-        switch (scene) {
-            case "neon": return new Rgb[] { Rgb.Hex("8A2BFF"), Rgb.Hex("00E5FF"), Rgb.Hex("00FF88") };
-            case "deep": anim = 2; return new Rgb[] { Rgb.Hex("3A0CA3"), Rgb.Hex("0B3D91"), Rgb.Hex("005F49") };
-            case "emerald": anim = 1; return new Rgb[] { Rgb.Hex("00FF80"), Rgb.Hex("00B060"), Rgb.Hex("00BFFF") };
-            case "ocean": return new Rgb[] { Rgb.Hex("0064FF"), Rgb.Hex("00B1FF"), Rgb.Hex("001BB1") };
-            case "violet": anim = 1; return new Rgb[] { Rgb.Hex("9000EA"), Rgb.Hex("6A00FF"), Rgb.Hex("B300FF") };
-            case "static": anim = 0; Rgb c = Rgb.Hex(color); return new Rgb[] { c, c, c };
-            case "red": anim = 1; return new Rgb[] { Rgb.Hex("FF1020"), Rgb.Hex("FF0000"), Rgb.Hex("B00000") };
-            default: anim = 0; return new Rgb[] { new Rgb(0, 0, 0), new Rgb(0, 0, 0), new Rgb(0, 0, 0) };
+    public static Dictionary<string, Scene> Lib = new Dictionary<string, Scene>();
+    static DateTime loaded = DateTime.MinValue;
+    public static void Load() {
+        string f = Log.P("config", "scenes.txt");
+        try { if (File.Exists(f) && File.GetLastWriteTimeUtc(f) <= loaded) return; } catch (Exception) { }
+        Dictionary<string, Scene> d = new Dictionary<string, Scene>();
+        d["neon"] = Scene.Simple("neon", "gradient-drift", 0.2, "8A2BFF", "00E5FF", "00FF88");
+        d["deep"] = Scene.Simple("deep", "gradient-drift", 0.15, "3A0CA3", "0B3D91", "005F49");
+        d["emerald"] = Scene.Simple("emerald", "breathe", 0.15, "00FF80", "00B060", "00BFFF");
+        d["ocean"] = Scene.Simple("ocean", "wave", 0.2, "0064FF", "00B1FF", "001BB1");
+        d["violet"] = Scene.Simple("violet", "breathe", 0.15, "9000EA", "6A00FF", "B300FF");
+        d["off"] = Scene.Simple("off", "static", 0, "000000", "000000", "000000");
+        try { if (File.Exists(f)) { foreach (string l in File.ReadAllLines(f)) { if (l.Trim().Length == 0 || l.StartsWith("#")) continue; try { Scene s = Scene.Parse(l); if (s != null) d[s.Id] = s; } catch (Exception e) { Log.W("scene parse: " + e.Message); } } loaded = File.GetLastWriteTimeUtc(f); } } catch (Exception) { }
+        Lib = d; Log.W("scenes loaded: " + d.Count);
+    }
+    public static Scene Get(string id, string color) {
+        if (id == "static") { Rgb c = Rgb.Hex(color); Scene s = Scene.Simple("static", "static", 0, color, color, color); s.Pal[0] = c; return s; }
+        Scene r; return Lib.TryGetValue(id, out r) ? r : Lib["off"];
+    }
+    static double Phase(double t, double period) { return (t / period) - Math.Floor(t / period); }
+    static Rgb Ring(Rgb[] p, int[] order, double pos) {
+        pos = pos - Math.Floor(pos); double x = pos * order.Length; int i = (int)x % order.Length;
+        return Rgb.Lerp(p[order[i]], p[order[(i + 1) % order.Length]], x - Math.Floor(x));
+    }
+    static readonly Random rnd = new Random();
+    static double[][] sparkle = { new double[120], new double[120], new double[120] };
+    // Build a frame. master = 0..1 (scene brightness already folded in). Speeds 0..1 map to slow periods (nothing fast).
+    public static Frame Build(Scene s, Rgb[] pal, double t, double master, bool animate) {
+        Frame f = new Frame(); string a = animate ? s.Anim : "static"; double sp = Math.Max(0, Math.Min(1, s.Speed));
+        int[] ring = { 1, 2, 3, 2 };   // palette walk for moving scenes (skip the near-black shadow slot)
+        double k = master;
+        if (a == "breathe" || a == "ripple-on-key") k *= 0.55 + 0.45 * (0.5 + 0.5 * Math.Sin(2 * Math.PI * t / (4 + (1 - sp) * 10)));
+        for (int i = 0; i < f.Zones.Length; i++) f.Zones[i] = pal[s.Zones[i % s.Zones.Length]].Scale(master);   // static zones: change only with the scene
+        double drift = (a == "gradient-drift") ? Phase(t, 15 + (1 - sp) * 60) : 0;
+        for (int ch = 0; ch < 3; ch++) {
+            Rgb baseC = pal[s.Argb[ch]];
+            for (int l = 0; l < 120; l++) {
+                Rgb c;
+                switch (a) {
+                    case "gradient-drift": c = Ring(pal, ring, drift + l / 40.0 + ch / 3.0).Scale(k); break;
+                    case "wave": { double w = 0.5 + 0.5 * Math.Sin(2 * Math.PI * (l / 30.0 - t / (3 + (1 - sp) * 9))); c = Rgb.Lerp(pal[1], baseC, w).Scale(k); break; }
+                    case "comet": {
+                        double head = Phase(t, 2 + (1 - sp) * 8) * 40; double d = head - (l % 40); if (d < 0) d += 40;
+                        double tail = d < 10 ? 1 - d / 10 : 0; c = Rgb.Lerp(pal[1].Scale(0.6), pal[3], tail).Scale(k); break; }
+                    case "sparkle": {
+                        double v = sparkle[ch][l] * 0.85; if (rnd.NextDouble() < 0.004 + sp * 0.01) v = 1; sparkle[ch][l] = v;
+                        c = Rgb.Lerp(baseC.Scale(0.7), pal[3], v).Scale(k); break; }
+                    default: c = baseC.Scale(k); break;
+                }
+                f.Argb[ch][l] = c;
+            }
         }
-    }
-    static Rgb Ring(Rgb[] p, double pos) {   // pos in [0,1) around the palette ring
-        pos = pos - Math.Floor(pos); double x = pos * p.Length; int i = (int)x % p.Length; return Rgb.Lerp(p[i], p[(i + 1) % p.Length], x - Math.Floor(x));
-    }
-    public static Frame Build(Rgb[] p, int anim, double t, double bright, bool animate) {
-        Frame f = new Frame(); if (!animate) anim = 0;
-        double k = bright; if (anim == 1) k *= 0.55 + 0.45 * (0.5 + 0.5 * Math.Sin(t * 2 * Math.PI / 7.0));   // breathe, 7 s
-        double drift = anim == 2 ? t / 40.0 : 0;                                                                // drift, 40 s per loop
-        for (int i = 0; i < f.Zones.Length; i++) f.Zones[i] = p[i % p.Length].Scale(bright);                   // static zones change only on scene change
-        for (int ch = 0; ch < 3; ch++) for (int l = 0; l < 120; l++) f.Argb[ch][l] = Ring(p, drift + l / 30.0 + ch / 3.0).Scale(k);
-        f.Razer = Ring(p, drift + 0.0).Scale(k); f.Keyboard = Ring(p, drift + 0.33).Scale(k); f.Mouse = Ring(p, drift + 0.66).Scale(k);
+        double pt = (a == "gradient-drift" || a == "wave") ? Phase(t, 20 + (1 - sp) * 40) : 0;
+        f.Razer = (pt > 0 ? Rgb.Lerp(pal[s.Pad], pal[2], 0.5 + 0.5 * Math.Sin(2 * Math.PI * pt)) : pal[s.Pad]).Scale(k);
+        f.Keyboard = (pt > 0 ? Rgb.Lerp(pal[s.Kb], pal[1], 0.5 + 0.5 * Math.Sin(2 * Math.PI * (pt + 0.33))) : pal[s.Kb]).Scale(k);
+        f.Mouse = (pt > 0 ? Rgb.Lerp(pal[s.Mouse], pal[3], 0.5 + 0.5 * Math.Sin(2 * Math.PI * (pt + 0.66))) : pal[s.Mouse]).Scale(k);
         return f;
+    }
+}
+
+// Wallpaper palette (static wallpapers only): four luminance roles shadow / midtones / accent / highlight, every 5 min.
+static class Wallpaper {
+    static Rgb[] cache; static DateTime at = DateTime.MinValue; static string lastFile = "";
+    public static Rgb[] Palette(Rgb[] fallback) {
+        if (cache != null && (DateTime.Now - at).TotalMinutes < 5) return cache;
+        at = DateTime.Now;
+        try {
+            string f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft", "Windows", "Themes", "TranscodedWallpaper");
+            if (!File.Exists(f)) return cache ?? fallback;
+            string sig = File.GetLastWriteTimeUtc(f).Ticks.ToString();
+            if (sig == lastFile && cache != null) return cache;
+            using (System.Drawing.Bitmap src = new System.Drawing.Bitmap(f))
+            using (System.Drawing.Bitmap b = new System.Drawing.Bitmap(src, new System.Drawing.Size(64, 36))) {
+                List<Rgb> px = new List<Rgb>();
+                for (int y = 0; y < b.Height; y++) for (int x = 0; x < b.Width; x++) { System.Drawing.Color c = b.GetPixel(x, y); px.Add(new Rgb(c.R, c.G, c.B)); }
+                List<Rgb> s = px.OrderBy(p => p.R * 0.3 + p.G * 0.59 + p.B * 0.11).ToList();
+                Rgb[] r = new Rgb[4];
+                for (int q = 0; q < 4; q++) {
+                    List<Rgb> part = s.Skip(q * s.Count / 4).Take(s.Count / 4).ToList();
+                    // accent/highlight: prefer the most saturated half of the band
+                    if (q >= 2) part = part.OrderByDescending(p => Math.Max(p.R, Math.Max(p.G, p.B)) - Math.Min(p.R, Math.Min(p.G, p.B))).Take(Math.Max(1, part.Count / 2)).ToList();
+                    r[q] = new Rgb((int)part.Average(p => p.R), (int)part.Average(p => p.G), (int)part.Average(p => p.B));
+                }
+                cache = r; lastFile = sig; Log.W("wallpaper palette: " + string.Join(" ", r.Select(c => c.ToString()).ToArray()));
+            }
+        } catch (Exception e) { Log.W("wallpaper: " + e.Message); }
+        return cache ?? fallback;
     }
 }
 
@@ -221,51 +301,75 @@ static class LightMain {
         return d;
     }
     static string G(Dictionary<string, string> d, string k, string def) { string v; return d.TryGetValue(k, out v) && v.Length > 0 ? v : def; }
+    static string NodeCtl(string f) { return Path.Combine(Path.GetDirectoryName(Log.Root), "node", "ops", "control", f); }
+    static string PresenceField(string json, string k) { Match m = Regex.Match(json, "\"" + k + "\"\\s*:\\s*(\"([^\"]*)\"|true|false|-?\\d+)"); return !m.Success ? "" : m.Groups[2].Success && m.Groups[1].Value.StartsWith("\"") ? m.Groups[2].Value : m.Groups[1].Value; }
+    // Game -> scene (process names; light.txt game_scene=<id> overrides, game_scene=keep keeps the current scene).
+    static readonly string[][] GameMap = {
+        new string[] { "FlightSimulator", "sim-flight-calm" }, new string[] { "FlightSimulator2024", "sim-flight-calm" }, new string[] { "AceCombat", "sim-flight-calm" },
+        new string[] { "RimWorldWin64", "strategy-colony" }, new string[] { "factorio", "strategy-colony" },
+        new string[] { "Starfield", "space-voyage" }, new string[] { "Galactic", "racer-action" }, new string[] { "Forza", "racer-action" } };
+    static string GameScene() {
+        try { foreach (System.Diagnostics.Process p in System.Diagnostics.Process.GetProcesses()) { string n = p.ProcessName; foreach (string[] g in GameMap) if (n.IndexOf(g[0], StringComparison.OrdinalIgnoreCase) >= 0) return g[1]; } } catch (Exception) { }
+        return "";
+    }
 
     [STAThread]
     static void Main(string[] args) {
         bool first; Mutex mx = new Mutex(true, "MooseNetLight", out first); if (!first) return;
         string ctl = Log.P("state", "light.txt");
-        if (!File.Exists(ctl)) File.WriteAllText(ctl, "enabled=1\r\nscene=neon\r\ncolor=#00E5FF\r\nbrightness=60\r\nanim=1\r\n");
-        Log.W("start");
+        if (!File.Exists(ctl)) File.WriteAllText(ctl, "enabled=1\r\nscene=neon\r\ncolor=#00E5FF\r\nbrightness=60\r\nanim=1\r\nevents=1\r\ngame_scene=auto\r\n");
+        Log.W("start"); Scenes.Load();
         Gigabyte gb = new Gigabyte(); gb.Open();
         Razer rz = new Razer(); SteelSeries ss = new SteelSeries();
-        DateTime t0 = DateTime.Now, lastOpen = DateTime.Now; string lastKey = "", lastMode = ""; bool released = false;
+        DateTime t0 = DateTime.Now, lastOpen = DateTime.Now, lastLoad = DateTime.Now, lastGameCheck = DateTime.MinValue, eventUntil = DateTime.MinValue;
+        string lastKey = "", lastMode = "", eventScene = "", lastState = "", gameScene = ""; bool released = false, wasGame = false;
         while (true) {
             Dictionary<string, string> c = Kv(ctl);
             if (G(c, "quit", "0") == "1") break;
-            bool enabled = G(c, "enabled", "1") == "1";
-            if (!enabled) {
-                if (!released) { rz.Release(); ss.Release(); released = true; Log.W("disabled: released Razer + SteelSeries (their own profiles return)"); WriteStatus("disabled", "-"); }
+            if ((DateTime.Now - lastLoad).TotalSeconds > 30) { Scenes.Load(); lastLoad = DateTime.Now; }
+            if (G(c, "enabled", "1") != "1") {
+                if (!released) { rz.Release(); ss.Release(); released = true; Log.W("disabled: released Razer + SteelSeries (their own profiles return)"); WriteStatus("disabled", "-", gb.Ok, true); }
                 Thread.Sleep(2000); continue;
             }
             released = false;
-            string scene = G(c, "scene", "neon"), mode = "scene";
-            bool overnight = File.Exists(Path.Combine(Path.GetDirectoryName(Log.Root), "node", "ops", "control", "OVERNIGHT")) || File.Exists(Log.P("state", "override.txt.pre-overnight"));
-            Dictionary<string, string> fan = Kv(Log.P("state", "status.txt"));
-            if (overnight) { scene = "off"; mode = "overnight"; }
-            if (G(fan, "mode", "") == "EMERGENCY") { scene = "red"; mode = "fan-emergency"; }
+            string scene = G(c, "scene", "neon"), mode = "scene"; bool events = G(c, "events", "1") == "1";
+            // presence (tray): building / game mode -> events
+            string pj = ""; try { pj = File.ReadAllText(NodeCtl(".presence.json")); } catch (Exception) { }
+            string st = PresenceField(pj, "state"); bool game = PresenceField(pj, "game_mode") == "true";
+            if ((DateTime.Now - lastGameCheck).TotalSeconds > 10) { lastGameCheck = DateTime.Now; gameScene = GameScene(); if (gameScene != "") game = true; }
+            if (events) {
+                if (lastState == "building" && st == "idle") { eventScene = "build-done"; eventUntil = DateTime.Now.AddSeconds(8); }
+                if (game && !wasGame) { eventScene = "game-launch"; eventUntil = DateTime.Now.AddSeconds(8); }
+            }
+            lastState = st; wasGame = game;
+            if (game) { string gs = G(c, "game_scene", "auto"); if (gs == "auto" && gameScene != "") { scene = gameScene; mode = "game"; } else if (gs != "auto" && gs != "keep") { scene = gs; mode = "game"; } }
+            if (DateTime.Now < eventUntil) { scene = eventScene; mode = "event"; }
+            if (events && G(c, "build_scene", "0") == "1" && st == "building" && mode == "scene") { scene = "build-running"; mode = "event"; }
+            if (File.Exists(NodeCtl("OVERNIGHT")) || File.Exists(Log.P("state", "override.txt.pre-overnight"))) { scene = "off"; mode = "overnight"; }
+            if (G(Kv(Log.P("state", "status.txt")), "mode", "") == "EMERGENCY") { scene = Scenes.Lib.ContainsKey("fan-emergency") ? "fan-emergency" : "off"; mode = "fan-emergency"; }
             int bri; if (!int.TryParse(G(c, "brightness", "60"), out bri)) bri = 60;
-            int anim; Rgb[] pal = Scenes.Palette(scene, G(c, "color", "#00E5FF"), out anim);
+            Scene sc = Scenes.Get(scene, G(c, "color", "#00E5FF"));
+            Rgb[] pal = sc.Source == "runtime-wallpaper" ? Wallpaper.Palette(sc.Pal) : sc.Pal;
+            double master = Math.Min(1.0, (Math.Max(0, Math.Min(100, bri)) / 100.0) * (sc.Bright / 0.22));
+            if (mode == "fan-emergency") master = Math.Max(master, 0.5);
             double t = (DateTime.Now - t0).TotalSeconds;
-            Frame f = Scenes.Build(pal, anim, t, Math.Max(0, Math.Min(100, bri)) / 100.0, G(c, "anim", "1") == "1");
+            Frame f = Scenes.Build(sc, pal, t, master, G(c, "anim", "1") == "1");
             string key = f.Key();
             if (key != lastKey) {
                 if (!gb.Ok && (DateTime.Now - lastOpen).TotalSeconds > 60) { lastOpen = DateTime.Now; gb.Open(); }
-                gb.Apply(f);
-                lastKey = key;
+                gb.Apply(f); lastKey = key;
             }
             rz.Apply(f.Razer); ss.Apply(f.Keyboard, f.Mouse);
             if (mode + scene != lastMode) { Log.W("mode=" + mode + " scene=" + scene + " brightness=" + bri); lastMode = mode + scene; }
-            WriteStatus(mode, scene, gb.Ok);
-            Thread.Sleep(anim == 0 || scene == "off" ? 1000 : 100);
+            WriteStatus(mode, scene, gb.Ok, false);
+            Thread.Sleep(sc.Anim == "static" || scene == "off" ? 1000 : 100);
         }
         rz.Release(); ss.Release(); gb.Close(); Log.W("stop"); GC.KeepAlive(mx);
     }
     static DateTime lastStatus = DateTime.MinValue;
-    static void WriteStatus(string mode, string scene) { WriteStatus(mode, scene, false); }
-    static void WriteStatus(string mode, string scene, bool gb) {
-        if ((DateTime.Now - lastStatus).TotalSeconds < 3) return; lastStatus = DateTime.Now;
-        try { File.WriteAllText(Log.P("state", "light-status.txt"), "mode=" + mode + "\r\nscene=" + scene + "\r\nmobo=" + (gb ? "ok" : "no") + "\r\nupdated=" + DateTime.UtcNow.ToString("o") + "\r\n"); } catch (Exception) { }
+    static void WriteStatus(string mode, string scene, bool gb, bool force) {
+        if (!force && (DateTime.Now - lastStatus).TotalSeconds < 3) return; lastStatus = DateTime.Now;
+        string name = scene; Scene s; if (Scenes.Lib.TryGetValue(scene, out s)) name = s.Name;
+        try { File.WriteAllText(Log.P("state", "light-status.txt"), "mode=" + mode + "\r\nscene=" + name + "\r\nscene_id=" + scene + "\r\nmobo=" + (gb ? "ok" : "no") + "\r\nupdated=" + DateTime.UtcNow.ToString("o") + "\r\n"); } catch (Exception) { }
     }
 }

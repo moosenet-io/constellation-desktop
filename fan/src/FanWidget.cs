@@ -352,7 +352,20 @@ class BubbleWidget : Form {
         foreach (string k in new List<string>(sec.Keys)) { string kk = k; Toggle(sm, k == "build" ? "Build + door queue" : k == "tdarr" ? "Tdarr" : char.ToUpperInvariant(k[0]) + k.Substring(1), delegate { return sec[kk]; }, delegate { sec[kk] = !sec[kk]; }); }
         Toggle(sm, "Section headings", delegate { return showHead; }, delegate { showHead = !showHead; });
         ToolStripMenuItem lm = Sub(m, "Lighting (RGB)");
-        foreach (string sc in new string[] { "neon", "deep", "emerald", "ocean", "violet", "off" }) { string ss = sc; Opt(lm, "Scene: " + sc, delegate { return LightGet("scene") == ss; }, delegate { LightSet("scene", ss); }); }
+        ToolStripMenuItem lq = Sub(lm, "Quick");
+        foreach (string sc in new string[] { "neon", "deep", "emerald", "ocean", "violet", "off" }) { string ss = sc; Opt(lq, sc, delegate { return LightGet("scene") == ss; }, delegate { LightSet("scene", ss); }); }
+        Dictionary<string, ToolStripMenuItem> cats = new Dictionary<string, ToolStripMenuItem>();
+        try {
+            foreach (string l in File.ReadAllLines(Data.PathOf("config", "scenes.txt"))) {
+                string[] f = l.Split('|'); if (f.Length < 3 || l.StartsWith("#")) continue;
+                string cat = f[2] == "ambient" ? "Ambient" : f[2] == "wallpaper-match" ? "Match wallpaper" : f[2] == "game" ? "Game moods" : f[2] == "system-event" ? "System events (preview)" : null;
+                if (cat == null) continue;
+                ToolStripMenuItem cm; if (!cats.TryGetValue(cat, out cm)) { cm = Sub(lm, cat); cats[cat] = cm; }
+                string id = f[0]; Opt(cm, f[1], delegate { return LightGet("scene") == id; }, delegate { LightSet("scene", id); });
+            }
+        } catch (Exception) { }
+        Toggle(lm, "React to events (build done, game launch)", delegate { return LightGet("events") != "0"; }, delegate { LightSet("events", LightGet("events") == "0" ? "1" : "0"); });
+        Toggle(lm, "Game scenes follow the running game", delegate { return LightGet("game_scene") != "keep"; }, delegate { LightSet("game_scene", LightGet("game_scene") == "keep" ? "auto" : "keep"); });
         ToolStripMenuItem lb = Sub(lm, "Brightness"); foreach (int b in new int[] { 20, 40, 60, 80, 100 }) { int bb = b; Opt(lb, b + "%", delegate { return LightGet("brightness") == bb.ToString(); }, delegate { LightSet("brightness", bb.ToString()); }); }
         Toggle(lm, "Animate", delegate { return LightGet("anim") != "0"; }, delegate { LightSet("anim", LightGet("anim") == "0" ? "1" : "0"); });
         Toggle(lm, "Lighting engine on (off = Razer/SteelSeries apps take over)", delegate { return LightGet("enabled") != "0"; }, delegate { LightSet("enabled", LightGet("enabled") == "0" ? "1" : "0"); });

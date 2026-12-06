@@ -1,0 +1,26 @@
+# MooseNet Light scene library (art lane rgb-scenes-1206, proto/art-rgb-scenes-1206@c9d6a471). One scene per line:
+# id|name|category|palette(4)|palette_source|animation|speed|brightness|mobo zones(7, palette idx)|argb cpu,loop,edge|kb alphas|kb base|mouse|pad|ram_fallback
+blue-hour|Blue Hour|ambient|#050713,#16265C,#456FE8,#B4D4FF|fixed|wave|0.2|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#456FE8
+build-done|Build Done|system-event|#06100A,#174C2D,#42C875,#D4FFD8|fixed|sparkle|0.24|0.34|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#42C875
+build-running|Build Running|system-event|#071018,#124962,#35A8D2,#B7F4FF|fixed|comet|0.32|0.34|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#35A8D2
+cobalt-quiet|Cobalt Quiet|ambient|#050A16,#102B5C,#2768B8,#91CFFF|fixed|static|0|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#2768B8
+deep-garden|Deep Garden|ambient|#030A08,#123526,#347B4B,#B1F7A2|fixed|breathe|0.14|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#347B4B
+ember-respite|Ember Respite|ambient|#110907,#4A2416,#B85C35,#FFD39B|fixed|breathe|0.13|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#B85C35
+fan-emergency|Fan Emergency|system-event|#160405,#5A1015,#DA3D3D,#FFD0C8|fixed|breathe|0.38|0.34|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#DA3D3D
+game-launch|Game Launch|system-event|#090613,#26154A,#7445C8,#BAA2FF|fixed|ripple-on-key|0.26|0.34|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#7445C8
+glacier-ink|Glacier Ink|ambient|#050B10,#123242,#3B8596,#C5FCFF|fixed|gradient-drift|0.17|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#3B8596
+ion-lounge|Ion Lounge|ambient|#070A12,#182148,#365FC5,#6EF0E2|fixed|comet|0.18|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#365FC5
+orchid-shade|Orchid Shade|ambient|#0B0612,#341545,#864EAE,#F0B3FF|fixed|breathe|0.15|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#864EAE
+overnight-off|Overnight Off|overnight|#000000,#050609,#10131A,#26303A|fixed|static|0|0|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#000000
+prism-slow|Prism Slow|ambient|#080812,#16304B,#58409B,#78D9D0|fixed|gradient-drift|0.18|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#58409B
+queue-deep|Queue Deep|system-event|#10080A,#63251D,#D46738,#FFD68A|fixed|wave|0.28|0.34|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#D46738
+racer-action|Racer Action|game|#12080A,#571A2B,#D53A68,#FFB64D|fixed|comet|0.35|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#D53A68
+sim-flight-calm|Sim Flight Calm|game|#050B12,#12394B,#3A9AB2,#C3F5E8|fixed|gradient-drift|0.15|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#3A9AB2
+space-voyage|Space Voyage|game|#03040C,#14144A,#4C59C8,#E0D8FF|fixed|sparkle|0.2|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#4C59C8
+strategy-colony|Strategy Colony|game|#0C1109,#344122,#799143,#E5D588|fixed|wave|0.17|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#799143
+verdant-hush|Verdant Hush|ambient|#061411,#0B3D2E,#1D9B6C,#8EF7C4|fixed|breathe|0.16|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#1D9B6C
+violet-waterline|Violet Waterline|ambient|#0A0614,#241044,#6636A8,#C49CFF|fixed|gradient-drift|0.21|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#6636A8
+wallpaper-afterglow|Afterglow Sample|wallpaper-match|#130907,#5B241D,#D86B43,#FFD396|runtime-wallpaper|gradient-drift|0.16|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#D86B43
+wallpaper-canopy|Canopy Sample|wallpaper-match|#06100D,#164534,#4BBE83,#D7F7B8|runtime-wallpaper|gradient-drift|0.15|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#4BBE83
+wallpaper-mineral|Mineral Sample|wallpaper-match|#0A0C12,#293446,#6B8296,#D5E4EA|runtime-wallpaper|static|0|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#6B8296
+wallpaper-twilight|Twilight Sample|wallpaper-match|#080716,#282150,#6952C5,#A9E5FF|runtime-wallpaper|wave|0.18|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#6952C5
