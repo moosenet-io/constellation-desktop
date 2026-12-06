@@ -315,22 +315,29 @@ class MainForm : Form {
 }
 
 class Widget : Form {
-    Label l1 = new Label(), l2 = new Label(), l3 = new Label(); Point drag; bool locked;
+    Label l1 = new Label(), l2 = new Label(), l3 = new Label(); Point drag; bool locked, hoverFull = true, hovering; double baseOp = 0.85; Timer saveT = new Timer();
     string ini = Data.PathOf("state", "widget.ini");
     public Widget() {
         FormBorderStyle = FormBorderStyle.None; TopMost = true; ShowInTaskbar = false; BackColor = Theme.Panel; Size = new Size(300, 112); StartPosition = FormStartPosition.Manual;
-        Opacity = 0.85; Location = new Point(Screen.PrimaryScreen.WorkingArea.Right - 320, 40);
+        Location = new Point(Screen.PrimaryScreen.WorkingArea.Right - 320, 40);
         foreach (Label l in new Label[] { l1, l2, l3 }) { l.AutoSize = false; l.Width = 284; l.Left = 10; l.ForeColor = Theme.Head; Controls.Add(l); }
         l1.Top = 8; l1.Height = 34; l1.Font = Theme.F(17f, true); l1.ForeColor = Theme.Aqua;
         l2.Top = 46; l2.Height = 28; l2.Font = Theme.F(9.5f, false); l3.Top = 76; l3.Height = 28; l3.Font = Theme.F(9.5f, false); l3.ForeColor = Theme.Body;
-        LoadPos();
-        MouseDown += Down; MouseMove += Move2; foreach (Control c in Controls) { c.MouseDown += Down; c.MouseMove += Move2; }
+        LoadPos(); ClampToScreen(); Opacity = baseOp; SaveVisible(true);
+        saveT.Interval = 800; saveT.Tick += delegate { saveT.Stop(); SavePos(); };
+        LocationChanged += delegate { saveT.Stop(); saveT.Start(); };
+        FormClosing += delegate(object s2, FormClosingEventArgs e2) { SavePos(); };
+        Timer hv = new Timer(); hv.Interval = 150; hv.Tick += delegate { HoverTick(); }; hv.Start();
+        MouseDown += Down; MouseMove += Move2; foreach (Control c in Controls) { c.MouseDown += Down; c.MouseMove += Move2; c.MouseUp += delegate { SavePos(); }; }
         Paint += delegate(object s, PaintEventArgs e) { using (Pen p = new Pen(Theme.Border, 2)) e.Graphics.DrawRectangle(p, 1, 1, Width - 3, Height - 3); };
         ContextMenuStrip m = new ContextMenuStrip();
-        foreach (int o in new int[] { 50, 70, 85, 100 }) { int oo = o; m.Items.Add("Opacity " + o + "%", null, delegate { Opacity = oo / 100.0; SavePos(); }); }
+        ToolStripMenuItem om = new ToolStripMenuItem("Opacity"); m.Items.Add(om);
+        foreach (int o in new int[] { 15, 25, 40, 55, 70, 85, 100 }) { int oo = o; ToolStripMenuItem it = new ToolStripMenuItem(o + "%"); it.Tag = o; it.Click += delegate { baseOp = oo / 100.0; if (!hovering || !hoverFull) Opacity = baseOp; SavePos(); MarkOp(om); }; om.DropDownItems.Add(it); }
+        MarkOp(om);
+        ToolStripMenuItem hf = new ToolStripMenuItem("Full opacity on mouse-over"); hf.Checked = hoverFull; hf.Click += delegate { hoverFull = !hoverFull; hf.Checked = hoverFull; if (!hoverFull) Opacity = baseOp; SavePos(); }; m.Items.Add(hf);
         ToolStripMenuItem lk = new ToolStripMenuItem("Lock position"); lk.Click += delegate { locked = !locked; lk.Checked = locked; SavePos(); }; m.Items.Add(lk);
-        m.Items.Add("Always on top", null, delegate { TopMost = !TopMost; SavePos(); });
-        m.Items.Add("Close widget", null, delegate { SavePos(); Close(); });
+        ToolStripMenuItem tm = new ToolStripMenuItem("Always on top"); tm.Checked = TopMost; tm.Click += delegate { TopMost = !TopMost; tm.Checked = TopMost; SavePos(); }; m.Items.Add(tm);
+        m.Items.Add("Close widget", null, delegate { SavePos(); SaveVisible(false); Close(); });
         ContextMenuStrip = m; foreach (Control c in Controls) c.ContextMenuStrip = m; lk.Checked = locked;
         Timer t = new Timer(); t.Interval = 1500; t.Tick += delegate { Upd(); }; t.Start(); Upd();
     }
@@ -354,11 +361,32 @@ class Widget : Form {
             foreach (string l in File.ReadAllLines(ini)) {
                 string[] kv = l.Split('='); if (kv.Length != 2) continue; int v;
                 if (kv[0] == "x" && int.TryParse(kv[1], out v)) Left = v; if (kv[0] == "y" && int.TryParse(kv[1], out v)) Top = v;
-                if (kv[0] == "opacity" && int.TryParse(kv[1], out v)) Opacity = v / 100.0; if (kv[0] == "locked") locked = kv[1] == "1"; if (kv[0] == "topmost") TopMost = kv[1] == "1";
+                if (kv[0] == "opacity" && int.TryParse(kv[1], out v)) baseOp = Math.Max(15, Math.Min(100, v)) / 100.0; if (kv[0] == "locked") locked = kv[1] == "1"; if (kv[0] == "topmost") TopMost = kv[1] == "1"; if (kv[0] == "hover_full") hoverFull = kv[1] == "1";
             }
         } catch (Exception) { }
     }
-    void SavePos() { try { File.WriteAllText(ini, string.Format("x={0}\r\ny={1}\r\nopacity={2}\r\nlocked={3}\r\ntopmost={4}\r\n", Left, Top, (int)(Opacity * 100), locked ? 1 : 0, TopMost ? 1 : 0)); } catch (Exception) { } }
+    void SavePos() {
+        try {
+            Directory.CreateDirectory(Path.GetDirectoryName(ini));
+            string vis = "1"; try { foreach (string l in File.ReadAllLines(ini)) if (l == "visible=0") vis = "0"; } catch (Exception) { }
+            string body = string.Format("x={0}\r\ny={1}\r\nopacity={2}\r\nlocked={3}\r\ntopmost={4}\r\nhover_full={5}\r\nvisible={6}\r\n", Left, Top, (int)Math.Round(baseOp * 100), locked ? 1 : 0, TopMost ? 1 : 0, hoverFull ? 1 : 0, vis);
+            File.WriteAllText(ini, body);
+        } catch (Exception) { }
+    }
+    void SaveVisible(bool v) {
+        try { List<string> o = new List<string>(); if (File.Exists(ini)) foreach (string l in File.ReadAllLines(ini)) if (!l.StartsWith("visible=")) o.Add(l); o.Add("visible=" + (v ? "1" : "0")); Directory.CreateDirectory(Path.GetDirectoryName(ini)); File.WriteAllLines(ini, o.ToArray()); } catch (Exception) { }
+    }
+    void MarkOp(ToolStripMenuItem om) { foreach (ToolStripItem i in om.DropDownItems) { ToolStripMenuItem mi = i as ToolStripMenuItem; if (mi != null) mi.Checked = (int)mi.Tag == (int)Math.Round(baseOp * 100); } }
+    void HoverTick() {
+        bool inside = Bounds.Contains(Control.MousePosition) || (ContextMenuStrip != null && ContextMenuStrip.Visible);
+        if (inside == hovering) return; hovering = inside;
+        Opacity = (hovering && hoverFull) ? 1.0 : baseOp;
+    }
+    void ClampToScreen() {
+        Rectangle r = new Rectangle(Left, Top, Width, Height); bool ok = false;
+        foreach (Screen sc in Screen.AllScreens) { Rectangle i = Rectangle.Intersect(sc.WorkingArea, r); if (i.Width >= 60 && i.Height >= 40) { ok = true; break; } }
+        if (!ok) Location = new Point(Screen.PrimaryScreen.WorkingArea.Right - 320, 40);
+    }
 }
 
 static class FanApp {
@@ -367,7 +395,7 @@ static class FanApp {
         Application.EnableVisualStyles();
         if (args.Length > 0 && args[0] == "--widget") {
             bool first; System.Threading.Mutex mx = new System.Threading.Mutex(true, "MooseNetFanWidget", out first); if (!first) return;
-            Application.Run(new Widget()); GC.KeepAlive(mx); return;
+            Application.Run(new BubbleWidget()); GC.KeepAlive(mx); return;
         }
         bool f2; System.Threading.Mutex m2 = new System.Threading.Mutex(true, "MooseNetFanApp", out f2); if (!f2) return;
         Application.Run(new MainForm()); GC.KeepAlive(m2);

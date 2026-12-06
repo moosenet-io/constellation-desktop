@@ -84,6 +84,10 @@ func startPowerAndFans() {
 	mFanWin = mFans.AddSubMenuItem("Open fan settings file", "")
 	mFanApp := mFans.AddSubMenuItem("Open fan dashboard", "")
 	mFanWidget := mFans.AddSubMenuItem("Show floating widget", "")
+	// Restore the floating widget at startup if it was open when the tray last ran (widget.ini visible=1).
+	if b, err := os.ReadFile(filepath.Join(fanRoot, "state", "widget.ini")); err == nil && strings.Contains(string(b), "visible=1") {
+		_ = exec.Command(filepath.Join(fanRoot, "bin", "FanApp.exe"), "--widget").Start()
+	}
 	go func() {
 		for {
 			select {

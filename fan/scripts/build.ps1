@@ -3,4 +3,4 @@ param([string]$Root = 'B:\MooseNet\fan')
 $bin = "$Root\bin"; $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'; $fx = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 & $csc /nologo /target:exe /platform:x64 /optimize+ /out:"$bin\FanCtl.exe" /r:"$bin\LibreHardwareMonitorLib.dll" /r:System.ServiceProcess.dll "$Root\src\FanCtl.cs"
 & $csc /nologo /target:exe /platform:x64 /optimize+ /out:"$bin\FanMon.exe" /r:"$bin\LibreHardwareMonitorLib.dll" "$Root\src\FanMon.cs"
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /win32icon:"$Root\assets\fan-cool.ico" /out:"$bin\FanApp.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:"$fx\System.Windows.Forms.DataVisualization.dll" /r:System.Core.dll "$Root\src\FanApp.cs"
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /win32icon:"$Root\assets\fan-cool.ico" /out:"$bin\FanApp.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:"$fx\System.Windows.Forms.DataVisualization.dll" /r:System.Core.dll "$Root\src\FanApp.cs" "$Root\src\FanWidget.cs"
