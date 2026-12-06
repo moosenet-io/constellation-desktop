@@ -338,6 +338,7 @@ func refresh() {
 	if has("FULL_MODE") && !s.Game {
 		label += " (Full Power)"
 	}
+	setLastState(st)
 	label = recordState(st, label, s)
 	mStatus.SetTitle("Status: " + label)
 	job := s.Job

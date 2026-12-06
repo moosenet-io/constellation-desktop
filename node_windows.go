@@ -63,6 +63,7 @@ func writeResult(what, msg string) {
 func startBackground() {
 	_ = os.MkdirAll(p.LogDir(), 0o755)
 	go retireLegacyTask()
+	startPowerAndFans()
 	go opsRunner()
 	go func() {
 		t := time.NewTicker(60 * time.Second)
@@ -132,7 +133,7 @@ func installNodeService() string {
 	}
 	s, err := m.CreateService(nodeSvcName, exe, mgr.Config{
 		DisplayName: "MooseNet Node",
-		Description: "Keeps this PC's MooseNet build-door SSH path (LAN :2222 -> build VM) working. Part of Constellation Desktop.",
+		Description: "Constellation Desktop node service: keeps the build-door SSH path (LAN :2222 -> build VM) working and applies the tray's power mode (quiet builds / full boost).",
 		StartType:   mgr.StartAutomatic,
 	}, "--service")
 	if err != nil {
@@ -260,7 +261,10 @@ func (s *nodeService) Execute(args []string, req <-chan svc.ChangeRequest, st ch
 	st <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	t := time.NewTicker(60 * time.Second)
 	defer t.Stop()
+	pt := time.NewTicker(5 * time.Second)
+	defer pt.Stop()
 	healDoorSSH()
+	applyPowerTarget()
 	for {
 		select {
 		case c := <-req:
@@ -269,10 +273,15 @@ func (s *nodeService) Execute(args []string, req <-chan svc.ChangeRequest, st ch
 				st <- c.CurrentStatus
 			case svc.Stop, svc.Shutdown:
 				st <- svc.Status{State: svc.StopPending}
+				_ = os.WriteFile(filepath.Join(serviceRoot(), "ops", "control", "POWER_TARGET"), []byte("100"), 0o644)
+				appliedPower = ""
+				applyPowerTarget() // never leave the CPU capped when the service stops
 				return false, 0
 			}
 		case <-t.C:
 			healDoorSSH()
+		case <-pt.C:
+			applyPowerTarget()
 		}
 	}
 }

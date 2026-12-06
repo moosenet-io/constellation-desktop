@@ -7,3 +7,5 @@ func handleArgs() bool                   { return false }
 func startBackground()                   {}
 func nodeServiceState() string           { return "" }
 func installNodeServiceElevated() string { return "" }
+
+func setLastState(string) {}
