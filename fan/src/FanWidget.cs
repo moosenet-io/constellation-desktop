@@ -370,7 +370,7 @@ class BubbleWidget : Form {
         Toggle(sm, "Section headings", delegate { return showHead; }, delegate { showHead = !showHead; });
         ToolStripMenuItem lm = Sub(m, "Lighting (RGB)");
         ToolStripMenuItem lq = Sub(lm, "Quick");
-        foreach (string sc in new string[] { "neon", "deep", "emerald", "ocean", "violet", "off" }) { string ss = sc; Opt(lq, sc, delegate { return LightGet("scene") == ss; }, delegate { LightSet("scene", ss); }); }
+        foreach (string sc in new string[] { "neon", "deep", "emerald", "ocean", "violet", "rain", "plasma", "scanner", "stars", "fire-violet", "aquarium", "hyperspace", "fireworks", "bubbles", "neural", "lava", "radar", "aurora", "off" }) { string ss = sc; Opt(lq, sc, delegate { return LightGet("scene") == ss; }, delegate { LightSet("scene", ss); }); }
         Dictionary<string, ToolStripMenuItem> cats = new Dictionary<string, ToolStripMenuItem>();
         try {
             foreach (string l in File.ReadAllLines(Data.PathOf("config", "scenes.txt"))) {

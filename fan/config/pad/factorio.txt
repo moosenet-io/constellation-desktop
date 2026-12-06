@@ -4,6 +4,9 @@ games = factorio.exe   # exe names guessed - verify
 actuation = 110
 release = 80
 dual_mode = replace
+wheel_click = MMB
+wheel_up = WHEELUP
+wheel_down = WHEELDOWN
 k01 = ENTER
 k02 = LEFT_CTRL+V
 k03 = LEFT_CTRL+C
@@ -23,7 +26,11 @@ k16 = CTRL
 k17 = Z
 k18 = X
 k19 = C
+thumb = SPACE
 k20 = M
+hwheel_click = MMB
+hwheel_up = WHEELUP
+hwheel_down = WHEELDOWN
 h01 = 1
 h02 = 2
 h03 = 3
@@ -43,21 +50,15 @@ h16 = SHIFT
 h17 = Z
 h18 = X
 h19 = C
+hthumb = ALT
 h20 = SPACE
-# --- not yet handled by the engine (thumbstick / wheel / thumb button pass through in v1):
-# Disable -> none
-# Joystick -> Joystick
-# Keyboard -> DOWN
-# Keyboard -> UP
-# ScrollButton -> MMB
-# ScrollDown -> WHEELDOWN
-# ScrollUp -> WHEELUP
-# hypershift Joystick -> Joystick
-# hypershift Keyboard -> DOWN
-# hypershift Keyboard -> LEFT
-# hypershift Keyboard -> RIGHT
-# hypershift Keyboard -> UP
-# hypershift ScrollButton -> MMB
-# hypershift ScrollDown -> WHEELDOWN
-# hypershift ScrollUp -> WHEELUP
+# --- notes:
+# hstick_down was Joystick in Synapse (virtual joystick axis) - kept as arrow key
+# hstick_left was Joystick in Synapse (virtual joystick axis) - kept as arrow key
+# hstick_right was Joystick in Synapse (virtual joystick axis) - kept as arrow key
+# hstick_up was Joystick in Synapse (virtual joystick axis) - kept as arrow key
+# stick_down was Joystick in Synapse (virtual joystick axis) - kept as arrow key
+# stick_left was Joystick in Synapse (virtual joystick axis) - kept as arrow key
+# stick_right was Joystick in Synapse (virtual joystick axis) - kept as arrow key
+# stick_up was Joystick in Synapse (virtual joystick axis) - kept as arrow key
 # Synapse also had keymaps: Keymap 2 (controller/joystick output - needs virtual gamepad, later phase)

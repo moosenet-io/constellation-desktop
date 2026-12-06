@@ -51,10 +51,22 @@ for f in sorted(glob.glob(os.path.join(SRC, '*', 'e5f806ed*.xml'))):
                     a2 = keyname(am)
                     if a2 and a2 != act: line += ' ; dual %s = %s' % (v or '200', a2)
             out.append(line); nk += 1
-        elif m.findtext('MappingGroup') == 'Keymap' or it in ('DPADInput', 'MouseInput') or it is None:
-            label = m.findtext('MouseInput') or (m.find('DPADInput').findtext('Id') if m.find('DPADInput') is not None else None) or m.findtext('MappingGroup')
-            extra.append('# %s%s -> %s' % ('hypershift ' if hyper else '', label, keyname(m) or m.findtext('MappingGroup')))
-    out.append('# --- not yet handled by the engine (thumbstick / wheel / thumb button pass through in v1):')
+        elif it == 'DPADInput':
+            d = {'BUTTON_UP':'up','BUTTON_DOWN':'down','BUTTON_LEFT':'left','BUTTON_RIGHT':'right'}.get(m.findtext('DPADInput') or '', None)
+            if not d: continue
+            g = m.findtext('MappingGroup'); act = keyname(m) if g in ('Keyboard','Mouse','Disable') else None
+            pre = 'hstick_' if hyper else 'stick_'
+            if act: out.append('%s%s = %s' % (pre, d, act))
+            else: extra.append('# %s%s was %s in Synapse (virtual joystick axis) - kept as arrow key' % (pre, d, g))
+        elif it == 'MouseInput':
+            w = {'ScrollUp':'wheel_up','ScrollDown':'wheel_down','ScrollButton':'wheel_click'}.get(m.findtext('MouseInput') or '', None)
+            if not w: continue
+            out.append('%s%s = %s' % ('h' if hyper else '', w, keyname(m) or 'none'))
+        elif it == 'KeyInput' and (m.findtext('.//HID_Id') == '226'):
+            g = m.findtext('MappingGroup'); kt = m.findtext('.//KeymapAssignmentType')
+            act = 'keymap-cycle' if g == 'Keymap' else ('none' if g == 'Disable' else keyname(m))
+            out.append('%sthumb = %s' % ('h' if hyper else '', act or 'ALT'))
+    out.append('# --- notes:')
     out += sorted(set(extra))[:40]
     if len(keymaps) > 1: out.append('# Synapse also had keymaps: ' + ', '.join(k.findtext('Name') or '?' for k in keymaps[1:]) + ' (controller/joystick output - needs virtual gamepad, later phase)')
     fn = 'default.txt' if default else re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-') + '.txt'

@@ -17,6 +17,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using HidSharp;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 struct Rgb {
     public byte R, G, B;
@@ -119,6 +121,43 @@ static class Http {
 }
 
 // ---------------- Razer Chroma SDK REST (cooperative: Synapse arbitrates) ----------------
+// Direct Tartarus Pro lighting (no Synapse/Chroma): the same class 0F packets RzDeviceManager streams.
+// One row of 22 LEDs: keys 01-20 in order, then the thumb/wheel accents. Shares a mutex with MooseNetInput.
+static class RazerPadHid {
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern SafeFileHandle CreateFile(string n, uint acc, uint share, IntPtr sa, uint disp, uint flags, IntPtr t);
+    [DllImport("hid.dll", SetLastError = true)] static extern bool HidD_SetFeature(SafeFileHandle h, byte[] b, int n);
+    [DllImport("hid.dll", SetLastError = true)] static extern bool HidD_GetFeature(SafeFileHandle h, byte[] b, int n);
+    static SafeFileHandle h; static DateTime lastTry = DateTime.MinValue, lastSend = DateTime.MinValue; static string last = "";
+    static Mutex mx = new Mutex(false, "Global\\MooseNet.RazerPad");
+    static bool Open() {
+        if (h != null && !h.IsInvalid) return true; if ((DateTime.Now - lastTry).TotalSeconds < 20) return false; lastTry = DateTime.Now;
+        try {
+            foreach (HidDevice d in DeviceList.Local.GetHidDevices(0x1532, 0x0244)) {
+                int fl = 0; try { fl = d.GetMaxFeatureReportLength(); } catch (Exception) { } if (fl < 91) continue;
+                SafeFileHandle x = CreateFile(d.DevicePath, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); if (!x.IsInvalid) { h = x; Log.W("razer: direct HID lighting (Tartarus Pro)"); return true; }
+            }
+        } catch (Exception e) { Log.W("razer hid: " + e.Message); }
+        return false;
+    }
+    static void Cmd(byte cls, byte id, byte size, byte[] args) {
+        byte[] p = new byte[91]; p[2] = 0x0C; p[6] = size; p[7] = cls; p[8] = id; Array.Copy(args, 0, p, 9, Math.Min(80, args.Length));
+        byte c = 0; for (int i = 3; i < 89; i++) c ^= p[i]; p[89] = c;
+        if (!HidD_SetFeature(h, p, 91)) { h.Dispose(); h = null; return; }
+        byte[] r = new byte[91]; HidD_GetFeature(h, r, 91);
+    }
+    public static bool Apply(Rgb[] pad, Rgb accent) {
+        if (!Open()) return false;
+        StringBuilder k = new StringBuilder(); foreach (Rgb q in pad) k.Append(q); k.Append(accent); string key = k.ToString();
+        if (key == last && (DateTime.Now - lastSend).TotalSeconds < 5) return true;
+        if ((DateTime.Now - lastSend).TotalMilliseconds < 60) return true;
+        byte[] a = new byte[5 + 66]; a[4] = 0x14;
+        for (int i = 0; i < 22; i++) { Rgb c = i < 20 ? pad[i] : accent; a[5 + i * 3] = c.R; a[6 + i * 3] = c.G; a[7 + i * 3] = c.B; }
+        bool got = false; try { got = mx.WaitOne(50); } catch (AbandonedMutexException) { got = true; }
+        try { Cmd(0x0F, 0x03, 0x47, a); if (h != null) Cmd(0x0F, 0x02, 0x0C, new byte[] { 0x00, 0x00, 0x08 }); } finally { if (got) mx.ReleaseMutex(); }
+        last = key; lastSend = DateTime.Now; return h != null;
+    }
+}
+
 class Razer {
     string uri; DateTime lastBeat = DateTime.MinValue, lastTry = DateTime.MinValue; string lastColor = "";
     static int Bgr(Rgb c) { return c.R | (c.G << 8) | (c.B << 16); }
@@ -133,7 +172,11 @@ class Razer {
         } catch (Exception e) { Log.W("razer connect: " + e.Message); return false; }
     }
     DateTime lastSendR = DateTime.MinValue;
+    static bool SdkRunning() { try { return System.Diagnostics.Process.GetProcessesByName("RzSDKServer").Length > 0; } catch (Exception) { return false; } }
+    DateTime lastSdkCheck = DateTime.MinValue; bool sdk = true;
     public void Apply(Rgb c, Rgb[] pad) {
+        if ((DateTime.Now - lastSdkCheck).TotalSeconds > 15) { lastSdkCheck = DateTime.Now; bool was = sdk; sdk = SdkRunning(); if (was != sdk) { uri = null; Log.W(sdk ? "razer: Chroma SDK present" : "razer: Chroma SDK gone - direct HID"); } }
+        if (!sdk) { RazerPadHid.Apply(pad, c.IsBlack ? (pad.Length > 0 ? pad[pad.Length - 1] : c) : c); return; }
         if (uri == null && !Connect()) return;
         try {
             StringBuilder pk = new StringBuilder(); foreach (Rgb p0 in pad) pk.Append(p0);
@@ -263,6 +306,19 @@ static class Scenes {
         d["emerald"] = Scene.Simple("emerald", "breathe", 0.15, "00FF80", "00B060", "00BFFF");
         d["ocean"] = Scene.Simple("ocean", "wave", 0.2, "0064FF", "00B1FF", "001BB1");
         d["violet"] = Scene.Simple("violet", "breathe", 0.15, "9000EA", "6A00FF", "B300FF");
+        d["rain"] = Scene.Simple("rain", "rain", 0.5, "00140A", "00FF7A", "B8FFE0");
+        d["plasma"] = Scene.Simple("plasma", "plasma", 0.5, "6A00FF", "00E5FF", "00FF80");
+        d["scanner"] = Scene.Simple("scanner", "scanner", 0.5, "0A0030", "7A00FF", "00E5FF");
+        d["stars"] = Scene.Simple("stars", "stars", 0.5, "04001A", "B300FF", "00E5FF");
+        d["fire-violet"] = Scene.Simple("fire-violet", "fire", 0.6, "12002A", "6A00FF", "FF40FF");
+        d["aquarium"] = Scene.Simple("aquarium", "aquarium", 0.5, "000A1F", "00E5FF", "B300FF");
+        d["hyperspace"] = Scene.Simple("hyperspace", "hyperspace", 0.6, "000000", "6A00FF", "00E5FF");
+        d["fireworks"] = Scene.Simple("fireworks", "fireworks", 0.6, "02000A", "00FF80", "B300FF");
+        d["bubbles"] = Scene.Simple("bubbles", "bubbles", 0.5, "001428", "00BFFF", "00FFD0");
+        d["neural"] = Scene.Simple("neural", "neural", 0.5, "000F15", "6A00FF", "00FFDA");
+        d["lava"] = Scene.Simple("lava", "lava", 0.4, "0B0312", "6A00FF", "00E5FF");
+        d["radar"] = Scene.Simple("radar", "radar", 0.5, "001704", "00FF80", "00FF2A");
+        d["aurora"] = Scene.Simple("aurora", "aurora", 0.5, "000A10", "00FF80", "9000EA");
         d["off"] = Scene.Simple("off", "static", 0, "000000", "000000", "000000");
         try { if (File.Exists(f)) { foreach (string l in File.ReadAllLines(f)) { if (l.Trim().Length == 0 || l.StartsWith("#")) continue; try { Scene s = Scene.Parse(l); if (s != null) d[s.Id] = s; } catch (Exception e) { Log.W("scene parse: " + e.Message); } } loaded = File.GetLastWriteTimeUtc(f); } } catch (Exception) { }
         Lib = d; Log.W("scenes loaded: " + d.Count);
@@ -281,8 +337,10 @@ static class Scenes {
     // Build a frame. master = 0..1 (scene brightness already folded in). Speeds 0..1 map to slow periods (nothing fast).
     // ---- canvas: every LED has a position on a 320 x 200 canvas (case front view left, desk right). Effects are
     // functions of (x, y, t); each LED samples its own point, so motion flows across all devices as one picture. ----
+    public static CanvasFx Fx; public static string FxAnim = "", FxScene = ""; static double FxT;
     static double Hash(double x, double y) { double h = Math.Sin(x * 12.9898 + y * 78.233) * 43758.5453; return h - Math.Floor(h); }
     public static Rgb Col(Scene s, Rgb[] pal, string a, double sp, double t, double x, double y) {
+        if (Fx != null && FxAnim == a) return Fx.Sample(x, y);
         double u = x / 320.0, v = y / 200.0; int[] ring = { 1, 2, 3, 2 };
         switch (a) {
             case "gradient-drift": return Ring(pal, ring, (u * 0.9 + v * 0.35) * 0.7 + Phase(t, 15 + (1 - sp) * 60));
@@ -296,11 +354,35 @@ static class Scenes {
             case "ripple-on-key": {
                 double d = Math.Sqrt((u - 0.5) * (u - 0.5) + (v - 0.5) * (v - 0.5));
                 double w = 0.5 + 0.5 * Math.Sin(2 * Math.PI * (d * 3 - t / (3 + (1 - sp) * 6))); return Rgb.Lerp(pal[1], pal[3], w * 0.8); }
+            // ---- detail effects: features about one key wide, so every key/LED shows its own part of the picture ----
+            case "rain": {   // digital rain: each 3.5-unit column has its own drop speed, phase and trail
+                double col = Math.Floor(x / 3.5), spd = 0.6 + Hash(col, 7) * 0.9, per = 1.6 + (1 - sp) * 2.4;
+                double head = (Phase(t * spd / per + Hash(col, 3), 1.0)) * 48 - 6, yy = y - 48 * Math.Floor(y / 48);
+                double d = head - yy; double i = d < 0 ? (d > -1.5 ? 1 : 0) : Math.Exp(-d / 7.0);
+                Rgb baseC = pal[1].Scale(0.10); return d >= 0 && d < 2.2 ? Rgb.Lerp(pal[3], new Rgb(255, 255, 255), 0.35) : Rgb.Lerp(baseC, pal[2], Math.Min(1, i)); }
+            case "plasma": {
+                double w = Math.Sin(x / 6.5 + t * 0.9) + Math.Sin(y / 4.5 - t * 1.1) + Math.Sin((x + y) / 9.0 + t * 0.7) + Math.Sin(Math.Sqrt((x - 160) * (x - 160) + (y - 100) * (y - 100)) / 6.0 - t);
+                return Ring(pal, ring, w / 8.0 + 0.5 + Phase(t, 30)); }
+            case "scanner": {   // bright bar sweeping left->right->left with a fading trail
+                double per = 2.5 + (1 - sp) * 5, ph = Phase(t, per), pos = ph < 0.5 ? ph * 2 : 2 - ph * 2, dir = ph < 0.5 ? 1 : -1;
+                double d = (u - pos) * dir; double i = d > 0 ? Math.Exp(-d * d * 4000) : Math.Exp(d * 18);
+                return Rgb.Lerp(pal[1].Scale(0.12), Rgb.Lerp(pal[2], pal[3], Math.Min(1, i * 1.3)), Math.Min(1, i)); }
+            case "stars": {   // per-key twinkles: every 4x4 cell gets its own random period and colour
+                double cx = Math.Floor(x / 4), cy = Math.Floor(y / 4), h = Hash(cx, cy), per = 1.5 + h * 3.5 + (1 - sp) * 2;
+                double tw = Math.Max(0, Math.Sin(2 * Math.PI * (t / per + Hash(cy, cx))));
+                Rgb star = Hash(cx + 1, cy) > 0.5 ? pal[3] : pal[2]; return Rgb.Lerp(pal[1].Scale(0.08), star, Math.Pow(tw, 6)); }
+            case "fire": {
+                double n = Math.Sin(x / 3.1 + t * 2.3) * 0.5 + Math.Sin(x / 1.7 - t * 3.1) * 0.3 + Hash(Math.Floor(x / 3.5), Math.Floor(t * 6)) * 0.4;
+                double yy = 1 - (y - 48 * Math.Floor(y / 48)) / 48.0, hgt = 0.35 + n * 0.25; double i = Math.Max(0, Math.Min(1, (hgt - yy) * 3 + 0.4));
+                return Rgb.Lerp(pal[1].Scale(0.1), Rgb.Lerp(pal[2], pal[3], i), i); }
             default: return Ring(pal, ring, (u * 0.9 + v * 0.35) * 0.7);
         }
     }
     public static Frame Build(Scene s, Rgb[] pal, double t, double master, bool animate) {
         Frame f = new Frame(); string a = animate ? s.Anim : "static"; double sp = Math.Max(0, Math.Min(1, s.Speed));
+        // stateful canvas effects (CanvasFx.cs): one instance per scene, advanced by real time, sampled by every LED
+        if (a != FxAnim || s.Id != FxScene) { Fx = CanvasFx.Create(a); FxAnim = a; FxScene = s.Id; FxT = t; }
+        if (Fx != null) { Fx.Pal = pal; Fx.Speed = sp; double dt = Math.Max(0, Math.Min(0.25, t - FxT)); FxT = t; Fx.Advance(dt); }
         double k = master;
         if (a == "breathe") k *= 0.55 + 0.45 * (0.5 + 0.5 * Math.Sin(2 * Math.PI * t / (4 + (1 - sp) * 10)));
         if (s.Id == "off") return f;
@@ -466,13 +548,31 @@ static class LightMain {
             }
             // GPU (one zone): follows the canvas when idle (max 2 writes/s), steady scene colour during games/high load.
             if (G(c, "gpu", "1") == "1" && gpu.Ok) {
+                // GPU styles (the card exposes one zone, but it can be driven several ways):
+                //  canvas  - static mode re-written ~6x/s with the canvas sampled along the light bar, so drops, scanner bars,
+                //            comets and fire licks pass across the GPU in step with every other device
+                //  breathe - hardware breathing in the scene colour (smooth, no bus traffic)
+                //  accent  - steady accent colour that flashes white when the effect's bright edge crosses the GPU
+                //  pulse   - hardware gradient mode (colour <-> white) for gentle background motion
                 string an = G(c, "anim", "1") == "1" ? sc.Anim : "static";
-                byte hw = an == "breathe" || an == "sparkle" || an == "ripple-on-key" ? (byte)0x02 : an == "gradient-drift" || an == "wave" || an == "comet" ? (byte)0x05 : (byte)0x01;
-                if (G(c, "gpu_hw_motion", "1") != "1") hw = 0x01;
+                string gs = G(c, "gpu_style", "auto");
+                if (gs == "auto") gs = an == "breathe" ? "breathe" : an == "static" ? "static" : an == "sparkle" || an == "stars" ? "accent" : an == "gradient-drift" ? "pulse" : "canvas";
+                if (G(c, "gpu_hw_motion", "1") != "1" && (gs == "breathe" || gs == "pulse")) gs = "canvas";
                 if (mode == "overnight" || scene == "off") gpu.Apply(new Rgb(0, 0, 0), 0);
                 else if (game) gpu.Apply(f.RamFallback, 0);
-                else if (hw == 0x01) gpu.Apply(f.Gpu, 0.5);
-                else gpu.Apply(f.Gpu, hw, sc.Speed, master, 1.0);
+                else if (gs == "breathe") gpu.Apply(f.Gpu, 0x02, sc.Speed, master, 1.0);
+                else if (gs == "pulse") gpu.Apply(f.Gpu, 0x05, sc.Speed, master, 1.0);
+                else if (gs == "accent") {
+                    Rgb g = f.Gpu; int gmax = Math.Max(g.R, Math.Max(g.G, g.B)); Rgb basec = pal[2].Scale(master * 0.8);
+                    gpu.Apply(gmax > 200 * master ? Rgb.Lerp(g, new Rgb(255, 255, 255), 0.4) : basec, 0.15);
+                }
+                else if (gs == "canvas") {
+                    Layout GL = Layout.Current; double gsp = Math.Max(0, Math.Min(1, sc.Speed));
+                    Rgb s1 = Scenes.Col(sc, pal, an, gsp, t, GL.GpuX - 10, GL.GpuY), s2 = Scenes.Col(sc, pal, an, gsp, t, GL.GpuX, GL.GpuY), s3 = Scenes.Col(sc, pal, an, gsp, t, GL.GpuX + 10, GL.GpuY);
+                    Rgb outc = new Rgb(Math.Max((s1.R + 2 * s2.R + s3.R) / 4, (int)s2.R), Math.Max((s1.G + 2 * s2.G + s3.G) / 4, (int)s2.G), Math.Max((s1.B + 2 * s2.B + s3.B) / 4, (int)s2.B)).Scale(master);
+                    gpu.Apply(outc, 0.16);
+                }
+                else gpu.Apply(f.Gpu, 0.5);
             }
             // Stream Deck: dark in Overnight (re-asserted every 60 s in case the Elgato app raises it), restored after.
             if (G(c, "deck", "1") == "1") {
@@ -482,7 +582,7 @@ static class LightMain {
             }
             if (mode + scene != lastMode) { Log.W("mode=" + mode + " scene=" + scene + " brightness=" + bri); lastMode = mode + scene; }
             WriteStatus(mode, scene, gb.Ok, false);
-            Thread.Sleep(sc.Anim == "static" || scene == "off" ? 1000 : 100);
+            Thread.Sleep(sc.Anim == "static" || scene == "off" ? 1000 : Scenes.Fx != null ? 40 : 66);
         }
         rz.Release(); ss.Release(); gb.Close(); ram.Close(); Log.W("stop"); GC.KeepAlive(mx);
     }

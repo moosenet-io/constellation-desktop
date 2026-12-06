@@ -2,7 +2,7 @@ module github.com/moosenet-io/constellation-desktop
 
 go 1.24.7
 
-replace fyne.io/systray => github.com/fyne-io/systray v1.11.0
+replace fyne.io/systray => ./third_party/systray
 
 require (
 	fyne.io/systray v1.11.0

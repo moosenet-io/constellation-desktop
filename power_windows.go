@@ -92,6 +92,11 @@ func startPowerAndFans() {
 	if _, err := os.Stat(filepath.Join(fanRoot, "bin", "MooseNetLight.exe")); err == nil {
 		_ = exec.Command(filepath.Join(fanRoot, "bin", "MooseNetLight.exe")).Start()
 	}
+	// MooseNet Input (Tartarus engine): starts only when Synapse is not running; it exits by itself otherwise.
+	if _, err := os.Stat(filepath.Join(fanRoot, "bin", "MooseNetInput.exe")); err == nil {
+		_ = exec.Command(filepath.Join(fanRoot, "bin", "MooseNetInput.exe")).Start()
+	}
+	startFlyout()
 	go func() {
 		for {
 			select {

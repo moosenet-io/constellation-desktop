@@ -1,0 +1,473 @@
+// MooseNet tray flyout (FanApp.exe --flyout left|right): the rich panel the tray icon opens instead of a Windows menu.
+// Constellation design system (design-system.md): canvas #0D0B1A, panel #15132A, border #432566, violet #934BFF,
+// aqua #2BE7DF, pink #F06ACF, amber #F6C75F. Art-lane assets in assets\flyout\ override the procedural drawing
+// (header.png, glow.png, icons\<name>-48.png, scenes\<id>.png) when they exist.
+// Everything is drawn into one premultiplied bitmap and shown with UpdateLayeredWindow (soft corners + shadow).
+// Talks to: node\ops\control\TRAY_CMD + tray-state.ini (tray), fan\state\light.txt (lighting), fan\state\pad-*.txt
+// (Tartarus engine), fan\state\status.txt (fans), node\ops\control\.presence.json + queue.json (work).
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+
+class Flyout : Form {
+    // ---- design tokens ----
+    static readonly Color Canvas = C(0x0D0B1A), Panel = C(0x15132A), Panel2 = C(0x1C1838), Border = C(0x432566), Violet = C(0x934BFF),
+        Aqua = C(0x2BE7DF), Pink = C(0xF06ACF), Amber = C(0xF6C75F), Head = C(0xF3F0FF), Body = C(0xB9B4D0), Muted = C(0x77718F),
+        Live = C(0x35E6C7), Coral = C(0xFF6B7B);
+    static Color C(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255); }
+    static Color A(Color c, int a) { return Color.FromArgb(a, c); }
+
+    const int W = 420, Pad = 14, Shadow = 18;
+    float S = 1f;   // DPI scale
+    int H = 720;
+    string side; DateTime opened = DateTime.Now; double fade = 0;
+    Point mouse = new Point(-1, -1); bool down;
+    class Hit { public RectangleF R; public Action Click; public Action<float> Drag; public string Tip; }
+    List<Hit> hits = new List<Hit>(); Hit dragging; Hit hot;
+    Timer tick = new Timer(); int sceneOffset = 0; string menuOpen = "";
+    Font fTitle, fSub, fLabel, fBody, fBig, fSmall, fCaps;
+
+    public Flyout(string side) {
+        this.side = side;
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; TopMost = true;
+        using (Graphics g = CreateGraphics()) S = g.DpiX / 96f;
+        fTitle = new Font("Segoe UI Semibold", 15f * S, FontStyle.Bold, GraphicsUnit.Pixel); fSub = new Font("Segoe UI", 11.5f * S, GraphicsUnit.Pixel);
+        fLabel = new Font("Segoe UI Semibold", 11f * S, FontStyle.Bold, GraphicsUnit.Pixel); fBody = new Font("Segoe UI", 12.5f * S, GraphicsUnit.Pixel);
+        fBig = new Font("Segoe UI Light", 26f * S, GraphicsUnit.Pixel); fSmall = new Font("Segoe UI", 10.5f * S, GraphicsUnit.Pixel);
+        fCaps = new Font("Segoe UI Semibold", 10f * S, FontStyle.Bold, GraphicsUnit.Pixel);
+        tick.Interval = 33; tick.Tick += delegate { Frame(); }; tick.Start();
+        Deactivate += delegate { if ((DateTime.Now - opened).TotalMilliseconds > 300) Close(); };
+        KeyPreview = true; KeyDown += delegate (object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
+    }
+    protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80000 | 0x80 | 0x8; return cp; } }   // layered, toolwindow, topmost
+    protected override void OnShown(EventArgs e) { base.OnShown(e); Place(); Activate(); Frame(); }
+    void Place() {
+        Point cur = Cursor.Position; Rectangle wa = Screen.FromPoint(cur).WorkingArea;
+        int w = (int)((W + Shadow * 2) * S), h = (int)((H + Shadow * 2) * S);
+        int x = Math.Min(wa.Right - w + (int)(Shadow * S * 0.5f), Math.Max(wa.Left, cur.X - w / 2));
+        int y = wa.Bottom - h + (int)(Shadow * S * 0.5f); if (cur.Y < wa.Top + wa.Height / 2) y = wa.Top - (int)(Shadow * S * 0.5f);
+        Location = new Point(x, Math.Max(wa.Top - (int)(Shadow * S), y)); Size = new Size(w, h);
+    }
+
+    // ================= data =================
+    static string FanRoot { get { return Path.GetDirectoryName(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')); } }
+    static string NodeRoot { get { return Path.Combine(Path.GetDirectoryName(FanRoot), "node"); } }
+    static string Ctl(string f) { return Path.Combine(NodeRoot, "ops", "control", f); }
+    static string St(string f) { return Path.Combine(FanRoot, "state", f); }
+    static Dictionary<string, string> Kv(string path) {
+        Dictionary<string, string> d = new Dictionary<string, string>();
+        try { foreach (string l in File.ReadAllLines(path)) { int i = l.IndexOf('='); if (i > 0) d[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim(); } } catch (Exception) { }
+        return d;
+    }
+    static string G(Dictionary<string, string> d, string k, string def) { string v; return d.TryGetValue(k, out v) ? v : def; }
+    static void SetKv(string path, string k, string v) {
+        try { List<string> o = new List<string>(); bool done = false; if (File.Exists(path)) foreach (string l in File.ReadAllLines(path)) { if (l.StartsWith(k + "=")) { o.Add(k + "=" + v); done = true; } else o.Add(l); }
+              if (!done) o.Add(k + "=" + v); File.WriteAllLines(path, o.ToArray()); } catch (Exception) { }
+    }
+    static void TrayCmd(string c) { try { File.AppendAllText(Ctl("TRAY_CMD"), c + "\r\n"); } catch (Exception) { } }
+    static string Presence(string k) {
+        try { string j = File.ReadAllText(Ctl(".presence.json")); Match m = Regex.Match(j, "\"" + k + "\"\\s*:\\s*\"?([^\",}]*)"); return m.Success ? m.Groups[1].Value : ""; } catch (Exception) { return ""; }
+    }
+    Dictionary<string, string> light, tray, fan, pad; DateTime lastData = DateTime.MinValue;
+    List<string[]> scenes = new List<string[]>();   // id, name, palette hexes
+    List<string> padProfiles = new List<string>();
+    void LoadData() {
+        if ((DateTime.Now - lastData).TotalMilliseconds < 800) return; lastData = DateTime.Now;
+        light = Kv(St("light.txt")); tray = Kv(Ctl("tray-state.ini")); fan = Kv(St("status.txt")); pad = Kv(St("pad-status.txt"));
+        if (scenes.Count == 0) {
+            string[][] builtin = { new[] { "neon", "Neon", "00FF80,9000EA,00E5FF" }, new[] { "deep", "Deep", "0A4D3C,3A0CA3,0B3D91" }, new[] { "aquarium", "Aquarium", "000A1F,00E5FF,B300FF" }, new[] { "hyperspace", "Hyperspace", "000000,6A00FF,00E5FF" },
+                new[] { "fireworks", "Fireworks", "02000A,00FF80,B300FF" }, new[] { "neural", "Neural", "000F15,6A00FF,00FFDA" }, new[] { "aurora", "Aurora", "000A10,00FF80,9000EA" },
+                new[] { "bubbles", "Bubbles", "001428,00BFFF,00FFD0" }, new[] { "lava", "Lava lamp", "0B0312,6A00FF,00E5FF" }, new[] { "radar", "Radar", "001704,00FF80,00FF2A" }, new[] { "rain", "Rain", "00140A,00FF7A,B8FFE0" },
+                new[] { "plasma", "Plasma", "6A00FF,00E5FF,00FF80" }, new[] { "scanner", "Scanner", "0A0030,7A00FF,00E5FF" }, new[] { "stars", "Stars", "04001A,B300FF,00E5FF" },
+                new[] { "fire-violet", "Violet fire", "12002A,6A00FF,FF40FF" }, new[] { "emerald", "Emerald", "00FF80,00B060,00BFFF" }, new[] { "ocean", "Ocean", "0050FF,00BFFF,00FFD0" },
+                new[] { "violet", "Violet", "9000EA,6A00FF,B300FF" } };
+            scenes.AddRange(builtin);
+            try { foreach (string l in File.ReadAllLines(Path.Combine(FanRoot, "config", "scenes.txt"))) { string[] f = l.Split('|'); if (f.Length > 4 && !l.StartsWith("#")) scenes.Add(new[] { f[0], f[1], f[3].Replace("#", "") }); } } catch (Exception) { }
+            scenes.Add(new[] { "off", "Off", "000000,111111,000000" });
+            try { foreach (string f in Directory.GetFiles(Path.Combine(FanRoot, "config", "pad"), "*.txt")) { string n = Path.GetFileNameWithoutExtension(f); foreach (string l in File.ReadAllLines(f)) if (l.StartsWith("name =") || l.StartsWith("name=")) { n = l.Substring(l.IndexOf('=') + 1).Trim(); break; } padProfiles.Add(n); } } catch (Exception) { }
+            padProfiles.Sort(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    // ================= drawing helpers =================
+    static GraphicsPath Round(RectangleF r, float rad) {
+        GraphicsPath p = new GraphicsPath(); float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height)); if (d < 1) { p.AddRectangle(r); return p; }
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p;
+    }
+    RectangleF R(float x, float y, float w, float h) { return new RectangleF((x + Shadow) * S, (y + Shadow) * S, w * S, h * S); }
+    bool Hover(RectangleF r) { return r.Contains(mouse); }
+    void Txt(Graphics g, string s, Font f, Color c, float x, float y) { using (SolidBrush b = new SolidBrush(c)) g.DrawString(s, f, b, (x + Shadow) * S, (y + Shadow) * S); }
+    void TextR(Graphics g, string s, Font f, Color c, float right, float y) { SizeF z = g.MeasureString(s, f); using (SolidBrush b = new SolidBrush(c)) g.DrawString(s, f, b, (right + Shadow) * S - z.Width, (y + Shadow) * S); }
+    void Caps(Graphics g, string s, Color c, float x, float y) {   // tracked all-caps label (0.1em)
+        float cx = (x + Shadow) * S; using (SolidBrush b = new SolidBrush(c)) foreach (char ch in s.ToUpperInvariant()) { if (ch == ' ') { cx += 5f * S; continue; } string t = ch.ToString(); g.DrawString(t, fCaps, b, cx, (y + Shadow) * S); cx += g.MeasureString(t, fCaps, PointF.Empty, StringFormat.GenericTypographic).Width + 1.3f * S; }
+    }
+    static Dictionary<string, Bitmap> art = new Dictionary<string, Bitmap>();
+    static Bitmap Art(string rel) {
+        Bitmap b; if (art.TryGetValue(rel, out b)) return b;
+        string f = Path.Combine(FanRoot, "assets", "flyout", rel); b = null;
+        try { if (File.Exists(f)) using (Bitmap t = new Bitmap(f)) b = new Bitmap(t); } catch (Exception) { }
+        art[rel] = b; return b;
+    }
+    void Ico(Graphics g, string name, RectangleF r, Color c) {
+        Bitmap b = Art(Path.Combine("icons", name + "-48.png")); if (b != null) { g.DrawImage(b, r); return; }
+        Glyph.Draw(g, name, r, c);
+    }
+    void Card(Graphics g, RectangleF r, bool hot) {
+        using (GraphicsPath p = Round(r, 12 * S)) {
+            using (LinearGradientBrush b = new LinearGradientBrush(r, A(Panel2, 245), A(Panel, 245), 90f)) g.FillPath(b, p);
+            using (Pen pen = new Pen(hot ? A(Violet, 180) : Border, 1f * S)) g.DrawPath(pen, p);
+        }
+    }
+    void Toggle(Graphics g, RectangleF r, bool on) {
+        using (GraphicsPath p = Round(r, r.Height / 2)) {
+            using (LinearGradientBrush b = new LinearGradientBrush(r, on ? Violet : C(0x2A2546), on ? Aqua : C(0x2A2546), 0f)) g.FillPath(b, p);
+            using (Pen pen = new Pen(on ? A(Aqua, 160) : Border, 1f * S)) g.DrawPath(pen, p);
+        }
+        float d = r.Height - 6 * S, x = on ? r.Right - d - 3 * S : r.X + 3 * S;
+        using (SolidBrush k = new SolidBrush(on ? Color.White : Muted)) g.FillEllipse(k, x, r.Y + 3 * S, d, d);
+    }
+    void Slider(Graphics g, RectangleF r, double v, Color a, Color b) {
+        RectangleF tr = new RectangleF(r.X, r.Y + r.Height / 2 - 2.5f * S, r.Width, 5 * S);
+        using (GraphicsPath p = Round(tr, 2.5f * S)) using (SolidBrush bb = new SolidBrush(C(0x2A2546))) g.FillPath(bb, p);
+        RectangleF fill = new RectangleF(tr.X, tr.Y, (float)(tr.Width * Math.Max(0.02, v)), tr.Height);
+        using (GraphicsPath p = Round(fill, 2.5f * S)) using (LinearGradientBrush lb = new LinearGradientBrush(tr, a, b, 0f)) g.FillPath(lb, p);
+        float kx = tr.X + (float)(tr.Width * v); float kd = 14 * S;
+        using (SolidBrush glow = new SolidBrush(A(b, 60))) g.FillEllipse(glow, kx - kd, r.Y + r.Height / 2 - kd, kd * 2, kd * 2);
+        using (SolidBrush k = new SolidBrush(Color.White)) g.FillEllipse(k, kx - kd / 2, r.Y + r.Height / 2 - kd / 2, kd, kd);
+    }
+    void Chip(Graphics g, RectangleF r, string s, bool sel, bool hot) {
+        using (GraphicsPath p = Round(r, 8 * S)) {
+            using (SolidBrush b = new SolidBrush(sel ? A(Violet, 200) : hot ? C(0x2A2546) : C(0x1F1B3A))) g.FillPath(b, p);
+            using (Pen pen = new Pen(sel ? Aqua : hot ? A(Violet, 160) : Border, 1f * S)) g.DrawPath(pen, p);
+        }
+        SizeF z = g.MeasureString(s, fSmall); using (SolidBrush t = new SolidBrush(sel ? Color.White : Body)) g.DrawString(s, fSmall, t, r.X + (r.Width - z.Width) / 2, r.Y + (r.Height - z.Height) / 2);
+    }
+    static Color Hex(string h) { try { int v = int.Parse(h.Trim().TrimStart('#'), NumberStyles.HexNumber); return C(v); } catch (Exception) { return Color.Black; } }
+
+    // ================= frame =================
+    void Frame() {
+        LoadData();
+        fade = Math.Min(1, (DateTime.Now - opened).TotalMilliseconds / 140.0);
+        int bw = Width, bh = Height; if (bw < 10) return;
+        hits.Clear();
+        using (Bitmap bmp = new Bitmap(bw, bh, PixelFormat.Format32bppPArgb)) {
+            using (Graphics g = Graphics.FromImage(bmp)) {
+                g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.Clear(Color.Transparent);
+                float slide = (float)((1 - fade) * 10);
+                g.TranslateTransform(0, side == "top" ? -slide * S : slide * S);
+                Draw(g);
+            }
+            Present(bmp, (byte)(255 * fade));
+        }
+    }
+    void Draw(Graphics g) {
+        RectangleF panel = R(0, 0, W, H);
+        // soft drop shadow
+        for (int i = 8; i >= 1; i--) using (GraphicsPath sp = Round(RectangleF.Inflate(panel, i * 2 * S, i * 2 * S), (16 + i * 2) * S)) using (SolidBrush b = new SolidBrush(Color.FromArgb(10, 0, 0, 0))) g.FillPath(b, sp);
+        using (GraphicsPath p = Round(panel, 16 * S)) {
+            using (SolidBrush b = new SolidBrush(A(Canvas, 250))) g.FillPath(b, p);
+            Bitmap glow = Art("glow.png");
+            g.SetClip(p);
+            if (glow != null) g.DrawImage(glow, panel);
+            else {
+                using (GraphicsPath gp = new GraphicsPath()) { gp.AddEllipse(panel.X - 120 * S, panel.Y + 40 * S, 420 * S, 420 * S);
+                    using (PathGradientBrush pb = new PathGradientBrush(gp)) { pb.CenterColor = A(Violet, 38); pb.SurroundColors = new[] { Color.Transparent }; g.FillPath(pb, gp); } }
+                using (GraphicsPath gp = new GraphicsPath()) { gp.AddEllipse(panel.Right - 260 * S, panel.Bottom - 300 * S, 420 * S, 420 * S);
+                    using (PathGradientBrush pb = new PathGradientBrush(gp)) { pb.CenterColor = A(Aqua, 22); pb.SurroundColors = new[] { Color.Transparent }; g.FillPath(pb, gp); } }
+            }
+            DrawHeader(g);
+            g.ResetClip();
+            using (Pen pen = new Pen(A(Violet, 140), 1f * S)) g.DrawPath(pen, p);
+        }
+        float y = 104;
+        y = DrawModes(g, y);
+        y = DrawLighting(g, y + 10);
+        y = DrawDevices(g, y + 10);
+        y = DrawCooling(g, y + 10);
+        y = DrawFooter(g, y + 12);
+        int want = (int)Math.Ceiling(y + 12);
+        if (Math.Abs(want - H) > 2) { H = want; if (!shot) BeginInvoke((Action)Place); }
+        if (menuOpen != "") DrawMenu(g);
+    }
+
+    void DrawHeader(Graphics g) {
+        RectangleF hr = R(0, 0, W, 92);
+        Bitmap hb = Art("header.png");
+        if (hb != null) g.DrawImage(hb, hr);
+        else {
+            using (LinearGradientBrush b = new LinearGradientBrush(hr, C(0x241451), A(Canvas, 0), 90f)) g.FillRectangle(b, hr);
+            // quiet star field + constellation on the right third (procedural, seeded so it doesn't jump)
+            Random rnd = new Random(1206);
+            for (int i = 0; i < 46; i++) { float sx = (float)(rnd.NextDouble() * W), sy = (float)(rnd.NextDouble() * 88); int a = 40 + rnd.Next(120);
+                double tw = 0.6 + 0.4 * Math.Sin((DateTime.Now - opened).TotalSeconds * (0.8 + rnd.NextDouble()) + i);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb((int)(a * tw), 230, 225, 255))) g.FillEllipse(b, (sx + Shadow) * S, (sy + Shadow) * S, 1.6f * S, 1.6f * S); }
+            PointF[] stars = { new PointF(286, 62), new PointF(318, 40), new PointF(352, 50), new PointF(378, 24), new PointF(398, 44) };
+            using (Pen pen = new Pen(A(Violet, 150), 1f * S)) for (int i = 0; i + 1 < stars.Length; i++) g.DrawLine(pen, (stars[i].X + Shadow) * S, (stars[i].Y + Shadow) * S, (stars[i + 1].X + Shadow) * S, (stars[i + 1].Y + Shadow) * S);
+            foreach (PointF s in stars) { using (SolidBrush b = new SolidBrush(A(Aqua, 70))) g.FillEllipse(b, (s.X - 4 + Shadow) * S, (s.Y - 4 + Shadow) * S, 8 * S, 8 * S); using (SolidBrush b = new SolidBrush(Color.White)) g.FillEllipse(b, (s.X - 1.6f + Shadow) * S, (s.Y - 1.6f + Shadow) * S, 3.2f * S, 3.2f * S); }
+        }
+        Ico(g, "fan", R(Pad + 2, 22, 30, 30), Aqua);
+        using (Pen pen = new Pen(A(Border, 255), 1f * S)) g.DrawLine(pen, R(Pad + 42, 22, 0, 0).X, R(0, 22, 0, 0).Y, R(Pad + 42, 0, 0, 0).X, R(0, 52, 0, 0).Y);
+        Txt(g, "MOOSENET", fTitle, Head, Pad + 52, 18);
+        Txt(g, Environment.MachineName.ToLowerInvariant() + "  ·  Constellation", fSub, Body, Pad + 53, 42);
+        // status pill
+        string st = Presence("state"); bool game = Presence("game_mode") == "true"; bool night = G(tray, "overnight", "0") == "1";
+        string label = night ? "OVERNIGHT" : game ? "GAME MODE" : st == "building" ? "BUILDING" : st == "transcoding" ? "TRANSCODING" : "NODE ONLINE";
+        Color dot = night ? Violet : game ? Amber : st == "building" || st == "transcoding" ? Pink : Live;
+        float pw = g.MeasureString(label, fCaps).Width / S + 34; RectangleF pr = R(W - Pad - pw, 64, pw, 22);
+        using (GraphicsPath p = Round(pr, 11 * S)) { using (SolidBrush b = new SolidBrush(A(Canvas, 200))) g.FillPath(b, p); using (Pen pen = new Pen(A(dot, 150), 1f * S)) g.DrawPath(pen, p); }
+        double pulse = 0.6 + 0.4 * Math.Sin((DateTime.Now - opened).TotalSeconds * 3);
+        using (SolidBrush b = new SolidBrush(A(dot, (int)(90 * pulse)))) g.FillEllipse(b, pr.X + 7 * S, pr.Y + 5 * S, 12 * S, 12 * S);
+        using (SolidBrush b = new SolidBrush(dot)) g.FillEllipse(b, pr.X + 10 * S, pr.Y + 8 * S, 6 * S, 6 * S);
+        using (SolidBrush b = new SolidBrush(Head)) g.DrawString(label, fCaps, b, pr.X + 23 * S, pr.Y + 4 * S);
+    }
+
+    float DrawModes(Graphics g, float y) {
+        Caps(g, "System mode", Muted, Pad + 2, y); y += 18;
+        string[][] modes = { new[] { "normal", "Normal", "power" }, new[] { "game", "Game", "game" }, new[] { "full", "Full power", "power" }, new[] { "overnight", "Overnight", "moon" } };
+        bool night = G(tray, "overnight", "0") == "1", game = G(tray, "game", "0") == "1", full = G(tray, "full_power", "0") == "1";
+        float cw = (W - Pad * 2 - 3 * 8) / 4f;
+        for (int i = 0; i < 4; i++) {
+            RectangleF r = R(Pad + i * (cw + 8), y, cw, 64); string id = modes[i][0];
+            bool sel = id == "overnight" ? night : id == "game" ? game && !night : id == "full" ? full && !night && !game : !night && !game && !full;
+            bool hv = Hover(r);
+            Bitmap tile = Art(Path.Combine("modes", id + (sel ? "-on" : "") + ".png"));
+            if (tile != null) g.DrawImage(tile, r);
+            else using (GraphicsPath p = Round(r, 10 * S)) {
+                if (sel) { using (LinearGradientBrush b = new LinearGradientBrush(r, A(Violet, 230), C(0x5B2BB5), 90f)) g.FillPath(b, p); using (Pen glow = new Pen(A(Aqua, 70), 5f * S)) g.DrawPath(glow, p); }
+                else using (SolidBrush b = new SolidBrush(hv ? C(0x231E42) : A(Panel, 240))) g.FillPath(b, p);
+                using (Pen pen = new Pen(sel ? Aqua : hv ? A(Violet, 170) : Border, (sel ? 1.5f : 1f) * S)) g.DrawPath(pen, p);
+            }
+            Ico(g, modes[i][2], new RectangleF(r.X + 10 * S, r.Y + 10 * S, 20 * S, 20 * S), sel ? Color.White : Violet);
+            using (SolidBrush b = new SolidBrush(sel ? Color.White : Head)) g.DrawString(modes[i][1], fLabel, b, r.X + 9 * S, r.Bottom - 24 * S);
+            string target = id;
+            hits.Add(new Hit { R = r, Click = delegate {
+                // move to exactly one mode: undo the others first
+                if (target != "overnight" && night) TrayCmd("normal");
+                if (target != "game" && game) TrayCmd("game");
+                if (target != "full" && full) TrayCmd("full");
+                if (target == "overnight" && !night) TrayCmd("overnight");
+                if (target == "game" && !game) TrayCmd("game");
+                if (target == "full" && !full) TrayCmd("full");
+                tray[target == "overnight" ? "overnight" : target == "game" ? "game" : target == "full" ? "full_power" : "x"] = "1";
+                if (target == "normal") { tray["overnight"] = "0"; tray["game"] = "0"; tray["full_power"] = "0"; }
+            } });
+        }
+        return y + 64;
+    }
+
+    float DrawLighting(Graphics g, float y) {
+        float h = 146; RectangleF card = R(Pad, y, W - Pad * 2, h); Card(g, card, Hover(card));
+        Ico(g, "rgb", R(Pad + 14, y + 14, 22, 22), Pink);
+        Txt(g, "Lighting", fLabel, Head, Pad + 44, y + 12);
+        string cur = G(light, "scene", "neon"); string curName = cur; foreach (string[] s in scenes) if (s[0] == cur) curName = s[1];
+        Txt(g, curName + (G(light, "anim", "1") == "1" ? "  ·  animated" : "  ·  still"), fSmall, Body, Pad + 44, y + 28);
+        bool on = G(light, "enabled", "1") != "0"; RectangleF tg = R(W - Pad - 14 - 40, y + 16, 40, 22); Toggle(g, tg, on);
+        hits.Add(new Hit { R = tg, Click = delegate { SetKv(St("light.txt"), "enabled", on ? "0" : "1"); light["enabled"] = on ? "0" : "1"; } });
+        // scene carousel
+        float ty = y + 54, tw = 66, th = 50; int per = 5;
+        RectangleF la = R(Pad + 6, ty + 12, 14, 26), ra = R(W - Pad - 20, ty + 12, 14, 26);
+        DrawChevron(g, la, true, Hover(la)); DrawChevron(g, ra, false, Hover(ra));
+        hits.Add(new Hit { R = la, Click = delegate { sceneOffset = Math.Max(0, sceneOffset - per); } });
+        hits.Add(new Hit { R = ra, Click = delegate { sceneOffset = Math.Min(Math.Max(0, scenes.Count - per), sceneOffset + per); } });
+        double t = (DateTime.Now - opened).TotalSeconds;
+        for (int i = 0; i < per && sceneOffset + i < scenes.Count; i++) {
+            string[] sc = scenes[sceneOffset + i]; RectangleF r = R(Pad + 24 + i * (tw + 4), ty, tw, th); bool sel = sc[0] == cur, hv = Hover(r);
+            Bitmap thumb = Art(Path.Combine("scenes", sc[0] + ".png"));
+            using (GraphicsPath p = Round(r, 8 * S)) {
+                g.SetClip(p, CombineMode.Intersect);
+                if (thumb != null) g.DrawImage(thumb, r);
+                else {   // live mini preview: the palette drifting across the tile
+                    string[] hx = sc[2].Split(','); Color[] pc = new Color[hx.Length]; for (int k = 0; k < hx.Length; k++) pc[k] = Hex(hx[k]);
+                    if (pc.Length < 2) pc = new[] { pc[0], pc[0] };
+                    using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(r.X - (float)((t * 8 + i * 13) % r.Width), r.Y, r.Width * 2, r.Height), pc[0], pc[pc.Length - 1], 20f)) {
+                        ColorBlend cb = new ColorBlend(pc.Length * 2); Color[] cc = new Color[pc.Length * 2]; float[] pos = new float[pc.Length * 2];
+                        for (int k = 0; k < cc.Length; k++) { cc[k] = pc[k % pc.Length]; pos[k] = k / (float)(cc.Length - 1); }
+                        cb.Colors = cc; cb.Positions = pos; b.InterpolationColors = cb; g.FillRectangle(b, r);
+                    }
+                    using (LinearGradientBrush shade = new LinearGradientBrush(r, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(150, 8, 6, 20), 90f)) g.FillRectangle(shade, r);
+                }
+                g.ResetClip();
+                using (Pen pen = new Pen(sel ? Aqua : hv ? A(Head, 160) : A(Border, 255), (sel ? 2f : 1f) * S)) g.DrawPath(pen, p);
+            }
+            string nm = sc[1].Length > 11 ? sc[1].Substring(0, 10) + "…" : sc[1];
+            using (SolidBrush b = new SolidBrush(sel ? Color.White : Head)) g.DrawString(nm, fSmall, b, r.X + 4 * S, r.Bottom - 17 * S);
+            string id = sc[0]; hits.Add(new Hit { R = r, Click = delegate { SetKv(St("light.txt"), "scene", id); light["scene"] = id; } });
+        }
+        // brightness + animate
+        float sy = ty + th + 14; Ico(g, "power", R(Pad + 14, sy, 16, 16), Muted);
+        int bri; int.TryParse(G(light, "brightness", "60"), out bri);
+        RectangleF sl = R(Pad + 38, sy - 2, 230, 20); Slider(g, sl, bri / 100.0, Violet, Aqua);
+        TextR(g, bri + "%", fSmall, Body, Pad + 300, sy);
+        hits.Add(new Hit { R = RectangleF.Inflate(sl, 0, 6 * S), Drag = delegate (float f) { int v = (int)Math.Round(Math.Max(5, Math.Min(100, f * 100)) / 5) * 5; light["brightness"] = v.ToString(); SetKv(St("light.txt"), "brightness", v.ToString()); } });
+        bool anim = G(light, "anim", "1") == "1"; RectangleF ab = R(W - Pad - 14 - 58, sy - 3, 58, 22); Chip(g, ab, anim ? "Animated" : "Still", anim, Hover(ab));
+        hits.Add(new Hit { R = ab, Click = delegate { SetKv(St("light.txt"), "anim", anim ? "0" : "1"); light["anim"] = anim ? "0" : "1"; } });
+        return y + h;
+    }
+    void DrawChevron(Graphics g, RectangleF r, bool left, bool hot) {
+        using (Pen p = new Pen(hot ? Aqua : Muted, 2f * S)) { p.StartCap = p.EndCap = LineCap.Round; float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, d = 5 * S;
+            if (left) { g.DrawLine(p, cx + d / 2, cy - d, cx - d / 2, cy); g.DrawLine(p, cx - d / 2, cy, cx + d / 2, cy + d); } else { g.DrawLine(p, cx - d / 2, cy - d, cx + d / 2, cy); g.DrawLine(p, cx + d / 2, cy, cx - d / 2, cy + d); } }
+    }
+
+    float DrawDevices(Graphics g, float y) {
+        float h = 132; RectangleF card = R(Pad, y, W - Pad * 2, h); Card(g, card, Hover(card));
+        Caps(g, "Devices", Muted, Pad + 14, y + 12);
+        // Tartarus
+        float ry = y + 34; Ico(g, "gpu", R(Pad + 14, ry, 20, 20), Aqua);
+        Txt(g, "Tartarus Pro", fBody, Head, Pad + 42, ry - 1);
+        string pm = G(pad, "mode", "stopped"); string prof = G(pad, "profile", "-");
+        string over = ""; try { over = File.ReadAllText(St("pad-profile.txt")).Trim(); } catch (Exception) { }
+        Txt(g, pm == "active" ? (G(pad, "anticheat", "0") == "1" ? "Hardware keys (anti-cheat)" : "MooseNet Input") : pm == "standby" ? "Synapse running" : "Engine stopped", fSmall, pm == "active" ? Live : Amber, Pad + 42, ry + 17);
+        RectangleF dd = R(W - Pad - 14 - 150, ry, 150, 26);
+        using (GraphicsPath p = Round(dd, 8 * S)) { using (SolidBrush b = new SolidBrush(Hover(dd) || menuOpen == "pad" ? C(0x2A2546) : C(0x1F1B3A))) g.FillPath(b, p); using (Pen pen = new Pen(menuOpen == "pad" ? Aqua : Border, 1f * S)) g.DrawPath(pen, p); }
+        string shown = (over == "" || over == "auto" ? "Auto · " : "") + prof; if (shown.Length > 21) shown = shown.Substring(0, 20) + "…";
+        using (SolidBrush b = new SolidBrush(Head)) g.DrawString(shown, fSmall, b, dd.X + 9 * S, dd.Y + 5 * S);
+        DrawChevron(g, new RectangleF(dd.Right - 20 * S, dd.Y, 16 * S, dd.Height), false, false);
+        hits.Add(new Hit { R = dd, Click = delegate { menuOpen = menuOpen == "pad" ? "" : "pad"; menuAnchor = dd; } });
+        // Stream Deck
+        ry += 44; Ico(g, "build", R(Pad + 14, ry, 20, 20), Violet);
+        Txt(g, "Stream Deck", fBody, Head, Pad + 42, ry - 1);
+        int db; int.TryParse(G(light, "deck_brightness", "80"), out db); if (db == 0) db = 80;
+        RectangleF sl = R(Pad + 150, ry + 2, 150, 18); Slider(g, sl, db / 100.0, Violet, Pink); TextR(g, db + "%", fSmall, Body, W - Pad - 14, ry + 1);
+        hits.Add(new Hit { R = RectangleF.Inflate(sl, 0, 6 * S), Drag = delegate (float f) { int v = (int)Math.Round(Math.Max(10, Math.Min(100, f * 100)) / 10) * 10; light["deck_brightness"] = v.ToString(); SetKv(St("light.txt"), "deck_brightness", v.ToString()); } });
+        // Keyboard + mouse
+        ry += 30; Ico(g, "sys", R(Pad + 14, ry, 20, 20), Pink);
+        Txt(g, "Keyboard · mouse · pad", fBody, Head, Pad + 42, ry - 1);
+        TextR(g, IsOn("enabled") ? "lit by MooseNet" : "vendor apps", fSmall, IsOn("enabled") ? Live : Muted, W - Pad - 14, ry + 1);
+        return y + h;
+    }
+    bool IsOn(string k) { return G(light, k, "1") != "0"; }
+    RectangleF menuAnchor;
+
+    float DrawCooling(Graphics g, float y) {
+        float h = 104; RectangleF card = R(Pad, y, W - Pad * 2, h); Card(g, card, Hover(card));
+        Caps(g, "Cooling & work", Muted, Pad + 14, y + 12);
+        string water = G(fan, "water_est_c", G(fan, "water_c", "-")); double wv; bool ok = double.TryParse(water, NumberStyles.Float, CultureInfo.InvariantCulture, out wv);
+        Txt(g, ok ? wv.ToString("0.0", CultureInfo.InvariantCulture) + "°" : "--", fBig, ok && wv >= 40 ? Amber : Head, Pad + 12, y + 30);
+        Txt(g, "water · " + G(fan, "load_w", "-") + " W", fSmall, Muted, Pad + 16, y + 70);
+        bool max = G(tray, "fan_max", "0") == "1";
+        RectangleF ca = R(Pad + 96, y + 36, 66, 24), cm = R(Pad + 166, y + 36, 78, 24);
+        Chip(g, ca, "Auto", !max, Hover(ca)); Chip(g, cm, "Max 30 min", max, Hover(cm));
+        hits.Add(new Hit { R = ca, Click = delegate { if (max) { TrayCmd("fanauto"); tray["fan_max"] = "0"; } } });
+        hits.Add(new Hit { R = cm, Click = delegate { if (!max) { TrayCmd("fanmax"); tray["fan_max"] = "1"; } } });
+        // work one-liners
+        string st = Presence("state"); string job = Presence("job"); if (job == "") job = Presence("module");
+        Ico(g, "build", R(Pad + 256, y + 32, 16, 16), Pink);
+        Txt(g, st == "" ? "idle" : st, fSmall, Head, Pad + 276, y + 31);
+        Ico(g, "tdarr", R(Pad + 256, y + 54, 16, 16), Aqua);
+        bool td = G(tray, "tdarr", "0") == "1"; Txt(g, td ? "Tdarr on" : "Tdarr off", fSmall, td ? Live : Muted, Pad + 276, y + 53);
+        RectangleF bt = R(Pad + 96, y + 68, 148, 22); bool bld = G(tray, "builder", "0") == "1"; Chip(g, bt, bld ? "Builder enabled" : "Builder paused", bld, Hover(bt));
+        hits.Add(new Hit { R = bt, Click = delegate { TrayCmd("build"); tray["builder"] = bld ? "0" : "1"; } });
+        RectangleF tb = R(Pad + 256, y + 76, 120, 20); hits.Add(new Hit { R = tb, Click = delegate { TrayCmd("tdarr"); tray["tdarr"] = td ? "0" : "1"; } });
+        return y + h;
+    }
+
+    float DrawFooter(Graphics g, float y) {
+        string[][] items = { new[] { "dash", "fan", "Dashboard" }, new[] { "widget", "sys", "Widget" }, new[] { "menu", "queue", "Classic menu" }, new[] { "folder", "disk", "Node folder" }, new[] { "close", "moon", "Close" } };
+        float bw = (W - Pad * 2) / items.Length;
+        using (Pen pen = new Pen(A(Border, 255), 1f * S)) g.DrawLine(pen, R(Pad, y, 0, 0).Location, R(W - Pad, y, 0, 0).Location);
+        y += 8;
+        for (int i = 0; i < items.Length; i++) {
+            RectangleF r = R(Pad + i * bw, y, bw, 44); bool hv = Hover(r);
+            if (hv) using (GraphicsPath p = Round(RectangleF.Inflate(r, -4 * S, 0), 10 * S)) using (SolidBrush b = new SolidBrush(C(0x231E42))) g.FillPath(b, p);
+            Ico(g, items[i][1], new RectangleF(r.X + r.Width / 2 - 10 * S, r.Y + 4 * S, 20 * S, 20 * S), hv ? Aqua : Violet);
+            SizeF z = g.MeasureString(items[i][2], fSmall); using (SolidBrush b = new SolidBrush(hv ? Head : Muted)) g.DrawString(items[i][2], fSmall, b, r.X + (r.Width - z.Width) / 2, r.Y + 26 * S);
+            string id = items[i][0];
+            hits.Add(new Hit { R = r, Click = delegate {
+                string bin = Path.Combine(FanRoot, "bin", "FanApp.exe");
+                if (id == "dash") Process.Start(bin); else if (id == "widget") Process.Start(bin, "--widget");
+                else if (id == "menu") TrayCmd("classic-menu"); else if (id == "folder") Process.Start("explorer.exe", NodeRoot);
+                Close();
+            } });
+        }
+        return y + 44;
+    }
+
+    void DrawMenu(Graphics g) {
+        if (menuOpen != "pad") return;
+        List<string> items = new List<string>(); items.Add("Auto (follow the game)"); items.AddRange(padProfiles);
+        float ih = 24 * S, mw = menuAnchor.Width + 40 * S; RectangleF m = new RectangleF(menuAnchor.Right - mw, menuAnchor.Bottom + 4 * S, mw, ih * items.Count + 8 * S);
+        if (m.Bottom > (H + Shadow) * S) m.Y = menuAnchor.Y - m.Height - 4 * S;
+        using (GraphicsPath p = Round(m, 10 * S)) { using (SolidBrush b = new SolidBrush(C(0x1A1633))) g.FillPath(b, p); using (Pen pen = new Pen(Violet, 1f * S)) g.DrawPath(pen, p); }
+        string over = ""; try { over = File.ReadAllText(St("pad-profile.txt")).Trim(); } catch (Exception) { }
+        hits.Clear();   // the menu is modal
+        for (int i = 0; i < items.Count; i++) {
+            RectangleF r = new RectangleF(m.X + 4 * S, m.Y + 4 * S + i * ih, m.Width - 8 * S, ih); bool hv = Hover(r);
+            string val = i == 0 ? "auto" : items[i]; bool sel = (over == "" ? "auto" : over) == val;
+            if (hv || sel) using (GraphicsPath p = Round(r, 6 * S)) using (SolidBrush b = new SolidBrush(sel ? A(Violet, 150) : C(0x2A2546))) g.FillPath(b, p);
+            using (SolidBrush b = new SolidBrush(sel ? Color.White : Head)) g.DrawString(items[i], fSmall, b, r.X + 8 * S, r.Y + 4 * S);
+            hits.Add(new Hit { R = r, Click = delegate { try { File.WriteAllText(St("pad-profile.txt"), val); } catch (Exception) { } menuOpen = ""; } });
+        }
+        hits.Add(new Hit { R = new RectangleF(0, 0, Width, Height), Click = delegate { menuOpen = ""; } });
+    }
+
+    // ================= input =================
+    protected override void OnMouseMove(MouseEventArgs e) {
+        mouse = e.Location;
+        if (dragging != null && dragging.Drag != null) dragging.Drag((e.X - dragging.R.X) / dragging.R.Width);
+        Hit h = Find(e.Location); Cursor = h != null ? Cursors.Hand : Cursors.Default;
+    }
+    protected override void OnMouseLeave(EventArgs e) { mouse = new Point(-1, -1); }
+    protected override void OnMouseDown(MouseEventArgs e) { Hit h = Find(e.Location); if (h != null && h.Drag != null) { dragging = h; h.Drag((e.X - h.R.X) / h.R.Width); } }
+    protected override void OnMouseUp(MouseEventArgs e) {
+        if (dragging != null) { dragging = null; return; }
+        Hit h = Find(e.Location); if (h != null && h.Click != null) { h.Click(); lastData = DateTime.Now; }
+        else if (!new RectangleF(Shadow * S, Shadow * S, W * S, H * S).Contains(e.Location)) Close();
+    }
+    Hit Find(Point p) { for (int i = hits.Count - 1; i >= 0; i--) if (hits[i].R.Contains(p)) return hits[i]; return null; }
+
+    // ================= layered present =================
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+    [StructLayout(LayoutKind.Sequential)] struct BITMAPINFOHEADER { public uint biSize; public int biWidth, biHeight; public ushort biPlanes, biBitCount; public uint biCompression, biSizeImage; public int biXPelsPerMeter, biYPelsPerMeter; public uint biClrUsed, biClrImportant; }
+    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pprSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+    void Present(Bitmap bmp, byte alpha) {
+        IntPtr screenDc = GetDC(IntPtr.Zero), memDc = CreateCompatibleDC(screenDc), hBmp = IntPtr.Zero, old = IntPtr.Zero;
+        try {
+            BITMAPINFOHEADER bi = new BITMAPINFOHEADER(); bi.biSize = (uint)Marshal.SizeOf(typeof(BITMAPINFOHEADER)); bi.biWidth = bmp.Width; bi.biHeight = -bmp.Height; bi.biPlanes = 1; bi.biBitCount = 32;
+            IntPtr bits; hBmp = CreateDIBSection(screenDc, ref bi, 0, out bits, IntPtr.Zero, 0);
+            BitmapData bd = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+            try { byte[] buf = new byte[bd.Stride * bmp.Height]; Marshal.Copy(bd.Scan0, buf, 0, buf.Length);
+                  for (int i = 0; i < buf.Length; i += 4) { byte al = buf[i + 3]; if (buf[i] > al) buf[i] = al; if (buf[i + 1] > al) buf[i + 1] = al; if (buf[i + 2] > al) buf[i + 2] = al; }
+                  Marshal.Copy(buf, 0, bits, buf.Length); } finally { bmp.UnlockBits(bd); }
+            old = SelectObject(memDc, hBmp);
+            SIZE sz = new SIZE { cx = bmp.Width, cy = bmp.Height }; POINT src = new POINT(), pos = new POINT { x = Left, y = Top };
+            BLENDFUNCTION bf = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = alpha, AlphaFormat = 1 };
+            UpdateLayeredWindow(Handle, screenDc, ref pos, ref sz, memDc, ref src, 0, ref bf, 2);
+        } finally { ReleaseDC(IntPtr.Zero, screenDc); if (hBmp != IntPtr.Zero) { SelectObject(memDc, old); DeleteObject(hBmp); } DeleteDC(memDc); }
+    }
+
+    public static void Shot(string path) {   // debug/preview: render one frame to a PNG (no window)
+        Flyout f = new Flyout("left"); f.opened = DateTime.Now.AddSeconds(-2); f.LoadData();
+        for (int pass = 0; pass < 2; pass++) {
+            int bw = (int)((W + Shadow * 2) * f.S), bh = (int)((f.H + Shadow * 2) * f.S);
+            using (Bitmap bmp = new Bitmap(bw, bh, PixelFormat.Format32bppPArgb)) {
+                using (Graphics g = Graphics.FromImage(bmp)) { g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.Clear(Color.FromArgb(255, 60, 90, 40)); f.shot = true; f.Draw(g); }
+                if (pass == 1) bmp.Save(path, ImageFormat.Png);
+            }
+        }
+    }
+    bool shot;
+    public static void Run(string side) {
+        bool first; System.Threading.Mutex mx = new System.Threading.Mutex(true, "MooseNetFlyout", out first);
+        if (!first) { return; }   // a click while open: the open panel closes itself on deactivate
+        Application.Run(new Flyout(side)); GC.KeepAlive(mx);
+    }
+}

@@ -69,6 +69,40 @@ static class RazerTool {
             }
             return 0;
         }
-        Console.WriteLine("usage: info | listen <s> | mode <00|03>"); return 1;
+        if (m == "fwmap") {   // read-only: onboard assignments. fwmap <profile> [mode 0|1]
+            byte prof = (byte)int.Parse(a.Length > 1 ? a[1] : "1"), md = (byte)int.Parse(a.Length > 2 ? a[2] : "0");
+            foreach (HidDevice d in devs) {
+                int fl = 0; try { fl = d.GetMaxFeatureReportLength(); } catch (Exception) { } if (fl < 91) continue;
+                using (SafeFileHandle h = W.CreateFile(d.DevicePath, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) {
+                    Func<byte, byte, byte, byte[], byte[]> q = delegate (byte cls, byte id, byte size, byte[] args) {
+                        byte[] pk = Pkt(0x1F, cls, id, size, args); W.HidD_SetFeature(h, pk, 91); byte[] r = new byte[91];
+                        for (int t = 0; t < 20; t++) { Thread.Sleep(4); W.HidD_GetFeature(h, r, 91); if (r[1] != 0x01) break; } return r; };
+                    byte[] x = q(0x02, 0xB6, 0x02, new byte[0]); Console.WriteLine("active keymap: status {0:X2} | {1}", x[1], Hex(x, 9, 4));
+                    x = q(0x02, 0xB7, 0x01, new byte[0]); Console.WriteLine("obm target keymap: status {0:X2} | {1}", x[1], Hex(x, 9, 4));
+                    x = q(0x02, 0xB2, 0x01, new byte[0]); Console.WriteLine("num keymaps: status {0:X2} | {1}", x[1], Hex(x, 9, 4));
+                    for (int fw = 1; fw <= 140; fw++) {
+                        x = q(0x02, 0x8D, 0x50, new byte[] { prof, (byte)fw, md });
+                        byte[] y = q(0x02, 0x92, 0x50, new byte[] { prof, (byte)fw, md });
+                        bool a1 = x[1] == 0x02 && (x[12] != 0 || x[13] != 0), a2 = y[1] == 0x02 && (y[14] != 0 || y[15] != 0 || y[12] != 0);
+                        if (a1 || a2) Console.WriteLine("fw {0,3}: key[{1:X2}] {2} | analog[{3:X2}] {4}", fw, x[1], Hex(x, 9, 10), y[1], Hex(y, 9, 12));
+                    }
+                }
+            }
+            return 0;
+        }
+        if (m == "raw") {   // raw <class> <id> <size> [args hex...] : one query, prints status + 24 data bytes
+            byte cls = (byte)Convert.ToInt32(a[1], 16), id = (byte)Convert.ToInt32(a[2], 16), size = (byte)Convert.ToInt32(a[3], 16);
+            byte[] args = new byte[a.Length - 4]; for (int i = 4; i < a.Length; i++) args[i - 4] = (byte)Convert.ToInt32(a[i], 16);
+            foreach (HidDevice d in devs) {
+                int fl = 0; try { fl = d.GetMaxFeatureReportLength(); } catch (Exception) { } if (fl < 91) continue;
+                using (SafeFileHandle h = W.CreateFile(d.DevicePath, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) {
+                    byte tidv = (byte)Convert.ToInt32(Environment.GetEnvironmentVariable("RZ_TID") ?? "1F", 16); W.HidD_SetFeature(h, Pkt(tidv, cls, id, size, args), 91); byte[] r = new byte[91];
+                    for (int t = 0; t < 20; t++) { Thread.Sleep(5); W.HidD_GetFeature(h, r, 91); if (r[1] != 0x01) break; }
+                    Console.WriteLine("{0:X2}/{1:X2} {2}: status {3:X2} size {4:X2} | {5}", cls, id, Hex(args, 0, args.Length), r[1], r[6], Hex(r, 9, 24));
+                }
+            }
+            return 0;
+        }
+        Console.WriteLine("usage: info | listen <s> | mode <00|03> | fwmap <profile> [mode] | raw <cls> <id> <size> [args]"); return 1;
     }
 }

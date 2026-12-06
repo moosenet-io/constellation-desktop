@@ -28,6 +28,7 @@ static class PadWin {
     [StructLayout(LayoutKind.Explicit)] public struct INPUT { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KEYBDINPUT ki; [FieldOffset(8)] public MOUSEINPUT mi; }
 }
 
+static class PadMutex { public static Mutex M = new Mutex(false, "Global\\MooseNet.RazerPad"); }
 // ---- device -------------------------------------------------------------------------------------------------------
 class RzPad {
     SafeFileHandle ctl; HidStream analog; public string Error = "";
@@ -44,11 +45,12 @@ class RzPad {
         byte[] p = new byte[91]; p[2] = 0x1F; p[6] = size; p[7] = cls; p[8] = id;
         for (int i = 0; i < args.Length && i < 80; i++) p[9 + i] = args[i];
         byte c = 0; for (int i = 3; i < 89; i++) c ^= p[i]; p[89] = c;
-        lock (this) {
+        bool got = false; try { got = PadMutex.M.WaitOne(200); } catch (AbandonedMutexException) { got = true; }
+        try {
             PadWin.HidD_SetFeature(ctl, p, 91); Thread.Sleep(2);
             byte[] r = new byte[91]; for (int t = 0; t < 10; t++) { PadWin.HidD_GetFeature(ctl, r, 91); if (r[1] != 0x01) break; Thread.Sleep(2); }   // 01 = busy
             return r;
-        }
+        } finally { if (got) PadMutex.M.ReleaseMutex(); }
     }
     public int Mode() { byte[] r = Cmd(0x00, 0x84, 0x02); return r[9]; }
     public void SetMode(byte m) { Cmd(0x00, 0x04, 0x02, m, 0x00); }
@@ -74,6 +76,7 @@ class Act {
     public static Act Parse(string s) {
         Act a = new Act(); s = s.Trim(); if (s.Length == 0 || s.ToLowerInvariant() == "none") { a.Special = "none"; return a; }
         if (s.ToLowerInvariant() == "hypershift") { a.Special = "hypershift"; return a; }
+        if (s.ToLowerInvariant() == "keymap-cycle") { a.Special = "none"; return a; }
         if (s.ToLowerInvariant().StartsWith("macro ")) { a.Macro = s.Substring(6).Trim(); return a; }
         foreach (string part in s.Split('+')) { ushort vk = Vk.Of(part.Trim()); if (vk != 0) a.Keys.Add(vk); }
         return a;
@@ -92,7 +95,8 @@ static class Vk {
                 "INSERT=2D", "DELETE=2E", "HOME=24", "END=23", "PGUP=21", "PGDN=22", "MINUS=BD", "EQUALS=BB", "LBRACKET=DB", "RBRACKET=DD", "SEMICOLON=BA",
                 "QUOTE=DE", "COMMA=BC", "PERIOD=BE", "SLASH=BF", "BACKSLASH=DC", "GRAVE=C0", "TILDE=C0", "NUM0=60", "NUM1=61", "NUM2=62", "NUM3=63", "NUM4=64",
                 "NUM5=65", "NUM6=66", "NUM7=67", "NUM8=68", "NUM9=69", "LMB=01", "RMB=02", "MMB=04", "MB4=05", "MB5=06", "MUTE=AD", "VOLDOWN=AE", "VOLUP=AF",
-                "PLAYPAUSE=B3", "NEXTTRACK=B0", "PREVTRACK=B1" };
+                "PLAYPAUSE=B3", "NEXTTRACK=B0", "PREVTRACK=B1", "WHEELUP=E8", "WHEELDOWN=E9", "NUMMUL=6A", "NUMMINUS=6D", "NUMPLUS=6B", "NUMDEL=6E", "NUMENTER=0D",
+                "SCROLLLOCK=91", "NUMLOCK=90", "PAUSE=13", "PRINTSCREEN=2C", "APPS=5D" };
             foreach (string e in kv) { string[] p = e.Split('='); map[p[0]] = Convert.ToUInt16(p[1], 16); }
         }
         ushort v; return map.TryGetValue(n, out v) ? v : (ushort)0;
@@ -100,7 +104,9 @@ static class Vk {
 }
 static class Out {
     static bool Mouse(ushort vk) { return vk == 1 || vk == 2 || vk == 4 || vk == 5 || vk == 6; }
+    public static void Wheel(int delta) { PadWin.INPUT[] i = new PadWin.INPUT[1]; i[0].type = 0; i[0].mi.dwFlags = 0x0800; i[0].mi.mouseData = (uint)delta; PadWin.SendInput(1, i, Marshal.SizeOf(typeof(PadWin.INPUT))); }
     public static void Key(ushort vk, bool down) {
+        if (vk == 0xE8 || vk == 0xE9) { if (down) Wheel(vk == 0xE8 ? 120 : -120); return; }   // pseudo-keys for wheel output
         PadWin.INPUT[] i = new PadWin.INPUT[1];
         if (Mouse(vk)) {
             i[0].type = 0; uint f = 0; uint data = 0;
@@ -125,8 +131,10 @@ static class Out {
 class PadKey { public Act Main, Hyper, Dual; public int Actuate = -1, Release = -1, DualAt = -1; }
 class Profile {
     public string Name = "Default", File = ""; public List<string> Games = new List<string>();
-    public int Actuate = 110, Release = 80, DualGap = 25; public string DualMode = "replace";
+    public int Actuate = 110, Release = 80, DualGap = 25; public string DualMode = "replace"; public bool AntiCheat;
     public PadKey[] K = new PadKey[21];
+    public Dictionary<string, Act> X = new Dictionary<string, Act>(StringComparer.OrdinalIgnoreCase);   // stick_*, thumb, wheel_* (h-prefixed = Hypershift)
+    public Act Extra(string name, bool hyper) { Act a; if (hyper && X.TryGetValue("h" + name, out a)) return a; return X.TryGetValue(name, out a) ? a : null; }
     public Profile() { for (int i = 0; i <= 20; i++) K[i] = new PadKey(); }
     // Hardware default layout of the Tartarus Pro (what the pad types in normal mode)
     static readonly string[] Default = { "", "1", "2", "3", "4", "5", "TAB", "Q", "W", "E", "R", "CAPS", "A", "S", "D", "F", "SHIFT", "Z", "X", "C", "SPACE" };
@@ -144,6 +152,8 @@ class Profile {
             else if (k == "actuation") p.Actuate = int.Parse(v);
             else if (k == "release") p.Release = int.Parse(v);
             else if (k == "dual_mode") p.DualMode = v.ToLowerInvariant();
+            else if (k == "anticheat") p.AntiCheat = v == "1" || v.ToLowerInvariant() == "true";
+            else if (System.Text.RegularExpressions.Regex.IsMatch(k, "^h?(stick_(up|down|left|right)|thumb|wheel_(up|down|click))$")) p.X[k] = Act.Parse(v);
             else if (k.Length == 3 && (k[0] == 'k' || k[0] == 'h')) {
                 int n; if (!int.TryParse(k.Substring(1), out n) || n < 1 || n > 20) continue;
                 // value: ACTION [@ actuation[/release]] [; dual DEPTH = ACTION]
@@ -178,6 +188,8 @@ static class PadEngine {
         try { uint pid; PadWin.GetWindowThreadProcessId(PadWin.GetForegroundWindow(), out pid); return Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant() + ".exe"; } catch (Exception) { return ""; }
     }
     static Dictionary<string, string[]> macros = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+    public static void Macro(string name) { RunMacro(name); }
+    static volatile Profile curShared; static volatile bool hyperShared;
     static void RunMacro(string name) {
         string[] lines; if (!macros.TryGetValue(name, out lines)) { string f = Cfg(Path.Combine("macros", name + ".txt")); if (!File.Exists(f)) { Log("macro missing: " + name); return; } lines = File.ReadAllLines(f); macros[name] = lines; }
         ThreadPool.QueueUserWorkItem(delegate {
@@ -191,6 +203,7 @@ static class PadEngine {
     }
     static int Main(string[] args) {
         bool force = Array.IndexOf(args, "--force") >= 0;
+        bool firstInst; Mutex single = new Mutex(true, "Global\\MooseNetInput", out firstInst); if (!firstInst) return 3; GC.KeepAlive(single);
         Directory.CreateDirectory(Path.Combine(Root, "logs")); Directory.CreateDirectory(Path.Combine(Root, "state"));
         if (!force && RazerRunning()) { Log("Synapse is running - engine not started (use --force only for tests)"); File.WriteAllText(Status, "mode=standby\r\nreason=synapse running\r\n"); return 2; }
         if (!pad.Open()) { Log("pad: " + pad.Error); File.WriteAllText(Status, "mode=error\r\nreason=" + pad.Error + "\r\n"); return 1; }
@@ -198,11 +211,13 @@ static class PadEngine {
         AppDomain.CurrentDomain.UnhandledException += delegate (object s, UnhandledExceptionEventArgs e) { Log("crash: " + e.ExceptionObject); GiveBack(); };
         Console.CancelKeyPress += delegate (object s, ConsoleCancelEventArgs e) { e.Cancel = true; quit = true; };
         pad.SetMode(0x03); Log("engine start, pad mode " + pad.Mode());
+        PadHook.Current = () => curShared; PadHook.HyperLayer = () => hyperShared || PadHook.HyperHeld; PadHook.Log = Log;
+        if (Array.IndexOf(args, "--nohook") < 0) PadHook.Start();
         List<Profile> profiles = LoadAll(); Profile cur = profiles[0]; DateTime cfgStamp = DateTime.MinValue;
         foreach (Profile p in profiles) if (p.Games.Count == 0) { cur = p; break; }
         Profile fallback = cur;
         byte[] depth = new byte[21]; bool[] on = new bool[21], dualOn = new bool[21]; Act[] held = new Act[21], heldDual = new Act[21];
-        bool hyper = false; DateTime lastFg = DateTime.MinValue, lastStatus = DateTime.MinValue, lastMode = DateTime.Now; string fg = "";
+        bool hyper = false; bool acMode = false; DateTime lastFg = DateTime.MinValue, lastStatus = DateTime.MinValue, lastMode = DateTime.Now; string fg = "";
         int stopAfter = 0; for (int i = 0; i < args.Length - 1; i++) if (args[i] == "--seconds") stopAfter = int.Parse(args[i + 1]);
         DateTime end = stopAfter > 0 ? DateTime.Now.AddSeconds(stopAfter) : DateTime.MaxValue;
         string quitFile = Path.Combine(Root, "state", "pad-quit");
@@ -212,23 +227,28 @@ static class PadEngine {
                 lastFg = DateTime.Now; fg = ForegroundExe();
                 DateTime st = Directory.GetLastWriteTimeUtc(Cfg("")); if (st != cfgStamp) { cfgStamp = st; profiles = LoadAll(); fallback = profiles[0]; foreach (Profile p in profiles) if (p.Games.Count == 0) { fallback = p; break; } macros.Clear(); }
                 Profile want = fallback; foreach (Profile p in profiles) if (p.Games.Contains(fg)) { want = p; break; }
+                string over = ""; try { over = File.ReadAllText(Path.Combine(Root, "state", "pad-profile.txt")).Trim(); } catch (Exception) { }
+                if (over != "" && over != "auto") foreach (Profile p in profiles) if (string.Equals(p.Name, over, StringComparison.OrdinalIgnoreCase)) { want = p; break; }
                 if (want.Name != cur.Name) {
                     for (int k = 1; k <= 20; k++) { if (on[k]) Out.Press(held[k], false); if (dualOn[k]) Out.Press(heldDual[k], false); on[k] = dualOn[k] = false; }
                     hyper = false; cur = want; Log("profile -> " + cur.Name + " (" + fg + ")");
                 }
+                curShared = cur;
+                if (cur.AntiCheat != acMode) { acMode = cur.AntiCheat; pad.SetMode(acMode ? (byte)0x00 : (byte)0x03); Log(acMode ? "anti-cheat profile: pad in hardware mode (types its default keys, nothing injected)" : "pad back in driver mode"); }
                 if (File.Exists(quitFile)) { try { File.Delete(quitFile); } catch (Exception) { } break; }
-                if ((DateTime.Now - lastMode).TotalSeconds > 10) { lastMode = DateTime.Now; if (pad.Mode() != 0x03) { pad.SetMode(0x03); Log("re-asserted driver mode"); } }
+                if ((DateTime.Now - lastMode).TotalSeconds > 10) { lastMode = DateTime.Now; if (!acMode && pad.Mode() != 0x03) { pad.SetMode(0x03); Log("re-asserted driver mode"); } }
             }
             if ((DateTime.Now - lastStatus).TotalSeconds > 2) {
                 lastStatus = DateTime.Now;
-                try { File.WriteAllText(Status, "mode=active\r\nprofile=" + cur.Name + "\r\nforeground=" + fg + "\r\nhypershift=" + (hyper ? 1 : 0) + "\r\nupdated=" + DateTime.Now.ToString("s") + "\r\n"); } catch (Exception) { }
+                try { File.WriteAllText(Status, "mode=active\r\nprofile=" + cur.Name + "\r\nforeground=" + fg + "\r\nhypershift=" + (hyper || PadHook.HyperHeld ? 1 : 0) + "\r\nanticheat=" + (acMode ? 1 : 0) + "\r\nupdated=" + DateTime.Now.ToString("s") + "\r\n"); } catch (Exception) { }
             }
-            if (pad.ReadDepth(depth) == 0) continue;
+            hyperShared = hyper;
+            if (pad.ReadDepth(depth) == 0 || acMode) continue;
             for (int k = 1; k <= 20; k++) {
                 PadKey pk = cur.K[k]; int act = pk.Actuate >= 0 ? pk.Actuate : cur.Actuate, rel = pk.Release >= 0 ? pk.Release : Math.Min(act - 10, cur.Release);
                 int d = depth[k];
                 if (!on[k] && d >= act) {
-                    on[k] = true; Act a = hyper && pk.Hyper != null ? pk.Hyper : pk.Main; held[k] = a;
+                    on[k] = true; Act a = (hyper || PadHook.HyperHeld) && pk.Hyper != null ? pk.Hyper : pk.Main; held[k] = a;
                     if (a.Special == "hypershift") hyper = true; else if (a.Macro != null) RunMacro(a.Macro); else Out.Press(a, true);
                 } else if (on[k] && d < rel) {
                     on[k] = false; Act a = held[k];
@@ -242,7 +262,7 @@ static class PadEngine {
             }
         }
         for (int k = 1; k <= 20; k++) { if (on[k]) Out.Press(held[k], false); if (dualOn[k]) Out.Press(heldDual[k], false); }
-        GiveBack(); pad.Close(); try { File.WriteAllText(Status, "mode=stopped\r\nupdated=" + DateTime.Now.ToString("s") + "\r\n"); } catch (Exception) { }
+        PadHook.Stop(); Thread.Sleep(100); GiveBack(); pad.Close(); try { File.WriteAllText(Status, "mode=stopped\r\nupdated=" + DateTime.Now.ToString("s") + "\r\n"); } catch (Exception) { }
         Log("engine stop"); return 0;
     }
 }

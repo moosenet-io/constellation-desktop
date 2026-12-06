@@ -1,0 +1,482 @@
+// MooseNet Deck host - runs the Stream Deck XL from Peter's existing Elgato profiles (ProfilesV3, read-only) and hosts the
+// existing Stream Deck plugins over the public Stream Deck SDK WebSocket protocol, so Spotify, Hue, Streamlabs, Discord,
+// Volume Controller, Advanced Launcher, Lorby AAO, FlightTracker... keep working without the Elgato app.
+// Built-in actions implemented natively: hotkey (up to 4 strokes), multi-action routines (+ delays), folders (open child /
+// back to parent), pages (goto / next / previous), switch profile, website, open, text, sleep. Animated GIF key images.
+// MooseNet native actions (title prefix "mn:" or our own config\deck pages) drive lighting, system modes and Terminus tiles.
+// C# 5 (in-box csc). Settings that plugins write are kept in fan\state\deck-store.json; Elgato's files are never written.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using HidSharp;
+
+// ---------------------------------------------------------------- minimal RFC 6455 WebSocket server (text frames only)
+class WsConn {
+    public TcpClient Tcp; public NetworkStream S; public string PluginUuid; readonly object wlock = new object();
+    public bool Handshake() {
+        StringBuilder sb = new StringBuilder(); byte[] one = new byte[1];
+        while (!sb.ToString().EndsWith("\r\n\r\n")) { if (S.Read(one, 0, 1) <= 0) return false; sb.Append((char)one[0]); if (sb.Length > 16384) return false; }
+        string key = null; foreach (string line in sb.ToString().Split(new[] { "\r\n" }, StringSplitOptions.None)) if (line.StartsWith("Sec-WebSocket-Key:", StringComparison.OrdinalIgnoreCase)) key = line.Substring(18).Trim();
+        if (key == null) return false;
+        string acc; using (SHA1 sha = SHA1.Create()) acc = Convert.ToBase64String(sha.ComputeHash(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+        byte[] resp = Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acc + "\r\n\r\n");
+        S.Write(resp, 0, resp.Length); return true;
+    }
+    static void ReadFull(NetworkStream s, byte[] b, int n) { int got = 0; while (got < n) { int r = s.Read(b, got, n - got); if (r <= 0) throw new IOException("closed"); got += r; } }
+    public string Receive() {   // returns null on close
+        MemoryStream msg = new MemoryStream();
+        while (true) {
+            byte[] h = new byte[2]; ReadFull(S, h, 2);
+            bool fin = (h[0] & 0x80) != 0; int op = h[0] & 0x0F; bool masked = (h[1] & 0x80) != 0; long len = h[1] & 0x7F;
+            if (len == 126) { byte[] e = new byte[2]; ReadFull(S, e, 2); len = (e[0] << 8) | e[1]; }
+            else if (len == 127) { byte[] e = new byte[8]; ReadFull(S, e, 8); len = 0; for (int i = 0; i < 8; i++) len = (len << 8) | e[i]; }
+            byte[] mask = new byte[4]; if (masked) ReadFull(S, mask, 4);
+            byte[] data = new byte[len]; ReadFull(S, data, (int)len); if (masked) for (int i = 0; i < data.Length; i++) data[i] ^= mask[i % 4];
+            if (op == 8) return null;
+            if (op == 9) { SendFrame(10, data); continue; }
+            if (op == 10) continue;
+            msg.Write(data, 0, data.Length); if (fin) return Encoding.UTF8.GetString(msg.ToArray());
+        }
+    }
+    void SendFrame(int op, byte[] data) {
+        lock (wlock) {
+            MemoryStream m = new MemoryStream(); m.WriteByte((byte)(0x80 | op));
+            if (data.Length < 126) m.WriteByte((byte)data.Length);
+            else if (data.Length < 65536) { m.WriteByte(126); m.WriteByte((byte)(data.Length >> 8)); m.WriteByte((byte)data.Length); }
+            else { m.WriteByte(127); for (int i = 7; i >= 0; i--) m.WriteByte((byte)((long)data.Length >> (8 * i))); }
+            m.Write(data, 0, data.Length); byte[] all = m.ToArray(); S.Write(all, 0, all.Length);
+        }
+    }
+    public void Send(string json) { try { SendFrame(1, Encoding.UTF8.GetBytes(json)); } catch (Exception) { } }
+}
+
+// ---------------------------------------------------------------- model
+class DAction {
+    public string Uuid, Context, Name, PluginUuid; public Dictionary<string, object> Settings; public int State;
+    public List<Dictionary<string, object>> States = new List<Dictionary<string, object>>();
+    public List<List<DAction>> Routine;            // multi-action: list of steps (each a list of actions run together)
+    public string PageDir;                          // folder containing Images/
+    public string ImgOverride, TitleOverride;       // set by plugins
+    public Dictionary<int, string> ImgByState = new Dictionary<int, string>(), TitleByState = new Dictionary<int, string>();
+    public DateTime Flash = DateTime.MinValue; public bool FlashOk;
+}
+class DPage { public string Id, Dir, Name; public DAction[] Keys = new DAction[32]; }
+class DProfile { public string Id, Name, Dir, App; public List<string> PageOrder = new List<string>(); public Dictionary<string, DPage> Pages = new Dictionary<string, DPage>(StringComparer.OrdinalIgnoreCase); public string DefaultPage; }
+
+static class DeckHost {
+    static string Root = Path.GetDirectoryName(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'));
+    static string Node = Path.Combine(Path.GetDirectoryName(Root), "node");
+    static string Elgato = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Elgato", "StreamDeck");
+    static JavaScriptSerializer Js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 512 };
+    static void Log(string s) { try { lock (Js) File.AppendAllText(Path.Combine(Root, "logs", "deck.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + s + "\r\n"); } catch (Exception) { } }
+    const string DeviceId = "MNDECK1";
+
+    // ---------------- profiles ----------------
+    static Dictionary<string, DProfile> profiles = new Dictionary<string, DProfile>(StringComparer.OrdinalIgnoreCase);
+    static object O(Dictionary<string, object> d, string k) { object v; return d != null && d.TryGetValue(k, out v) ? v : null; }
+    static string S(Dictionary<string, object> d, string k) { object v = O(d, k); return v == null ? null : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture); }
+    static DAction ParseAction(Dictionary<string, object> a, string dir) {
+        DAction x = new DAction(); x.Uuid = S(a, "UUID") ?? ""; x.Context = S(a, "ActionID") ?? Guid.NewGuid().ToString(); x.Name = S(a, "Name") ?? "";
+        Dictionary<string, object> pl = O(a, "Plugin") as Dictionary<string, object>; x.PluginUuid = pl != null ? S(pl, "UUID") : null;
+        x.Settings = O(a, "Settings") as Dictionary<string, object> ?? new Dictionary<string, object>();
+        object st = O(a, "State"); x.State = st == null ? 0 : Convert.ToInt32(st);
+        ArrayList sts = O(a, "States") as ArrayList; if (sts != null) foreach (object o in sts) x.States.Add(o as Dictionary<string, object> ?? new Dictionary<string, object>());
+        x.PageDir = dir;
+        ArrayList acts = O(a, "Actions") as ArrayList;
+        if (acts != null) { x.Routine = new List<List<DAction>>(); foreach (object step in acts) { List<DAction> l = new List<DAction>(); ArrayList inner = O(step as Dictionary<string, object>, "Actions") as ArrayList; if (inner != null) foreach (object ia in inner) l.Add(ParseAction(ia as Dictionary<string, object>, dir)); x.Routine.Add(l); } }
+        return x;
+    }
+    static void LoadProfiles() {
+        profiles.Clear();
+        string pv = Path.Combine(Elgato, "ProfilesV3"); if (!Directory.Exists(pv)) { Log("no ProfilesV3"); return; }
+        foreach (string pd in Directory.GetDirectories(pv, "*.sdProfile")) {
+            try {
+                Dictionary<string, object> m = Js.Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(pd, "manifest.json")));
+                DProfile p = new DProfile(); p.Id = Path.GetFileNameWithoutExtension(pd); p.Name = S(m, "Name"); p.Dir = pd; p.App = S(m, "AppIdentifier");
+                Dictionary<string, object> pages = O(m, "Pages") as Dictionary<string, object>;
+                if (pages != null) { ArrayList order = O(pages, "Pages") as ArrayList; if (order != null) foreach (object o in order) p.PageOrder.Add(Convert.ToString(o)); p.DefaultPage = S(pages, "Current") ?? S(pages, "Default"); }
+                foreach (string sub in Directory.GetDirectories(Path.Combine(pd, "Profiles"))) {
+                    string mf = Path.Combine(sub, "manifest.json"); if (!File.Exists(mf)) continue;
+                    Dictionary<string, object> pm = Js.Deserialize<Dictionary<string, object>>(File.ReadAllText(mf));
+                    DPage pg = new DPage(); pg.Id = Path.GetFileName(sub); pg.Dir = sub; pg.Name = S(pm, "Name");
+                    ArrayList ctls = O(pm, "Controllers") as ArrayList;
+                    if (ctls != null) foreach (object c in ctls) {
+                        Dictionary<string, object> acts = O(c as Dictionary<string, object>, "Actions") as Dictionary<string, object>; if (acts == null) continue;
+                        foreach (KeyValuePair<string, object> kv in acts) { string[] cr = kv.Key.Split(','); int col = int.Parse(cr[0]), row = int.Parse(cr[1]); int idx = row * 8 + col; if (idx >= 0 && idx < 32) pg.Keys[idx] = ParseAction(kv.Value as Dictionary<string, object>, sub); }
+                    }
+                    p.Pages[pg.Id] = pg;
+                }
+                profiles[p.Id] = p;
+            } catch (Exception e) { Log("profile " + pd + ": " + e.Message); }
+        }
+        Log("profiles: " + string.Join(", ", profiles.Values.Select(p => p.Name + "(" + p.Pages.Count + ")").ToArray()));
+    }
+
+    // ---------------- deck HID ----------------
+    static HidStream hs; static HidDevice dev; static int outLen;
+    static bool Open() { foreach (HidDevice d in DeviceList.Local.GetHidDevices(0x0FD9, 0x006C)) { HidStream s; if (d.TryOpen(out s)) { dev = d; hs = s; outLen = d.GetMaxOutputReportLength(); hs.ReadTimeout = 30; return true; } } return false; }
+    static void Brightness(int pct) { try { byte[] r = new byte[dev.GetMaxFeatureReportLength()]; r[0] = 0x03; r[1] = 0x08; r[2] = (byte)Math.Max(0, Math.Min(100, pct)); hs.SetFeature(r); } catch (Exception) { } }
+    static readonly object hidLock = new object();
+    static void SendImage(int key, byte[] jpg) {
+        lock (hidLock) {
+            int pageNo = 0, sent = 0, payload = outLen - 8;
+            while (sent < jpg.Length) {
+                int n = Math.Min(payload, jpg.Length - sent); byte[] p = new byte[outLen];
+                p[0] = 0x02; p[1] = 0x07; p[2] = (byte)key; p[3] = (byte)(sent + n >= jpg.Length ? 1 : 0); p[4] = (byte)(n & 255); p[5] = (byte)(n >> 8); p[6] = (byte)(pageNo & 255); p[7] = (byte)(pageNo >> 8);
+                Array.Copy(jpg, sent, p, 8, n); hs.Write(p); sent += n; pageNo++;
+            }
+        }
+    }
+
+    // ---------------- images (png/jpg/gif via GDI+, webp via WIC when the codec is installed, data URLs from plugins) ----------------
+    class Anim { public List<Bitmap> Frames = new List<Bitmap>(); public List<int> Delays = new List<int>(); }
+    static Dictionary<string, Anim> imgCache = new Dictionary<string, Anim>();
+    static Anim LoadImage(string src) {
+        if (string.IsNullOrEmpty(src)) return null; Anim a; if (imgCache.TryGetValue(src, out a)) return a; a = null;
+        try {
+            byte[] bytes = null;
+            if (src.StartsWith("data:")) {
+                int comma = src.IndexOf(','); string meta = src.Substring(0, comma); string body = src.Substring(comma + 1);
+                if (meta.Contains("svg")) { imgCache[src] = null; return null; }   // SVG: title-only (rasteriser is a later step)
+                bytes = meta.Contains("base64") ? Convert.FromBase64String(body) : Encoding.UTF8.GetBytes(Uri.UnescapeDataString(body));
+            } else if (File.Exists(src)) {
+                if (src.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) { imgCache[src] = null; return null; }
+                bytes = File.ReadAllBytes(src);
+            }
+            if (bytes != null) a = Decode(bytes);
+        } catch (Exception e) { Log("image " + (src.Length > 60 ? src.Substring(0, 60) : src) + ": " + e.Message); }
+        if (imgCache.Count > 400) imgCache.Clear();
+        imgCache[src] = a; return a;
+    }
+    static Anim Decode(byte[] bytes) {
+        Anim a = new Anim();
+        try {
+            using (MemoryStream ms = new MemoryStream(bytes)) using (Image img = Image.FromStream(ms)) {
+                int frames = 1; FrameDimension fd = null;
+                try { fd = new FrameDimension(img.FrameDimensionsList[0]); frames = img.GetFrameCount(fd); } catch (Exception) { }
+                byte[] delays = null; try { delays = img.GetPropertyItem(0x5100).Value; } catch (Exception) { }
+                for (int i = 0; i < frames; i++) {
+                    if (frames > 1) img.SelectActiveFrame(fd, i);
+                    Bitmap b = new Bitmap(96, 96); using (Graphics g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(img, 0, 0, 96, 96); }
+                    a.Frames.Add(b); int d = delays != null && delays.Length >= (i + 1) * 4 ? BitConverter.ToInt32(delays, i * 4) * 10 : 100; a.Delays.Add(Math.Max(40, d));
+                }
+            }
+            return a;
+        } catch (Exception) { }
+        try {   // WIC (WebP etc.)
+            using (MemoryStream ms = new MemoryStream(bytes)) {
+                var dec = System.Windows.Media.Imaging.BitmapDecoder.Create(ms, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(dec.Frames[0]);
+                using (MemoryStream o = new MemoryStream()) { enc.Save(o); o.Position = 0; using (Image img = Image.FromStream(o)) { Bitmap b = new Bitmap(96, 96); using (Graphics g = Graphics.FromImage(b)) g.DrawImage(img, 0, 0, 96, 96); a.Frames.Add(b); a.Delays.Add(1000); } }
+            }
+            return a;
+        } catch (Exception) { return null; }
+    }
+
+    // ---------------- rendering ----------------
+    static ImageCodecInfo jpeg; static EncoderParameters jq;
+    static Dictionary<string, object> StateOf(DAction a) { return a.States.Count == 0 ? new Dictionary<string, object>() : a.States[Math.Max(0, Math.Min(a.States.Count - 1, a.State))]; }
+    static byte[] Render(DAction a, int frame, bool pressed, out int delay) {
+        delay = 0;
+        using (Bitmap b = new Bitmap(96, 96)) {
+            using (Graphics g = Graphics.FromImage(b)) {
+                g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.Clear(Color.Black);
+                if (a != null) {
+                    Dictionary<string, object> st = StateOf(a);
+                    string img = null; string ov; if (a.ImgByState.TryGetValue(a.State, out ov)) img = ov; else if (a.ImgOverride != null) img = a.ImgOverride;
+                    if (img == null && S(st, "Image") != null) img = Path.Combine(a.PageDir, S(st, "Image").Replace('/', '\\'));
+                    Anim an = LoadImage(img);
+                    if (an != null && an.Frames.Count > 0) { int f = frame % an.Frames.Count; g.DrawImage(an.Frames[f], 0, 0, 96, 96); if (an.Frames.Count > 1) delay = an.Delays[f]; }
+                    else if (!(st.ContainsKey("Title") || a.TitleOverride != null)) { using (SolidBrush br = new SolidBrush(Color.FromArgb(28, 24, 56))) g.FillRectangle(br, 4, 4, 88, 88); }
+                    string title = null; if (a.TitleByState.TryGetValue(a.State, out ov)) title = ov; else if (a.TitleOverride != null) title = a.TitleOverride; else title = S(st, "Title");
+                    bool show = !(O(st, "ShowTitle") is bool) || (bool)O(st, "ShowTitle");
+                    if (show && !string.IsNullOrEmpty(title)) {
+                        float size = 13; object fs = O(st, "FontSize"); if (fs != null) size = Math.Max(8, Convert.ToSingle(fs) * 0.95f);
+                        Color col = Color.White; string tc = S(st, "TitleColor"); if (tc != null && tc.StartsWith("#") && tc.Length == 7) col = ColorTranslator.FromHtml(tc);
+                        string align = S(st, "TitleAlignment") ?? "bottom"; string fam = S(st, "FontFamily"); if (string.IsNullOrEmpty(fam)) fam = "Segoe UI";
+                        using (Font f = new Font(fam, size, FontStyle.Bold, GraphicsUnit.Pixel)) using (GraphicsPath gp = new GraphicsPath()) {
+                            StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = align == "top" ? StringAlignment.Near : align == "middle" ? StringAlignment.Center : StringAlignment.Far };
+                            gp.AddString(title.Replace("\\n", "\n"), f.FontFamily, (int)FontStyle.Bold, size, new RectangleF(2, 4, 92, 88), sf);
+                            using (Pen o = new Pen(Color.Black, 3f) { LineJoin = LineJoin.Round }) g.DrawPath(o, gp); using (SolidBrush br = new SolidBrush(col)) g.FillPath(br, gp);
+                        }
+                    }
+                    if ((DateTime.Now - a.Flash).TotalMilliseconds < 1200) { using (SolidBrush br = new SolidBrush(Color.FromArgb(170, a.FlashOk ? Color.FromArgb(0, 170, 90) : Color.FromArgb(200, 30, 40)))) g.FillEllipse(br, 30, 30, 36, 36); using (Pen p = new Pen(Color.White, 4f)) { if (a.FlashOk) g.DrawLines(p, new[] { new PointF(38, 48), new PointF(46, 56), new PointF(60, 40) }); else { g.DrawLine(p, 40, 40, 56, 56); g.DrawLine(p, 56, 40, 40, 56); } } }
+                }
+                if (pressed) using (Pen p = new Pen(Color.FromArgb(43, 231, 223), 4f)) g.DrawRectangle(p, 2, 2, 91, 91);
+            }
+            b.RotateFlip(RotateFlipType.Rotate180FlipNone);
+            using (MemoryStream ms = new MemoryStream()) { b.Save(ms, jpeg, jq); return ms.ToArray(); }
+        }
+    }
+
+    // ---------------- plugin host ----------------
+    class Plugin { public string Uuid, Dir; public Process Proc; public WsConn Conn; public List<string> Monitor = new List<string>(); }
+    static Dictionary<string, Plugin> plugins = new Dictionary<string, Plugin>(StringComparer.OrdinalIgnoreCase);
+    static int port; static TcpListener listener;
+    static Dictionary<string, object> store;   // { "settings": {ctx: {...}}, "global": {plugin: {...}} }
+    static string StorePath { get { return Path.Combine(Root, "state", "deck-store.json"); } }
+    static Dictionary<string, object> StoreSection(string name) { object o; if (!store.TryGetValue(name, out o) || !(o is Dictionary<string, object>)) { o = new Dictionary<string, object>(); store[name] = o; } return (Dictionary<string, object>)o; }
+    static void SaveStore() { try { lock (store) File.WriteAllText(StorePath, Js.Serialize(store)); } catch (Exception) { } }
+    static string PluginOf(DAction a) {
+        if (a.PluginUuid != null && !a.PluginUuid.StartsWith("com.elgato.streamdeck.")) return a.PluginUuid;
+        if (a.Uuid.StartsWith("com.elgato.streamdeck.")) return null;
+        string best = null; foreach (string id in PluginDirs().Keys) if (a.Uuid.StartsWith(id, StringComparison.OrdinalIgnoreCase) && (best == null || id.Length > best.Length)) best = id;
+        return best;
+    }
+    static Dictionary<string, string> pluginDirs;
+    static Dictionary<string, string> PluginDirs() {
+        if (pluginDirs != null) return pluginDirs; pluginDirs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string d in Directory.GetDirectories(Path.Combine(Elgato, "Plugins"), "*.sdPlugin")) pluginDirs[Path.GetFileName(d).Replace(".sdPlugin", "")] = d;
+        return pluginDirs;
+    }
+    static string InfoJson(string uuid) {
+        return Js.Serialize(new Dictionary<string, object> {
+            { "application", new Dictionary<string, object> { { "font", "Segoe UI" }, { "language", "en" }, { "platform", "windows" }, { "platformVersion", "10.0.26100" }, { "version", "6.9.0.0" } } },
+            { "plugin", new Dictionary<string, object> { { "uuid", uuid }, { "version", "1.0" } } },
+            { "devicePixelRatio", 2 },
+            { "colors", new Dictionary<string, object> { { "buttonPressedBackgroundColor", "#303030FF" }, { "buttonPressedBorderColor", "#646464FF" }, { "buttonPressedTextColor", "#969696FF" }, { "disabledColor", "#F7821B59" }, { "highlightColor", "#F7821BFF" }, { "mouseDownColor", "#CF6304FF" } } },
+            { "devices", new object[] { new Dictionary<string, object> { { "id", DeviceId }, { "name", "Stream Deck XL" }, { "size", new Dictionary<string, object> { { "columns", 8 }, { "rows", 4 } } }, { "type", 2 } } } } });
+    }
+    static Plugin EnsurePlugin(string uuid) {
+        Plugin p; if (plugins.TryGetValue(uuid, out p)) return p;
+        p = new Plugin { Uuid = uuid }; plugins[uuid] = p;
+        string dir; if (!PluginDirs().TryGetValue(uuid, out dir)) { Log("plugin not installed: " + uuid); return p; }
+        p.Dir = dir;
+        // code path: readable manifest first, otherwise the plugin's own executable (Elgato encrypts marketplace manifests; we never decrypt them)
+        string code = null, html = null, js = null;
+        try { string mt = File.ReadAllText(Path.Combine(dir, "manifest.json")); if (mt.TrimStart().StartsWith("{")) { Dictionary<string, object> m = Js.Deserialize<Dictionary<string, object>>(mt); string cp = S(m, "CodePathWin") ?? S(m, "CodePath");
+            if (cp != null) { if (cp.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) code = Path.Combine(dir, cp); else if (cp.EndsWith(".html", StringComparison.OrdinalIgnoreCase)) html = Path.Combine(dir, cp); else if (cp.EndsWith(".js", StringComparison.OrdinalIgnoreCase)) js = Path.Combine(dir, cp); }
+            Dictionary<string, object> mon = O(m, "ApplicationsToMonitor") as Dictionary<string, object>; if (mon != null) { ArrayList w = O(mon, "windows") as ArrayList; if (w != null) foreach (object o in w) p.Monitor.Add(Convert.ToString(o).ToLowerInvariant()); } } } catch (Exception) { }
+        if (code == null && html == null && js == null) {
+            string[] exes = Directory.GetFiles(dir, "*.exe", SearchOption.AllDirectories).Where(f => !f.ToLowerInvariant().Contains("setup") && !f.ToLowerInvariant().Contains("uninst")).ToArray();
+            string tail = uuid.Split('.').Last().ToLowerInvariant();
+            code = exes.FirstOrDefault(f => Path.GetFileNameWithoutExtension(f).ToLowerInvariant().Contains(tail)) ?? exes.FirstOrDefault(f => Path.GetFileName(Path.GetDirectoryName(f)).ToLowerInvariant() == "win-x64") ?? exes.FirstOrDefault();
+            if (code == null) { string[] jss = Directory.GetFiles(dir, "plugin.js", SearchOption.AllDirectories); if (jss.Length > 0) js = jss[0]; }
+        }
+        string args = "-port " + port + " -pluginUUID " + uuid + " -registerEvent registerPlugin -info \"" + InfoJson(uuid).Replace("\"", "\\\"") + "\"";
+        try {
+            ProcessStartInfo si = null;
+            if (code != null) si = new ProcessStartInfo(code, args) { WorkingDirectory = Path.GetDirectoryName(code) };
+            else if (js != null) { string node = NodeExe(); if (node != null) si = new ProcessStartInfo(node, "\"" + js + "\" " + args) { WorkingDirectory = Path.GetDirectoryName(js) }; }
+            else if (html != null) si = HtmlHost(uuid, html);
+            if (si == null) { Log("plugin " + uuid + ": no runnable code (html/node runtime missing?)"); return p; }
+            si.UseShellExecute = false; si.CreateNoWindow = true;
+            p.Proc = Process.Start(si); Log("plugin " + uuid + " started: " + Path.GetFileName(si.FileName) + " pid " + p.Proc.Id);
+        } catch (Exception e) { Log("plugin " + uuid + " start failed: " + e.Message); }
+        return p;
+    }
+    static string NodeExe() {
+        string nd = Path.Combine(Elgato, "NodeJS"); if (!Directory.Exists(nd)) return null;
+        return Directory.GetFiles(nd, "node.exe", SearchOption.AllDirectories).OrderByDescending(f => f).FirstOrDefault();
+    }
+    // HTML plugins (Lorby AAO, Hue): run headless in Edge; a wrapper page loads the plugin and calls its connect function.
+    static ProcessStartInfo HtmlHost(string uuid, string html) {
+        string edge = new[] { @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", @"C:\Program Files\Microsoft\Edge\Application\msedge.exe" }.FirstOrDefault(File.Exists);
+        if (edge == null) return null;
+        string dir = Path.GetDirectoryName(html), wrapName = "_moosenet_host.html", wrap = Path.Combine(Root, "state", "deckhost", uuid);
+        // copy the plugin's html folder (read-only source) so the wrapper can sit next to it (same origin for file://)
+        try { CopyDir(dir, wrap); } catch (Exception e) { Log("html copy: " + e.Message); return null; }
+        string rel = Path.GetFileName(html);
+        string page = "<!doctype html><html><head><meta charset='utf-8'></head><body><iframe id='p' src='" + rel + "' style='display:none'></iframe><script>\n" +
+            "var f=document.getElementById('p');f.onload=function(){var w=f.contentWindow;var fn=w.connectElgatoStreamDeckSocket||w.connectSocket;" +
+            "if(fn){fn(" + port + ",'" + uuid + "','registerPlugin'," + Js.Serialize(InfoJson(uuid)) + ");}else{console.log('no connect fn');}};</script></body></html>";
+        File.WriteAllText(Path.Combine(wrap, wrapName), page);
+        string prof = Path.Combine(Root, "state", "deckhost", "_edge-" + uuid);
+        return new ProcessStartInfo(edge, "--headless=new --disable-gpu --allow-file-access-from-files --disable-web-security --user-data-dir=\"" + prof + "\" \"file:///" + Path.Combine(wrap, wrapName).Replace('\\', '/') + "\"");
+    }
+    static void CopyDir(string src, string dst) {
+        Directory.CreateDirectory(dst);
+        foreach (string f in Directory.GetFiles(src)) { string t = Path.Combine(dst, Path.GetFileName(f)); if (!File.Exists(t) || File.GetLastWriteTimeUtc(t) < File.GetLastWriteTimeUtc(f)) File.Copy(f, t, true); }
+        foreach (string d in Directory.GetDirectories(src)) CopyDir(d, Path.Combine(dst, Path.GetFileName(d)));
+    }
+    static void Listen() {
+        listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Thread t = new Thread(delegate () {
+            while (true) {
+                TcpClient c; try { c = listener.AcceptTcpClient(); } catch (Exception) { return; }
+                Thread ct = new Thread(delegate () { Serve(c); }); ct.IsBackground = true; ct.Start();
+            }
+        }); t.IsBackground = true; t.Start();
+        Log("SDK host on 127.0.0.1:" + port);
+    }
+    static void Serve(TcpClient c) {
+        WsConn w = new WsConn { Tcp = c, S = c.GetStream() };
+        try {
+            if (!w.Handshake()) return;
+            while (true) { string m = w.Receive(); if (m == null) break; try { OnMessage(w, m); } catch (Exception e) { Log("msg: " + e.Message); } }
+        } catch (Exception) { }
+        if (w.PluginUuid != null) Log("plugin disconnected: " + w.PluginUuid);
+    }
+    static DAction FindCtx(string ctx) {
+        lock (pageLock) { if (cur != null) foreach (DAction a in cur.Keys) if (a != null && a.Context == ctx) return a; }
+        DAction r; return allCtx.TryGetValue(ctx ?? "", out r) ? r : null;
+    }
+    static Dictionary<string, DAction> allCtx = new Dictionary<string, DAction>();
+    static void OnMessage(WsConn w, string json) {
+        Dictionary<string, object> m = Js.Deserialize<Dictionary<string, object>>(json); string ev = S(m, "event"); string ctx = S(m, "context");
+        Dictionary<string, object> pl = O(m, "payload") as Dictionary<string, object>;
+        if (ev == "registerPlugin" || ev == "registerPropertyInspector") {
+            if (ev == "registerPlugin") { w.PluginUuid = S(m, "uuid"); Plugin p = EnsurePlugin(w.PluginUuid); p.Conn = w; Log("plugin registered: " + w.PluginUuid);
+                w.Send(Js.Serialize(new Dictionary<string, object> { { "event", "deviceDidConnect" }, { "device", DeviceId }, { "deviceInfo", new Dictionary<string, object> { { "name", "Stream Deck XL" }, { "type", 2 }, { "size", new Dictionary<string, object> { { "columns", 8 }, { "rows", 4 } } } } } }));
+                Appear(w.PluginUuid, true); }
+            return;
+        }
+        DAction a = FindCtx(ctx);
+        switch (ev) {
+            case "setTitle": if (a != null) { string t = pl == null ? null : S(pl, "title"); object st = O(pl, "state"); if (st != null) a.TitleByState[Convert.ToInt32(st)] = t; else { a.TitleOverride = t; a.TitleByState.Clear(); } Dirty(a); } break;
+            case "setImage": if (a != null) { string im = pl == null ? null : S(pl, "image"); object st = O(pl, "state"); if (st != null) { if (im == null) a.ImgByState.Remove(Convert.ToInt32(st)); else a.ImgByState[Convert.ToInt32(st)] = im; } else { a.ImgOverride = string.IsNullOrEmpty(im) ? null : im; a.ImgByState.Clear(); } Dirty(a); } break;
+            case "setState": if (a != null && pl != null) { a.State = Convert.ToInt32(O(pl, "state")); Dirty(a); } break;
+            case "showOk": case "showAlert": if (a != null) { a.Flash = DateTime.Now; a.FlashOk = ev == "showOk"; Dirty(a); } break;
+            case "setSettings": if (a != null && pl != null) { a.Settings = pl; lock (store) StoreSection("settings")[a.Context] = pl; SaveStore(); } break;
+            case "getSettings": if (a != null) w.Send(Js.Serialize(Ev("didReceiveSettings", a, null))); break;
+            case "setGlobalSettings": lock (store) StoreSection("global")[ctx ?? w.PluginUuid ?? "?"] = pl; SaveStore(); break;
+            case "getGlobalSettings": { object g; lock (store) StoreSection("global").TryGetValue(ctx ?? w.PluginUuid ?? "?", out g); w.Send(Js.Serialize(new Dictionary<string, object> { { "event", "didReceiveGlobalSettings" }, { "payload", new Dictionary<string, object> { { "settings", g ?? new Dictionary<string, object>() } } } })); break; }
+            case "openUrl": try { Process.Start(new ProcessStartInfo(S(pl, "url")) { UseShellExecute = true }); } catch (Exception) { } break;
+            case "logMessage": Log("[" + w.PluginUuid + "] " + S(pl, "message")); break;
+            case "switchToProfile": break;
+        }
+    }
+    static Dictionary<string, object> Ev(string ev, DAction a, Dictionary<string, object> extra) {
+        int idx = -1; lock (pageLock) { if (cur != null) for (int i = 0; i < 32; i++) if (cur.Keys[i] == a) idx = i; }
+        Dictionary<string, object> payload = new Dictionary<string, object> { { "settings", a.Settings ?? new Dictionary<string, object>() }, { "coordinates", new Dictionary<string, object> { { "column", idx < 0 ? 0 : idx % 8 }, { "row", idx < 0 ? 0 : idx / 8 } } }, { "state", a.State }, { "isInMultiAction", idx < 0 }, { "controller", "Keypad" } };
+        if (extra != null) foreach (KeyValuePair<string, object> kv in extra) payload[kv.Key] = kv.Value;
+        return new Dictionary<string, object> { { "action", a.Uuid }, { "event", ev }, { "context", a.Context }, { "device", DeviceId }, { "payload", payload } };
+    }
+    static void SendTo(DAction a, string ev) {
+        string pu = PluginOf(a); if (pu == null) return; Plugin p = EnsurePlugin(pu); if (p.Conn == null) return;
+        p.Conn.Send(Js.Serialize(Ev(ev, a, null)));
+    }
+    static void Appear(string pluginUuid, bool appear) {
+        List<DAction> l = new List<DAction>(); lock (pageLock) { if (cur != null) foreach (DAction a in cur.Keys) if (a != null && string.Equals(PluginOf(a), pluginUuid, StringComparison.OrdinalIgnoreCase)) l.Add(a); }
+        foreach (DAction a in l) SendTo(a, appear ? "willAppear" : "willDisappear");
+    }
+
+    // ---------------- navigation + built-in actions ----------------
+    static readonly object pageLock = new object(); static DPage cur; static DProfile curProf; static Stack<DPage> folderStack = new Stack<DPage>();
+    static bool[] dirty = new bool[32]; static int[] frame = new int[32]; static DateTime[] nextFrame = new DateTime[32]; static bool[] pressedKey = new bool[32];
+    static void Dirty(DAction a) { lock (pageLock) if (cur != null) for (int i = 0; i < 32; i++) if (cur.Keys[i] == a) dirty[i] = true; }
+    static void Show(DProfile prof, DPage page) {
+        if (page == null) return;
+        DPage old; lock (pageLock) old = cur;
+        if (old != null) foreach (DAction a in old.Keys) if (a != null) SendTo(a, "willDisappear");
+        lock (pageLock) { cur = page; curProf = prof; for (int i = 0; i < 32; i++) { dirty[i] = true; frame[i] = 0; nextFrame[i] = DateTime.MinValue; } }
+        foreach (DAction a in page.Keys) if (a != null) { object st; lock (store) if (StoreSection("settings").TryGetValue(a.Context, out st) && st is Dictionary<string, object>) a.Settings = (Dictionary<string, object>)st; allCtx[a.Context] = a; }
+        HashSet<string> started = new HashSet<string>(); foreach (DAction a in page.Keys) if (a != null) { string pu = PluginOf(a); if (pu != null && started.Add(pu)) EnsurePlugin(pu); SendTo(a, "willAppear"); }
+        Log("show " + prof.Name + " / " + (page.Name ?? page.Id));
+        try { File.WriteAllText(Path.Combine(Root, "state", "deck-status.txt"), "profile=" + prof.Name + "\r\npage=" + (page.Name ?? page.Id) + "\r\nupdated=" + DateTime.Now.ToString("s") + "\r\n"); } catch (Exception) { }
+    }
+    static DPage PageByIndex(DProfile p, int idx1) { if (p.PageOrder.Count == 0) return null; int i = Math.Max(0, Math.Min(p.PageOrder.Count - 1, idx1 - 1)); DPage pg; return p.Pages.TryGetValue(p.PageOrder[i], out pg) ? pg : null; }
+    static void Hotkey(Dictionary<string, object> s) {
+        ArrayList hk = O(s, "Hotkeys") as ArrayList; if (hk == null) return;
+        foreach (object o in hk) {
+            Dictionary<string, object> h = o as Dictionary<string, object>; if (h == null) continue;
+            int vk = Convert.ToInt32(O(h, "VKeyCode") ?? -1); if (vk <= 0) continue;
+            int mods = Convert.ToInt32(O(h, "KeyModifiers") ?? 0); List<ushort> keys = new List<ushort>();
+            if ((mods & 2) != 0 || true.Equals(O(h, "KeyCtrl"))) keys.Add(0xA2); if ((mods & 1) != 0 || true.Equals(O(h, "KeyShift"))) keys.Add(0xA0);
+            if ((mods & 4) != 0 || true.Equals(O(h, "KeyOption"))) keys.Add(0xA4); if ((mods & 8) != 0 || true.Equals(O(h, "KeyCmd"))) keys.Add(0x5B);
+            keys.Add((ushort)vk); Act act = new Act(); act.Keys = keys; Out.Press(act, true); Thread.Sleep(25); Out.Press(act, false); Thread.Sleep(25);
+        }
+    }
+    static void Run(DAction a, bool down, bool inRoutine) {
+        string u = a.Uuid;
+        if (u.StartsWith("com.elgato.streamdeck.") && !down) return;
+        switch (u) {
+            case "com.elgato.streamdeck.system.hotkey": Hotkey(a.Settings); return;
+            case "com.elgato.streamdeck.system.hotkeyswitch": Hotkey(a.Settings); return;
+            case "com.elgato.streamdeck.system.website": try { Process.Start(new ProcessStartInfo(S(a.Settings, "path")) { UseShellExecute = true }); } catch (Exception) { } return;
+            case "com.elgato.streamdeck.system.open": try { Process.Start(new ProcessStartInfo(Environment.ExpandEnvironmentVariables(S(a.Settings, "path") ?? "").Trim('"')) { UseShellExecute = true }); } catch (Exception) { } return;
+            case "com.elgato.streamdeck.system.text": { string t = S(a.Settings, "pastedText") ?? ""; System.Windows.Forms.SendKeys.SendWait(t.Replace("{", "{{}").Replace("+", "{+}").Replace("^", "{^}").Replace("%", "{%}").Replace("~", "{~}").Replace("(", "{(}").Replace(")", "{)}")); return; }
+            case "com.elgato.streamdeck.system.sleep": return;
+            case "com.elgato.streamdeck.multiactions.delay": Thread.Sleep(Convert.ToInt32(O(a.Settings, "delayInMs") ?? O(a.Settings, "delay") ?? 100)); return;
+            case "com.elgato.streamdeck.multiactions.routine": case "com.elgato.streamdeck.multiactions.routine2": case "com.elgato.streamdeck.multiactions":
+                ThreadPool.QueueUserWorkItem(delegate {
+                    if (a.Routine != null) foreach (List<DAction> step in a.Routine) { foreach (DAction s in step) { Run(s, true, true); if (PluginOf(s) != null) Run(s, false, true); } Thread.Sleep(25); }
+                    a.Flash = DateTime.Now; a.FlashOk = true; Dirty(a);
+                }); return;
+            case "com.elgato.streamdeck.profile.openchild": { string id = S(a.Settings, "ProfileUUID"); DPage pg; if (id != null && curProf.Pages.TryGetValue(id, out pg)) { folderStack.Push(cur); Show(curProf, pg); } return; }
+            case "com.elgato.streamdeck.profile.backtoparent": if (folderStack.Count > 0) Show(curProf, folderStack.Pop()); return;
+            case "com.elgato.streamdeck.profile.rotate": { string id = S(a.Settings, "ProfileUUID"); DProfile p = null; if (id != null && profiles.TryGetValue(id, out p)) { folderStack.Clear(); int pi = Convert.ToInt32(O(a.Settings, "PageIndex") ?? 1); Show(p, PageByIndex(p, pi) ?? First(p)); } return; }
+            case "com.elgato.streamdeck.page.goto": Show(curProf, PageByIndex(curProf, Convert.ToInt32(O(a.Settings, "PageIndex") ?? 1))); return;
+            case "com.elgato.streamdeck.page.next": { int i = curProf.PageOrder.FindIndex(x => string.Equals(x, cur.Id, StringComparison.OrdinalIgnoreCase)); Show(curProf, PageByIndex(curProf, i + 2 > curProf.PageOrder.Count ? 1 : i + 2)); return; }
+            case "com.elgato.streamdeck.page.previous": { int i = curProf.PageOrder.FindIndex(x => string.Equals(x, cur.Id, StringComparison.OrdinalIgnoreCase)); Show(curProf, PageByIndex(curProf, i < 1 ? curProf.PageOrder.Count : i)); return; }
+        }
+        if (PluginOf(a) != null) {   // plugin action: forward the press
+            Plugin p = EnsurePlugin(PluginOf(a)); if (p.Conn == null) { a.Flash = DateTime.Now; a.FlashOk = false; Dirty(a); return; }
+            p.Conn.Send(Js.Serialize(Ev(down ? "keyDown" : "keyUp", a, inRoutine ? new Dictionary<string, object> { { "isInMultiAction", true } } : null)));
+        }
+    }
+    static DPage First(DProfile p) { DPage pg; if (p.DefaultPage != null && p.Pages.TryGetValue(p.DefaultPage, out pg)) return pg; return PageByIndex(p, 1) ?? p.Pages.Values.FirstOrDefault(); }
+
+    // ---------------- main ----------------
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    static int Main(string[] args) {
+        bool force = Array.IndexOf(args, "--force") >= 0;
+        bool first; Mutex single = new Mutex(true, "Global\\MooseNetDeck", out first); if (!first) return 3; GC.KeepAlive(single);
+        Directory.CreateDirectory(Path.Combine(Root, "logs")); Directory.CreateDirectory(Path.Combine(Root, "state"));
+        foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders()) if (c.MimeType == "image/jpeg") jpeg = c;
+        jq = new EncoderParameters(1); jq.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 90L);
+        if (!force && Process.GetProcessesByName("StreamDeck").Length > 0) { Log("Elgato app running - deck host not started"); return 2; }
+        try { store = File.Exists(StorePath) ? Js.Deserialize<Dictionary<string, object>>(File.ReadAllText(StorePath)) : null; } catch (Exception) { } if (store == null) store = new Dictionary<string, object>();
+        LoadProfiles(); if (!Open()) { Log("no Stream Deck"); return 1; }
+        Listen();
+        string startName = args.SkipWhile(x => x != "--profile").Skip(1).FirstOrDefault() ?? "Home";
+        DProfile home = profiles.Values.FirstOrDefault(p => string.Equals(p.Name, startName, StringComparison.OrdinalIgnoreCase)) ?? profiles.Values.FirstOrDefault();
+        if (home == null) { Log("no profiles"); return 1; }
+        Show(home, First(home));
+        int lastBri = -1; DateTime lastState = DateTime.MinValue; byte[] input = new byte[dev.GetMaxInputReportLength()]; string lastFg = "";
+        string quit = Path.Combine(Root, "state", "deck-quit");
+        while (true) {
+            if (File.Exists(quit)) { try { File.Delete(quit); } catch (Exception) { } break; }
+            if ((DateTime.Now - lastState).TotalSeconds > 1) {
+                lastState = DateTime.Now;
+                if (!force && Process.GetProcessesByName("StreamDeck").Length > 0) { Log("Elgato app started - handing the deck back"); break; }
+                bool night = File.Exists(Path.Combine(Node, "ops", "control", "OVERNIGHT"));
+                int bri = 80; try { foreach (string l in File.ReadAllLines(Path.Combine(Root, "state", "light.txt"))) if (l.StartsWith("deck_brightness=")) int.TryParse(l.Substring(16), out bri); } catch (Exception) { }
+                int want = night ? 0 : (bri <= 0 ? 80 : bri); if (want != lastBri) { Brightness(want); lastBri = want; }
+                // application monitoring for plugins (applicationDidLaunch / Terminate)
+                string fg = ""; try { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); fg = Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant() + ".exe"; } catch (Exception) { }
+                if (fg != lastFg) {
+                    foreach (Plugin p in plugins.Values) if (p.Conn != null && p.Monitor.Count > 0) {
+                        if (p.Monitor.Contains(fg)) p.Conn.Send(Js.Serialize(new Dictionary<string, object> { { "event", "applicationDidLaunch" }, { "payload", new Dictionary<string, object> { { "application", fg } } } }));
+                    }
+                    lastFg = fg;
+                }
+            }
+            // render dirty + animated keys
+            DPage page; lock (pageLock) page = cur;
+            for (int k = 0; k < 32; k++) {
+                DAction a = page.Keys[k];
+                bool flashing = a != null && (DateTime.Now - a.Flash).TotalMilliseconds < 1300;
+                if (dirty[k] || flashing || (nextFrame[k] != DateTime.MinValue && DateTime.Now >= nextFrame[k])) {
+                    int d; byte[] img = Render(a, frame[k], pressedKey[k], out d);
+                    try { SendImage(k, img); } catch (Exception e) { Log("hid: " + e.Message); Thread.Sleep(500); if (!Open()) return 1; }
+                    dirty[k] = false; if (d > 0) { nextFrame[k] = DateTime.Now.AddMilliseconds(d); frame[k]++; } else nextFrame[k] = DateTime.MinValue;
+                }
+            }
+            // input
+            try {
+                int n = hs.Read(input);
+                if (n > 4 && input[0] == 0x01) for (int k = 0; k < 32 && 4 + k < n; k++) {
+                    bool down = input[4 + k] != 0; DAction a = page.Keys[k];
+                    if (down != pressedKey[k]) { pressedKey[k] = down; dirty[k] = true; if (a != null) { DAction aa = a; bool dd = down; ThreadPool.QueueUserWorkItem(delegate { try { Run(aa, dd, false); } catch (Exception e) { Log("run " + aa.Uuid + ": " + e.Message); } }); } }
+                }
+            } catch (TimeoutException) { } catch (Exception e) { Log("read: " + e.Message); Thread.Sleep(500); if (!Open()) break; }
+        }
+        foreach (Plugin p in plugins.Values) try { if (p.Proc != null && !p.Proc.HasExited) p.Proc.Kill(); } catch (Exception) { }
+        Log("deck host stop"); return 0;
+    }
+}

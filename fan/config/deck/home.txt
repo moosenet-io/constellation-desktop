@@ -1,0 +1,37 @@
+# MooseNet Deck - home page (Stream Deck XL, 8 x 4). kNN = Label | icon | action   (k00 top-left, k07 top-right, k31 bottom-right)
+# Row 1: system modes + live status
+k00 = Normal | power | mode normal
+k01 = Game | game | mode game
+k02 = Full power | power | mode full
+k03 = Overnight | moon | mode overnight
+k04 = Water | water | live water
+k05 = CPU | cpu | live cpu
+k06 = GPU | gpu | live gpu
+k07 = Time | sys | live clock
+# Row 2: lighting scenes
+k08 = Aquarium | rgb | scene aquarium
+k09 = Hyperspace | rgb | scene hyperspace
+k10 = Rain | rgb | scene rain
+k11 = Aurora | rgb | scene aurora
+k12 = Neural | rgb | scene neural
+k13 = Neon | rgb | scene neon
+k14 = Fireworks | rgb | scene fireworks
+k15 = Lights | rgb | light toggle
+# Row 3: media + brightness
+k16 = Prev | queue | keys PREVTRACK
+k17 = Play | queue | keys PLAYPAUSE
+k18 = Next | queue | keys NEXTTRACK
+k19 = Mute | sys | keys MUTE
+k20 = Vol - | sys | keys VOLDOWN
+k21 = Vol + | sys | keys VOLUP
+k22 = Bright - | rgb | brightness -10
+k23 = Bright + | rgb | brightness +10
+# Row 4: apps + pad
+k24 = Steam | game | launch "C:\Program Files (x86)\Steam\steam.exe"
+k25 = Discord | sys | launch "%LOCALAPPDATA%\Discord\Update.exe" --processStart Discord.exe
+k26 = Fan panel | fan | launch "B:\MooseNet\fan\bin\FanApp.exe"
+k27 = Pad: auto | gpu | pad auto
+k28 = Build | build | live build
+k29 = Tdarr | tdarr | tray tdarr
+k30 = Builder | build | tray build
+k31 = Pad | gpu | live pad
