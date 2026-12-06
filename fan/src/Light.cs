@@ -33,11 +33,13 @@ class Frame {
     public Rgb[][] Argb = { new Rgb[120], new Rgb[120], new Rgb[120] };
     public Rgb Razer, Keyboard, Mouse;
     public Rgb[][] Ram = { new Rgb[10], new Rgb[10] }; public Rgb RamFallback;
+    public Rgb Gpu; public Rgb[] KbGrid = new Rgb[132]; public Rgb[] PadGrid = new Rgb[20];
     public string Key() {
         StringBuilder sb = new StringBuilder();
         foreach (Rgb c in Zones) sb.Append(c);
         foreach (Rgb[] ch in Argb) { sb.Append(ch[0]); sb.Append(ch[60]); sb.Append(ch[119]); }
-        sb.Append(Razer); sb.Append(Keyboard); sb.Append(Mouse); return sb.ToString();
+        sb.Append(Razer); sb.Append(Keyboard); sb.Append(Mouse); sb.Append(Gpu); sb.Append(KbGrid[0]); sb.Append(KbGrid[66]); sb.Append(PadGrid[10]);
+        foreach (Rgb[] st in Ram) sb.Append(st[5]); return sb.ToString();
     }
 }
 
@@ -130,13 +132,20 @@ class Razer {
             uri = m.Groups[1].Value; Log.W("razer: session " + uri); Thread.Sleep(1500); lastColor = ""; return true;
         } catch (Exception e) { Log.W("razer connect: " + e.Message); return false; }
     }
-    public void Apply(Rgb c) {
+    DateTime lastSendR = DateTime.MinValue;
+    public void Apply(Rgb c, Rgb[] pad) {
         if (uri == null && !Connect()) return;
         try {
-            string key = c.ToString();
-            if (key != lastColor) {
+            StringBuilder pk = new StringBuilder(); foreach (Rgb p0 in pad) pk.Append(p0);
+            string key = c.ToString() + pk;
+            if (key != lastColor && (DateTime.Now - lastSendR).TotalSeconds >= 0.2) {
+                lastSendR = DateTime.Now;
+                StringBuilder g = new StringBuilder("{\"effect\":\"CHROMA_CUSTOM\",\"param\":[");
+                for (int r = 0; r < 4; r++) { if (r > 0) g.Append(','); g.Append('['); for (int cc = 0; cc < 5; cc++) { if (cc > 0) g.Append(','); g.Append(Bgr(pad[r * 5 + cc])); } g.Append(']'); }
+                g.Append("]}");
+                try { Http.Do("PUT", uri + "/keypad", g.ToString(), 3000); } catch (Exception) { }
                 string eff = c.IsBlack ? "{\"effect\":\"CHROMA_NONE\"}" : "{\"effect\":\"CHROMA_STATIC\",\"param\":{\"color\":" + Bgr(c) + "}}";
-                foreach (string dev in new string[] { "keypad", "mouse", "keyboard", "mousepad", "headset", "chromalink" }) {
+                foreach (string dev in new string[] { "mouse", "keyboard", "mousepad", "headset", "chromalink" }) {
                     try { Http.Do("PUT", uri + "/" + dev, eff, 3000); } catch (Exception) { }
                 }
                 lastColor = key;
@@ -151,7 +160,7 @@ class Razer {
 class SteelSeries {
     const string Game = "MOOSENET_LIGHT"; string addr; bool bound; DateTime lastSend = DateTime.MinValue, lastTry = DateTime.MinValue; string last = ""; int counter;
     static readonly string[][] Handlers = {   // event, device-type, zone
-        new string[] { "KB", "rgb-per-key-zones", "all" }, new string[] { "MOUSE_WHEEL", "mouse", "wheel" }, new string[] { "MOUSE_LOGO", "mouse", "logo" },
+        new string[] { "KBMAP", "rgb-per-key-zones", "bitmap" }, new string[] { "MOUSE_WHEEL", "mouse", "wheel" }, new string[] { "MOUSE_LOGO", "mouse", "logo" },
         new string[] { "Z1", "rgb-1-zone", "one" }, new string[] { "Z2", "rgb-2-zone", "one" }, new string[] { "Z2B", "rgb-2-zone", "two" } };
     bool Setup() {
         if ((DateTime.Now - lastTry).TotalSeconds < 30) return false; lastTry = DateTime.Now;
@@ -161,21 +170,31 @@ class SteelSeries {
             if (!m.Success) return false; addr = "http://" + m.Groups[1].Value;
             Http.Do("POST", addr + "/game_metadata", "{\"game\":\"" + Game + "\",\"game_display_name\":\"MooseNet Light\",\"developer\":\"MooseNet\",\"deinitialize_timer_length_ms\":60000}", 4000);
             foreach (string[] h in Handlers) {
-                string b = "{\"game\":\"" + Game + "\",\"event\":\"" + h[0] + "\",\"min_value\":0,\"max_value\":100,\"icon_id\":0,\"value_optional\":true,\"handlers\":[{\"device-type\":\"" + h[1] + "\",\"zone\":\"" + h[2] + "\",\"mode\":\"context-color\",\"context-frame-key\":\"zone-color\"}]}";
+                string hd = h[2] == "bitmap" ? "{\"device-type\":\"" + h[1] + "\",\"mode\":\"bitmap\"}"
+                    : "{\"device-type\":\"" + h[1] + "\",\"zone\":\"" + h[2] + "\",\"mode\":\"context-color\",\"context-frame-key\":\"zone-color\"}";
+                string b = "{\"game\":\"" + Game + "\",\"event\":\"" + h[0] + "\",\"min_value\":0,\"max_value\":100,\"icon_id\":0,\"value_optional\":true,\"handlers\":[" + hd + "]}";
                 try { Http.Do("POST", addr + "/bind_game_event", b, 4000); Log.W("steelseries: bound " + h[0]); } catch (Exception e) { Log.W("steelseries: bind " + h[0] + " failed: " + e.Message); }
             }
             bound = true; last = ""; return true;
         } catch (Exception e) { Log.W("steelseries setup: " + e.Message); return false; }
     }
-    public void Apply(Rgb kb, Rgb mouse) {
+    public void Apply(Rgb[] kbGrid, Rgb mouse) {
         if (!bound && !Setup()) return;
-        string key = kb.ToString() + mouse;
+        StringBuilder kk = new StringBuilder(); foreach (Rgb c0 in kbGrid) kk.Append(c0); string key = kk.ToString() + mouse;
         if (key == last && (DateTime.Now - lastSend).TotalSeconds < 10) return;
+        if (key != last && (DateTime.Now - lastSend).TotalSeconds < 0.2) return;   // animated: max 5 frames/s
         try {
             counter = (counter % 99) + 1;
             foreach (string[] h in Handlers) {
-                Rgb c = h[0] == "KB" ? kb : mouse;
-                string b = "{\"game\":\"" + Game + "\",\"event\":\"" + h[0] + "\",\"data\":{\"value\":" + counter + ",\"frame\":{\"zone-color\":{\"red\":" + c.R + ",\"green\":" + c.G + ",\"blue\":" + c.B + "}}}}";
+                string b;
+                if (h[0] == "KBMAP") {
+                    StringBuilder bm = new StringBuilder("["); for (int i = 0; i < kbGrid.Length; i++) { if (i > 0) bm.Append(','); bm.Append('[').Append(kbGrid[i].R).Append(',').Append(kbGrid[i].G).Append(',').Append(kbGrid[i].B).Append(']'); } bm.Append(']');
+                    b = "{\"game\":\"" + Game + "\",\"event\":\"KBMAP\",\"data\":{\"value\":" + counter + ",\"frame\":{\"bitmap\":" + bm + "}}}";
+                    try { Http.Do("POST", addr + "/game_event", b, 3000); } catch (Exception) { }
+                    continue;
+                }
+                Rgb c = mouse;
+                b = "{\"game\":\"" + Game + "\",\"event\":\"" + h[0] + "\",\"data\":{\"value\":" + counter + ",\"frame\":{\"zone-color\":{\"red\":" + c.R + ",\"green\":" + c.G + ",\"blue\":" + c.B + "}}}}";
                 try { Http.Do("POST", addr + "/game_event", b, 3000); } catch (Exception) { }
             }
             last = key; lastSend = DateTime.Now;
@@ -233,38 +252,75 @@ static class Scenes {
     static readonly Random rnd = new Random();
     static double[][] sparkle = { new double[120], new double[120], new double[120] };
     // Build a frame. master = 0..1 (scene brightness already folded in). Speeds 0..1 map to slow periods (nothing fast).
+    // ---- canvas: every LED has a position on a 320 x 200 canvas (case front view left, desk right). Effects are
+    // functions of (x, y, t); each LED samples its own point, so motion flows across all devices as one picture. ----
+    static double Hash(double x, double y) { double h = Math.Sin(x * 12.9898 + y * 78.233) * 43758.5453; return h - Math.Floor(h); }
+    public static Rgb Col(Scene s, Rgb[] pal, string a, double sp, double t, double x, double y) {
+        double u = x / 320.0, v = y / 200.0; int[] ring = { 1, 2, 3, 2 };
+        switch (a) {
+            case "gradient-drift": return Ring(pal, ring, (u * 0.9 + v * 0.35) * 0.7 + Phase(t, 15 + (1 - sp) * 60));
+            case "wave": { double w = 0.5 + 0.5 * Math.Sin(2 * Math.PI * (u * 1.6 + v * 0.3 - t / (3 + (1 - sp) * 9))); return Rgb.Lerp(pal[1], pal[2], w); }
+            case "comet": {
+                double head = Phase(t, 3 + (1 - sp) * 9) * 1.5 - 0.25; double d = head - (u * 0.85 + v * 0.15);
+                double i = d >= 0 ? Math.Exp(-d * 9) : Math.Exp(-(d * d) * 900); return Rgb.Lerp(pal[1].Scale(0.55), pal[3], Math.Min(1, i)); }
+            case "sparkle": {
+                double ph = Hash(Math.Round(x), Math.Round(y)) * 6.283; double tw = Math.Max(0, Math.Sin(2 * Math.PI * t / (3 + (1 - sp) * 6) + ph));
+                return Rgb.Lerp(Rgb.Lerp(pal[1], pal[2], v), pal[3], Math.Pow(tw, 10)); }
+            case "ripple-on-key": {
+                double d = Math.Sqrt((u - 0.5) * (u - 0.5) + (v - 0.5) * (v - 0.5));
+                double w = 0.5 + 0.5 * Math.Sin(2 * Math.PI * (d * 3 - t / (3 + (1 - sp) * 6))); return Rgb.Lerp(pal[1], pal[3], w * 0.8); }
+            default: return Ring(pal, ring, (u * 0.9 + v * 0.35) * 0.7);
+        }
+    }
     public static Frame Build(Scene s, Rgb[] pal, double t, double master, bool animate) {
         Frame f = new Frame(); string a = animate ? s.Anim : "static"; double sp = Math.Max(0, Math.Min(1, s.Speed));
-        int[] ring = { 1, 2, 3, 2 };   // palette walk for moving scenes (skip the near-black shadow slot)
         double k = master;
-        if (a == "breathe" || a == "ripple-on-key") k *= 0.55 + 0.45 * (0.5 + 0.5 * Math.Sin(2 * Math.PI * t / (4 + (1 - sp) * 10)));
-        for (int i = 0; i < f.Zones.Length; i++) f.Zones[i] = pal[s.Zones[i % s.Zones.Length]].Scale(master);   // static zones: change only with the scene
-        double drift = (a == "gradient-drift") ? Phase(t, 15 + (1 - sp) * 60) : 0;
-        for (int ch = 0; ch < 3; ch++) {
-            Rgb baseC = pal[s.Argb[ch]];
-            for (int l = 0; l < 120; l++) {
-                Rgb c;
-                switch (a) {
-                    case "gradient-drift": c = Ring(pal, ring, drift + l / 40.0 + ch / 3.0).Scale(k); break;
-                    case "wave": { double w = 0.5 + 0.5 * Math.Sin(2 * Math.PI * (l / 30.0 - t / (3 + (1 - sp) * 9))); c = Rgb.Lerp(pal[1], baseC, w).Scale(k); break; }
-                    case "comet": {
-                        double head = Phase(t, 2 + (1 - sp) * 8) * 40; double d = head - (l % 40); if (d < 0) d += 40;
-                        double tail = d < 10 ? 1 - d / 10 : 0; c = Rgb.Lerp(pal[1].Scale(0.6), pal[3], tail).Scale(k); break; }
-                    case "sparkle": {
-                        double v = sparkle[ch][l] * 0.85; if (rnd.NextDouble() < 0.004 + sp * 0.01) v = 1; sparkle[ch][l] = v;
-                        c = Rgb.Lerp(baseC.Scale(0.7), pal[3], v).Scale(k); break; }
-                    default: c = baseC.Scale(k); break;
-                }
-                f.Argb[ch][l] = c;
-            }
-        }
-        for (int st = 0; st < 2; st++) for (int l = 0; l < 10; l++) f.Ram[st][l] = f.Argb[st][l * 3 + st * 5];   // RAM follows the ARGB pattern (stick 2 offset)
+        if (a == "breathe") k *= 0.55 + 0.45 * (0.5 + 0.5 * Math.Sin(2 * Math.PI * t / (4 + (1 - sp) * 10)));
+        if (s.Id == "off") return f;
+        Layout L = Layout.Current;
+        for (int i = 0; i < f.Zones.Length; i++) f.Zones[i] = Col(s, pal, "static", sp, t, L.ZoneX, L.ZoneY).Scale(master);   // static zones: hardware-slow, scene colour only
+        for (int ch = 0; ch < 3; ch++) for (int l = 0; l < 120; l++) { double[] p = L.Argb(ch, l); f.Argb[ch][l] = Col(s, pal, a, sp, t, p[0], p[1]).Scale(k); }
+        for (int st = 0; st < 2; st++) for (int l = 0; l < 10; l++) { double[] p = L.Ram(st, l); f.Ram[st][l] = Col(s, pal, a, sp, t, p[0], p[1]).Scale(k); }
         f.RamFallback = (s.HasFallback ? s.RamFallback : pal[2]).Scale(master);
-        double pt = (a == "gradient-drift" || a == "wave") ? Phase(t, 20 + (1 - sp) * 40) : 0;
-        f.Razer = (pt > 0 ? Rgb.Lerp(pal[s.Pad], pal[2], 0.5 + 0.5 * Math.Sin(2 * Math.PI * pt)) : pal[s.Pad]).Scale(k);
-        f.Keyboard = (pt > 0 ? Rgb.Lerp(pal[s.Kb], pal[1], 0.5 + 0.5 * Math.Sin(2 * Math.PI * (pt + 0.33))) : pal[s.Kb]).Scale(k);
-        f.Mouse = (pt > 0 ? Rgb.Lerp(pal[s.Mouse], pal[3], 0.5 + 0.5 * Math.Sin(2 * Math.PI * (pt + 0.66))) : pal[s.Mouse]).Scale(k);
+        f.Gpu = Col(s, pal, a, sp, t, L.GpuX, L.GpuY).Scale(k);
+        for (int r = 0; r < 6; r++) for (int c = 0; c < 22; c++) { double[] p = L.Key(r, c); f.KbGrid[r * 22 + c] = Col(s, pal, a, sp, t, p[0], p[1]).Scale(k); }
+        for (int r = 0; r < 4; r++) for (int c = 0; c < 5; c++) { double[] p = L.Pad(r, c); f.PadGrid[r * 5 + c] = Col(s, pal, a, sp, t, p[0], p[1]).Scale(k); }
+        f.Keyboard = f.KbGrid[2 * 22 + 8]; f.Razer = f.PadGrid[7];
+        f.Mouse = Col(s, pal, a, sp, t, L.MouseX, L.MouseY).Scale(k);
         return f;
+    }
+}
+
+// Canvas layout (fan\config\layout.txt; defaults below until webcam calibration writes the real positions).
+// Lines: argb<ch> x0 y0 x1 y1 | ram<n> x y0 y1 | gpu x y | zones x y | kb x0 y0 x1 y1 | pad x0 y0 x1 y1 | mouse x y
+class Layout {
+    public static Layout Current = new Layout(); static DateTime loaded = DateTime.MinValue;
+    public double[][] ArgbLine = { new double[] { 70, 30, 150, 30 }, new double[] { 70, 60, 150, 60 }, new double[] { 70, 90, 150, 90 } };
+    public double[][] RamCol = { new double[] { 112, 35, 75 }, new double[] { 120, 35, 75 } };
+    public double GpuX = 105, GpuY = 125, ZoneX = 125, ZoneY = 105, MouseX = 312, MouseY = 178;
+    public double[] Kb = { 180, 150, 300, 190 }, PadR = { 150, 150, 175, 190 };
+    public double[] Argb(int ch, int l) { double[] q = ArgbLine[ch]; double f = l / 119.0; return new double[] { q[0] + (q[2] - q[0]) * f, q[1] + (q[3] - q[1]) * f }; }
+    public double[] Ram(int st, int l) { double[] q = RamCol[st]; return new double[] { q[0], q[2] - (q[2] - q[1]) * l / 9.0 }; }
+    public double[] Key(int r, int c) { return new double[] { Kb[0] + (Kb[2] - Kb[0]) * c / 21.0, Kb[1] + (Kb[3] - Kb[1]) * r / 5.0 }; }
+    public double[] Pad(int r, int c) { return new double[] { PadR[0] + (PadR[2] - PadR[0]) * c / 4.0, PadR[1] + (PadR[3] - PadR[1]) * r / 3.0 }; }
+    public static void Load() {
+        string f = Log.P("config", "layout.txt");
+        try {
+            if (!File.Exists(f) || File.GetLastWriteTimeUtc(f) <= loaded) return;
+            Layout L = new Layout();
+            foreach (string raw in File.ReadAllLines(f)) {
+                string l = raw.Trim(); if (l.Length == 0 || l.StartsWith("#")) continue;
+                string[] w = l.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                double[] n = new double[w.Length - 1]; for (int i = 1; i < w.Length; i++) n[i - 1] = double.Parse(w[i], CultureInfo.InvariantCulture);
+                if (w[0].StartsWith("argb") && n.Length >= 4) L.ArgbLine[int.Parse(w[0].Substring(4))] = n;
+                else if (w[0].StartsWith("ram") && n.Length >= 3) L.RamCol[int.Parse(w[0].Substring(3))] = n;
+                else if (w[0] == "gpu") { L.GpuX = n[0]; L.GpuY = n[1]; }
+                else if (w[0] == "zones") { L.ZoneX = n[0]; L.ZoneY = n[1]; }
+                else if (w[0] == "mouse") { L.MouseX = n[0]; L.MouseY = n[1]; }
+                else if (w[0] == "kb") L.Kb = n; else if (w[0] == "pad") L.PadR = n;
+            }
+            Current = L; loaded = File.GetLastWriteTimeUtc(f); Log.W("layout loaded");
+        } catch (Exception e) { Log.W("layout: " + e.Message); }
     }
 }
 
@@ -322,16 +378,17 @@ static class LightMain {
         bool first; Mutex mx = new Mutex(true, "MooseNetLight", out first); if (!first) return;
         string ctl = Log.P("state", "light.txt");
         if (!File.Exists(ctl)) File.WriteAllText(ctl, "enabled=1\r\nscene=neon\r\ncolor=#00E5FF\r\nbrightness=60\r\nanim=1\r\nevents=1\r\ngame_scene=auto\r\n");
-        Log.W("start"); Scenes.Load();
+        Log.W("start"); Scenes.Load(); Layout.Load();
         Gigabyte gb = new Gigabyte(); gb.Open();
         Razer rz = new Razer(); SteelSeries ss = new SteelSeries();
         RamDev ram = new RamDev(); if (G(Kv(ctl), "ram", "1") == "1") ram.Open();
+        GpuDev gpu = new GpuDev(); if (G(Kv(ctl), "gpu", "1") == "1") gpu.Open();
         DateTime t0 = DateTime.Now, lastOpen = DateTime.Now, lastLoad = DateTime.Now, lastGameCheck = DateTime.MinValue, eventUntil = DateTime.MinValue;
         string lastKey = "", lastMode = "", eventScene = "", lastState = "", gameScene = ""; bool released = false, wasGame = false;
         while (true) {
             Dictionary<string, string> c = Kv(ctl);
             if (G(c, "quit", "0") == "1") break;
-            if ((DateTime.Now - lastLoad).TotalSeconds > 30) { Scenes.Load(); lastLoad = DateTime.Now; }
+            if ((DateTime.Now - lastLoad).TotalSeconds > 30) { Scenes.Load(); Layout.Load(); lastLoad = DateTime.Now; }
             if (G(c, "enabled", "1") != "1") {
                 if (!released) { rz.Release(); ss.Release(); released = true; Log.W("disabled: released Razer + SteelSeries (their own profiles return)"); WriteStatus("disabled", "-", gb.Ok, true); }
                 Thread.Sleep(2000); continue;
@@ -365,7 +422,7 @@ static class LightMain {
                 if (!gb.Ok && (DateTime.Now - lastOpen).TotalSeconds > 60) { lastOpen = DateTime.Now; gb.Open(); }
                 gb.Apply(f); lastKey = key;
             }
-            rz.Apply(f.Razer); ss.Apply(f.Keyboard, f.Mouse);
+            rz.Apply(f.Razer, f.PadGrid); ss.Apply(f.KbGrid, f.Mouse);
             // RAM: full per-LED scene only when the bus is quiet (no game, no heavy load, not overnight); otherwise one
             // steady colour (ram_busy=static, default) or off (ram_busy=off). Animated frames are rate-limited to 4/s.
             if (G(c, "ram", "1") == "1" && ram.Ok) {
@@ -376,6 +433,11 @@ static class LightMain {
                     Rgb fc = G(c, "ram_busy", "static") == "off" ? new Rgb(0, 0, 0) : (mode == "fan-emergency" ? f.Ram[0][0] : f.RamFallback);
                     Rgb[] one = new Rgb[10]; for (int i = 0; i < 10; i++) one[i] = fc; ram.Apply(new Rgb[][] { one, one }, 0);
                 } else ram.Apply(f.Ram, 0.25);
+            }
+            // GPU (one zone): follows the canvas when idle (max 2 writes/s), steady scene colour during games/high load.
+            if (G(c, "gpu", "1") == "1" && gpu.Ok) {
+                if (mode == "overnight" || scene == "off") gpu.Apply(new Rgb(0, 0, 0), 0);
+                else if (game) gpu.Apply(f.RamFallback, 0); else gpu.Apply(f.Gpu, 0.5);
             }
             if (mode + scene != lastMode) { Log.W("mode=" + mode + " scene=" + scene + " brightness=" + bri); lastMode = mode + scene; }
             WriteStatus(mode, scene, gb.Ok, false);

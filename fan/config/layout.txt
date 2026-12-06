@@ -1,0 +1,13 @@
+# MooseNet Light canvas layout (320 x 200). Case = left half (from webcam calibration 2026-12-06: camera 1920x1080 -> x/12, y*0.185).
+# argb1 = front-left RGB fan + CPU block chain (only LEDs 0-19 respond). argb0 / argb2: nothing visible on camera (unused or off-camera).
+argb0 5 190 155 190
+argb1 30 40 75 5
+argb2 155 5 155 190
+ram0 90 40 2
+ram1 94 40 2
+gpu 74 104
+zones 107 31
+# Desk = right half (defaults until the camera is pointed at the desk)
+kb 180 150 300 190
+pad 150 150 175 190
+mouse 312 178
