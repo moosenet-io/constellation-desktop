@@ -20,7 +20,23 @@ using System.Windows.Forms;
 
 static class Glyph {
     // Small vector icons (crisp at any size) - one per category, drawn in the category colour.
+    // Art-lane PNG icons (assets\icons\<name>-32.png) take priority; vector shapes stay as the fallback.
+    public static bool UseArt = true;
+    static Dictionary<string, Bitmap> art = new Dictionary<string, Bitmap>();
+    static Dictionary<string, string> artName = new Dictionary<string, string> {
+        { "water", "water" }, { "cpu", "cpu" }, { "gpu", "gpu" }, { "fan", "fan-radiator" }, { "pump", "pump" }, { "build", "build" },
+        { "queue", "door-queue" }, { "tdarr", "tdarr-media" }, { "power", "power-mode" }, { "sys", "system" }, { "disk", "disk" },
+        { "moon", "overnight" }, { "rgb", "rgb-lighting" }, { "cooling", "cooling" }, { "node", "node-edge-inference" } };
+    static Bitmap Art(string kind) {
+        Bitmap b; if (art.TryGetValue(kind, out b)) return b;
+        string n; b = null;
+        if (artName.TryGetValue(kind, out n)) {
+            try { string f = Data.PathOf(Path.Combine("assets", "icons"), n + "-32.png"); if (File.Exists(f)) using (Bitmap t = new Bitmap(f)) b = new Bitmap(t); } catch (Exception) { b = null; }
+        }
+        art[kind] = b; return b;
+    }
     public static void Draw(Graphics g, string kind, RectangleF r, Color c) {
+        if (UseArt) { Bitmap a = Art(kind); if (a != null) { InterpolationMode im = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(a, r); g.InterpolationMode = im; return; } }
         using (Pen p = new Pen(c, 1.4f)) using (SolidBrush b = new SolidBrush(c)) {
             float x = r.X, y = r.Y, w = r.Width, h = r.Height, cx = x + w / 2, cy = y + h / 2;
             p.StartCap = p.EndCap = LineCap.Round;
@@ -347,6 +363,7 @@ class BubbleWidget : Form {
             if (have.Contains(fn)) { string ff2 = fn; Opt(fm, fn, delegate { return fontName == ff2; }, delegate { fontName = ff2; }); }
         ToolStripMenuItem zm = Sub(m, "Text size"); foreach (float z in new float[] { 7.5f, 8f, 8.5f, 9f, 10f }) { float zz = z; Opt(zm, z.ToString("0.0", CultureInfo.InvariantCulture) + " pt", delegate { return Math.Abs(fontSize - zz) < 0.01; }, delegate { fontSize = zz; }); }
         ToolStripMenuItem wm = Sub(m, "Width"); foreach (int x in new int[] { 184, 200, 214, 240, 280 }) { int xx = x; Opt(wm, x + " px", delegate { return widthPx == xx; }, delegate { widthPx = xx; }); }
+        Toggle(m, "Art icons (off = simple vector icons)", delegate { return Glyph.UseArt; }, delegate { Glyph.UseArt = !Glyph.UseArt; });
         ToolStripMenuItem tm = Sub(m, "Colours"); foreach (string t in new string[] { "neon", "deep", "mono" }) { string tt = t; Opt(tm, t == "neon" ? "Neon (green / purple / blue)" : t == "deep" ? "Deep (darker shades)" : "Mono", delegate { return theme == tt; }, delegate { theme = tt; }); }
         ToolStripMenuItem sm = Sub(m, "Sections");
         foreach (string k in new List<string>(sec.Keys)) { string kk = k; Toggle(sm, k == "build" ? "Build + door queue" : k == "tdarr" ? "Tdarr" : char.ToUpperInvariant(k[0]) + k.Substring(1), delegate { return sec[kk]; }, delegate { sec[kk] = !sec[kk]; }); }
@@ -408,7 +425,7 @@ class BubbleWidget : Form {
         if (S.ContainsKey("font")) fontName = S["font"];
         if (S.ContainsKey("font_size") && double.TryParse(S["font_size"], NumberStyles.Float, CultureInfo.InvariantCulture, out dv)) fontSize = (float)Math.Max(7, Math.Min(12, dv));
         if (I("glass", out v)) glass = Math.Max(10, Math.Min(100, v)); if (I("width", out v)) widthPx = Math.Max(170, Math.Min(360, v));
-        if (S.ContainsKey("theme")) theme = S["theme"]; if (S.ContainsKey("headings")) showHead = S["headings"] == "1";
+        if (S.ContainsKey("theme")) theme = S["theme"]; if (S.ContainsKey("icons")) Glyph.UseArt = S["icons"] != "vector"; if (S.ContainsKey("headings")) showHead = S["headings"] == "1";
         foreach (string k in new List<string>(sec.Keys)) if (S.ContainsKey("sec_" + k)) sec[k] = S["sec_" + k] == "1";
     }
     bool I(string k, out int v) { v = 0; return S.ContainsKey(k) && int.TryParse(S[k], out v); }
@@ -416,7 +433,7 @@ class BubbleWidget : Form {
         S["x"] = Left.ToString(); S["y"] = Top.ToString(); S["opacity"] = ((int)Math.Round(baseOp * 100)).ToString();
         S["locked"] = locked ? "1" : "0"; S["topmost"] = TopMost ? "1" : "0"; S["hover_full"] = hoverFull ? "1" : "0";
         S["font"] = fontName; S["font_size"] = fontSize.ToString("0.0", CultureInfo.InvariantCulture); S["glass"] = glass.ToString(); S["width"] = widthPx.ToString();
-        S["theme"] = theme; S["headings"] = showHead ? "1" : "0"; foreach (KeyValuePair<string, bool> kv in sec) S["sec_" + kv.Key] = kv.Value ? "1" : "0";
+        S["theme"] = theme; S["icons"] = Glyph.UseArt ? "art" : "vector"; S["headings"] = showHead ? "1" : "0"; foreach (KeyValuePair<string, bool> kv in sec) S["sec_" + kv.Key] = kv.Value ? "1" : "0";
         if (!S.ContainsKey("visible")) S["visible"] = "1";
         Write();
     }
