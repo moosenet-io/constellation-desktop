@@ -32,6 +32,7 @@ class Frame {
     public Rgb[] Zones = new Rgb[9];            // mobo static zones in ZoneIds order
     public Rgb[][] Argb = { new Rgb[120], new Rgb[120], new Rgb[120] };
     public Rgb Razer, Keyboard, Mouse;
+    public Rgb[][] Ram = { new Rgb[10], new Rgb[10] }; public Rgb RamFallback;
     public string Key() {
         StringBuilder sb = new StringBuilder();
         foreach (Rgb c in Zones) sb.Append(c);
@@ -187,14 +188,15 @@ class SteelSeries {
 // Scene library: fan\config\scenes.txt (art lane rgb-scenes-1206, one scene per line, '|' separated) + built-ins.
 class Scene {
     public string Id, Name, Category, Source = "fixed", Anim = "static"; public Rgb[] Pal; public double Speed, Bright = 0.22;
-    public int[] Zones = { 1, 1, 2, 2, 0, 1, 2 }, Argb = { 2, 3, 1 }; public int Kb = 2, Mouse = 2, Pad = 3;
+    public int[] Zones = { 1, 1, 2, 2, 0, 1, 2 }, Argb = { 2, 3, 1 }; public int Kb = 2, Mouse = 2, Pad = 3; public Rgb RamFallback = new Rgb(0, 0, 0); public bool HasFallback;
     public static Scene Parse(string line) {
         string[] f = line.Split('|'); if (f.Length < 14) return null;
         Scene s = new Scene(); s.Id = f[0]; s.Name = f[1]; s.Category = f[2];
         s.Pal = f[3].Split(',').Select(h => Rgb.Hex(h)).ToArray(); s.Source = f[4]; s.Anim = f[5];
         s.Speed = double.Parse(f[6], CultureInfo.InvariantCulture); s.Bright = double.Parse(f[7], CultureInfo.InvariantCulture);
         s.Zones = f[8].Split(',').Select(int.Parse).ToArray(); s.Argb = f[9].Split(',').Select(int.Parse).ToArray();
-        s.Kb = int.Parse(f[10]); s.Mouse = int.Parse(f[12]); s.Pad = int.Parse(f[13]); return s;
+        s.Kb = int.Parse(f[10]); s.Mouse = int.Parse(f[12]); s.Pad = int.Parse(f[13]);
+        if (f.Length > 14 && f[14].StartsWith("#")) { s.RamFallback = Rgb.Hex(f[14]); s.HasFallback = true; } return s;
     }
     public static Scene Simple(string id, string anim, double speed, params string[] hex) {
         Scene s = new Scene(); s.Id = id; s.Name = id; s.Category = "builtin"; s.Anim = anim; s.Speed = speed;
@@ -256,6 +258,8 @@ static class Scenes {
                 f.Argb[ch][l] = c;
             }
         }
+        for (int st = 0; st < 2; st++) for (int l = 0; l < 10; l++) f.Ram[st][l] = f.Argb[st][l * 3 + st * 5];   // RAM follows the ARGB pattern (stick 2 offset)
+        f.RamFallback = (s.HasFallback ? s.RamFallback : pal[2]).Scale(master);
         double pt = (a == "gradient-drift" || a == "wave") ? Phase(t, 20 + (1 - sp) * 40) : 0;
         f.Razer = (pt > 0 ? Rgb.Lerp(pal[s.Pad], pal[2], 0.5 + 0.5 * Math.Sin(2 * Math.PI * pt)) : pal[s.Pad]).Scale(k);
         f.Keyboard = (pt > 0 ? Rgb.Lerp(pal[s.Kb], pal[1], 0.5 + 0.5 * Math.Sin(2 * Math.PI * (pt + 0.33))) : pal[s.Kb]).Scale(k);
@@ -321,6 +325,7 @@ static class LightMain {
         Log.W("start"); Scenes.Load();
         Gigabyte gb = new Gigabyte(); gb.Open();
         Razer rz = new Razer(); SteelSeries ss = new SteelSeries();
+        RamDev ram = new RamDev(); if (G(Kv(ctl), "ram", "1") == "1") ram.Open();
         DateTime t0 = DateTime.Now, lastOpen = DateTime.Now, lastLoad = DateTime.Now, lastGameCheck = DateTime.MinValue, eventUntil = DateTime.MinValue;
         string lastKey = "", lastMode = "", eventScene = "", lastState = "", gameScene = ""; bool released = false, wasGame = false;
         while (true) {
@@ -336,7 +341,8 @@ static class LightMain {
             // presence (tray): building / game mode -> events
             string pj = ""; try { pj = File.ReadAllText(NodeCtl(".presence.json")); } catch (Exception) { }
             string st = PresenceField(pj, "state"); bool game = PresenceField(pj, "game_mode") == "true";
-            if ((DateTime.Now - lastGameCheck).TotalSeconds > 10) { lastGameCheck = DateTime.Now; gameScene = GameScene(); if (gameScene != "") game = true; }
+            if ((DateTime.Now - lastGameCheck).TotalSeconds > 10) { lastGameCheck = DateTime.Now; gameScene = GameScene(); }
+            if (gameScene != "") game = true;
             if (events) {
                 if (lastState == "building" && st == "idle") { eventScene = "build-done"; eventUntil = DateTime.Now.AddSeconds(8); }
                 if (game && !wasGame) { eventScene = "game-launch"; eventUntil = DateTime.Now.AddSeconds(8); }
@@ -360,11 +366,22 @@ static class LightMain {
                 gb.Apply(f); lastKey = key;
             }
             rz.Apply(f.Razer); ss.Apply(f.Keyboard, f.Mouse);
+            // RAM: full per-LED scene only when the bus is quiet (no game, no heavy load, not overnight); otherwise one
+            // steady colour (ram_busy=static, default) or off (ram_busy=off). Animated frames are rate-limited to 4/s.
+            if (G(c, "ram", "1") == "1" && ram.Ok) {
+                double loadW; double.TryParse(G(Kv(Log.P("state", "status.txt")), "load_w", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out loadW);
+                bool busy = game || loadW >= double.Parse(G(c, "ram_busy_w", "250"), CultureInfo.InvariantCulture);
+                if (mode == "overnight" || scene == "off") ram.Apply(new Rgb[][] { new Rgb[10], new Rgb[10] }, 0);
+                else if (busy || mode == "fan-emergency") {
+                    Rgb fc = G(c, "ram_busy", "static") == "off" ? new Rgb(0, 0, 0) : (mode == "fan-emergency" ? f.Ram[0][0] : f.RamFallback);
+                    Rgb[] one = new Rgb[10]; for (int i = 0; i < 10; i++) one[i] = fc; ram.Apply(new Rgb[][] { one, one }, 0);
+                } else ram.Apply(f.Ram, 0.25);
+            }
             if (mode + scene != lastMode) { Log.W("mode=" + mode + " scene=" + scene + " brightness=" + bri); lastMode = mode + scene; }
             WriteStatus(mode, scene, gb.Ok, false);
             Thread.Sleep(sc.Anim == "static" || scene == "off" ? 1000 : 100);
         }
-        rz.Release(); ss.Release(); gb.Close(); Log.W("stop"); GC.KeepAlive(mx);
+        rz.Release(); ss.Release(); gb.Close(); ram.Close(); Log.W("stop"); GC.KeepAlive(mx);
     }
     static DateTime lastStatus = DateTime.MinValue;
     static void WriteStatus(string mode, string scene, bool gb, bool force) {
