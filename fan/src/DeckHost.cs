@@ -1,4 +1,4 @@
-// MooseNet Deck host - runs the Stream Deck XL from Peter's existing Elgato profiles (ProfilesV3, read-only) and hosts the
+﻿// MooseNet Deck host - runs the Stream Deck XL from Peter's existing Elgato profiles (ProfilesV3, read-only) and hosts the
 // existing Stream Deck plugins over the public Stream Deck SDK WebSocket protocol, so Spotify, Hue, Streamlabs, Discord,
 // Volume Controller, Advanced Launcher, Lorby AAO, FlightTracker... keep working without the Elgato app.
 // Built-in actions implemented natively: hotkey (up to 4 strokes), multi-action routines (+ delays), folders (open child /
@@ -316,12 +316,47 @@ static class DeckHost {
     // ---------------- rendering ----------------
     static ImageCodecInfo jpeg; static EncoderParameters jq; static bool Shine = true;   // light.txt deck_shine=0 turns the sweep off
     static Dictionary<string, object> StateOf(DAction a) { return a.States.Count == 0 ? new Dictionary<string, object>() : a.States[Math.Max(0, Math.Min(a.States.Count - 1, a.State))]; }
-    static byte[] Render(DAction a, int frame, bool pressed, out int delay) {
-        delay = 0;
+    static byte[] Render(DAction a, int frame, bool pressed, out int delay) { return Render(a, frame, pressed, out delay, -1); }
+    // ---------------- live canvas: the deck's slice of the room lighting (DeckCanvas.cs) ----------------
+    static byte[] canvasRgb = new byte[DeckCanvas.W * DeckCanvas.H * 3]; static Bitmap canvasBmp; static bool canvasOn = true; static int deckFps = 15;
+    static DateTime canvasAt = DateTime.MinValue, canvasSeen = DateTime.MinValue; static int cvFrames; static double cvMs; static DateTime cvStat = DateTime.Now;
+    static bool CanvasLive { get { return canvasOn && canvasBmp != null && (DateTime.Now - canvasSeen).TotalSeconds < 3; } }
+    static void PullCanvas() {
+        if (!canvasOn || (DateTime.Now - canvasAt).TotalMilliseconds < 1000.0 / Math.Max(1, deckFps)) return; canvasAt = DateTime.Now;
+        if (!DeckCanvas.Read(canvasRgb)) return; canvasSeen = DateTime.Now;
+        Bitmap nb = new Bitmap(DeckCanvas.W, DeckCanvas.H, PixelFormat.Format24bppRgb);
+        BitmapData bd = nb.LockBits(new Rectangle(0, 0, DeckCanvas.W, DeckCanvas.H), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+        byte[] row = new byte[bd.Stride];
+        for (int y = 0; y < DeckCanvas.H; y++) { for (int x = 0; x < DeckCanvas.W; x++) { int i = (y * DeckCanvas.W + x) * 3; row[x * 3] = canvasRgb[i + 2]; row[x * 3 + 1] = canvasRgb[i + 1]; row[x * 3 + 2] = canvasRgb[i]; }
+            System.Runtime.InteropServices.Marshal.Copy(row, 0, bd.Scan0 + y * bd.Stride, bd.Stride); }
+        nb.UnlockBits(bd); Bitmap old = canvasBmp; canvasBmp = nb; if (old != null) old.Dispose();
+        for (int k = 0; k < 32; k++) dirty[k] = true;
+    }
+    static void PaintCanvas(Graphics g, int key) {
+        int r = key / 8, c = key % 8; int cw = DeckCanvas.W / 8, ch = DeckCanvas.H / 4;
+        InterpolationMode im = g.InterpolationMode; PixelOffsetMode pm = g.PixelOffsetMode; g.InterpolationMode = InterpolationMode.Bilinear; g.PixelOffsetMode = PixelOffsetMode.Half;
+        g.DrawImage(canvasBmp, new Rectangle(0, 0, 96, 96), new RectangleF(c * cw, r * ch, cw, ch), GraphicsUnit.Pixel);
+        g.InterpolationMode = im; g.PixelOffsetMode = pm;
+    }
+    static GraphicsPath RoundRect(RectangleF r, float rad) { GraphicsPath p = new GraphicsPath(); float d = rad * 2;
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p; }
+    static Dictionary<Bitmap, bool> opaqueCache = new Dictionary<Bitmap, bool>();
+    static bool Opaque(Bitmap b) {
+        bool o; if (opaqueCache.TryGetValue(b, out o)) return o;
+        // a "tile" = artwork that fills most of the key (rounded corners allowed); glyph icons on transparency are not tiles
+        try { int n = 0, hit = 0; for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) { Color px = b.GetPixel((int)((x + 0.5) * b.Width / 16), (int)((y + 0.5) * b.Height / 16)); n++;
+                  if (px.A > 200) hit++; }
+              o = hit > n * 0.62; } catch (Exception) { o = true; }
+        opaqueCache[b] = o; return o;
+    }
+    static byte[] Render(DAction a, int frame, bool pressed, out int delay, int key) {
+        delay = 0; bool live = key >= 0 && CanvasLive;
         using (Bitmap b = new Bitmap(96, 96)) {
             using (Graphics g = Graphics.FromImage(b)) {
                 g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.Clear(Color.Black);
-                if (a != null) {
+                if (live) PaintCanvas(g, key);
+                if (a != null && DeckNative.Handles(a)) { delay = DeckNative.Paint(g, a, live, DeckCanvas.Scene != "" ? DeckCanvas.Scene : DeckNative.CurScene); }
+                else if (a != null) {
                     Dictionary<string, object> st = StateOf(a);
                     string img = null; string ov; if (a.ImgByState.TryGetValue(a.State, out ov)) img = ov; else if (a.ImgOverride != null) img = a.ImgOverride;
                     if (img == null && S(st, "Image") != null) img = Path.Combine(a.PageDir, S(st, "Image").Replace('/', '\\'));
@@ -330,8 +365,15 @@ static class DeckHost {
                     if (userImg != null && img != userImg) { Anim ua = LoadImage(userImg); if (ua != null && ua.Frames.Count > 1) img = userImg; }
                     if (img == null) img = DefaultIcon(a);
                     Anim an = LoadImage(img);
-                    if (an != null && an.Frames.Count > 0) { int f = frame % an.Frames.Count; g.DrawImage(an.Frames[f], 0, 0, 96, 96); if (an.Frames.Count > 1) delay = an.Delays[f];
-                        else if (Shine && S(st, "Image") != null) {   // static picture: a light sweep every ~8 s, staggered per key
+                    if (an != null && an.Frames.Count > 0) { int f = frame % an.Frames.Count;
+                        if (!live) g.DrawImage(an.Frames[f], 0, 0, 96, 96);
+                        else if (Opaque(an.Frames[f])) {
+                            using (SolidBrush sh = new SolidBrush(Color.FromArgb(120, 0, 0, 0))) using (GraphicsPath sp = RoundRect(new RectangleF(9, 10, 80, 80), 14)) g.FillPath(sh, sp);
+                            using (GraphicsPath rp = RoundRect(new RectangleF(8, 8, 80, 80), 14)) { Region old = g.Clip; g.SetClip(rp); g.DrawImage(an.Frames[f], 8, 8, 80, 80); g.Clip = old;
+                                using (Pen rim = new Pen(Color.FromArgb(150, 255, 255, 255), 1.2f)) g.DrawPath(rim, rp); } }
+                        else { using (SolidBrush sc = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillRectangle(sc, 0, 0, 96, 96); g.DrawImage(an.Frames[f], 0, 0, 96, 96); }
+                        if (an.Frames.Count > 1) delay = an.Delays[f];
+                        else if (Shine && !live && S(st, "Image") != null) {   // static picture: a light sweep every ~8 s, staggered per key
                             long ms = (long)(DateTime.Now - DateTime.Today).TotalMilliseconds + (a.Context.GetHashCode() & 0x1FFF); long ph = ms % 8000;
                             if (ph < 700) { float x = -60 + 216 * ph / 700f;
                                 using (LinearGradientBrush lb = new LinearGradientBrush(new PointF(x, 0), new PointF(x + 40, 40), Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0, 255, 255, 255))) {
@@ -340,7 +382,7 @@ static class DeckHost {
                                 delay = 40; }
                             else delay = (int)Math.Min(8000 - ph, 2000);
                         } }
-                    else if (!(st.ContainsKey("Title") || a.TitleOverride != null)) { using (SolidBrush br = new SolidBrush(Color.FromArgb(28, 24, 56))) g.FillRectangle(br, 4, 4, 88, 88); }
+                    else if (!live && !(st.ContainsKey("Title") || a.TitleOverride != null)) { using (SolidBrush br = new SolidBrush(Color.FromArgb(28, 24, 56))) g.FillRectangle(br, 4, 4, 88, 88); }
                     string title = null; if (a.TitleByState.TryGetValue(a.State, out ov)) title = ov; else if (a.TitleOverride != null) title = a.TitleOverride; else title = S(st, "Title");
                     bool show = !(O(st, "ShowTitle") is bool) || (bool)O(st, "ShowTitle");
                     if (show && !string.IsNullOrEmpty(title)) {
@@ -546,6 +588,11 @@ static class DeckHost {
         }
     }
     static void Run(DAction a, bool down, bool inRoutine) {
+        if (a.Uuid == "net.moosenet.folder") { if (down) { DPage pg; string pid = S(a.Settings, "page") ?? ""; if (curProf.Pages.TryGetValue(pid, out pg)) { folderStack.Push(cur); Show(curProf, pg); } } return; }
+        if (a.Uuid == "net.moosenet.back") { if (down) { if (folderStack.Count > 0) Show(curProf, folderStack.Pop()); else Show(curProf, First(curProf)); } return; }
+        if (a.Uuid == "net.moosenet.home") { if (down) { folderStack.Clear(); Show(curProf, First(curProf)); } return; }
+        if (a.Uuid == "net.moosenet.profile") { if (down) { DProfile p; string id = (S(a.Settings, "profile") ?? "").ToUpperInvariant(); if (profiles.TryGetValue(id, out p) || (p = profiles.Values.FirstOrDefault(x => string.Equals(x.Name, S(a.Settings, "name"), StringComparison.OrdinalIgnoreCase))) != null) { folderStack.Clear(); Show(p, First(p)); } } return; }
+        if (DeckNative.Handles(a)) { if (down) { DeckNative.Run(a); lock (pageLock) for (int k = 0; k < 32; k++) dirty[k] = true; } return; }
         string u = a.Uuid;
         if (u.StartsWith("com.elgato.streamdeck.") && !down) return;
         switch (u) {
@@ -659,7 +706,8 @@ static class DeckHost {
     // Volume Controller actions need Elgato's audio server. Elgato's watcher has the Program Files path baked in, so once the
     // app is uninstalled we run the server from deck-runtime ourselves and restart it if it exits (checked every 5 s).
     static DateTime audioCheck = DateTime.MinValue;
-    static void EnsureAudioServer() {
+    // retired 2026-12-07: the Elgato Volume Controller helper listened on :1844 (all interfaces); MooseNet Audio replaces it
+    static void EnsureAudioServer() { return;
         if ((DateTime.Now - audioCheck).TotalSeconds < 5) return; audioCheck = DateTime.Now;
         try {
             if (Process.GetProcessesByName("ElgatoAudioControlServer").Length > 0) return;
@@ -670,12 +718,15 @@ static class DeckHost {
             Log("started Elgato audio server: " + exe);
         } catch (Exception ex) { Log("audio server start failed: " + ex.Message); }
     }
+    static Mutex singleLock;
     static int Main(string[] args) {
+        DeckNative.FanRoot = Root; DeckNative.NodeRoot = Node;
+        bool mine; singleLock = new Mutex(true, @"Local\MooseNetDeckHost", out mine); if (!mine) return 3;   // one deck host per session
         bool force = Array.IndexOf(args, "--force") >= 0;
         bool first; Mutex single = new Mutex(true, "Global\\MooseNetDeck", out first); if (!first) return 3; GC.KeepAlive(single);
         Directory.CreateDirectory(Path.Combine(Root, "logs")); Directory.CreateDirectory(Path.Combine(Root, "state"));
         foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders()) if (c.MimeType == "image/jpeg") jpeg = c;
-        jq = new EncoderParameters(1); jq.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 90L);
+        jq = new EncoderParameters(1); jq.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 78L);
         if (!force && Process.GetProcessesByName("StreamDeck").Length > 0) { Log("Elgato app running - deck host not started"); return 2; }
         try { store = File.Exists(StorePath) ? Js.Deserialize<Dictionary<string, object>>(File.ReadAllText(StorePath)) : null; } catch (Exception) { } if (store == null) store = new Dictionary<string, object>();
         LoadProfiles(); if (!Open()) { Log("no Stream Deck"); return 1; }
@@ -698,7 +749,7 @@ static class DeckHost {
                 if (File.Exists(Path.Combine(Root, "state", "deck-dump"))) {
                     try { File.Delete(Path.Combine(Root, "state", "deck-dump")); DPage dp; lock (pageLock) dp = cur;
                           using (Bitmap sheet = new Bitmap(8 * 100, 4 * 100)) { using (Graphics sg = Graphics.FromImage(sheet)) { sg.Clear(Color.FromArgb(40, 40, 40));
-                              for (int k = 0; k < 32; k++) { int dd; byte[] jb = Render(dp.Keys[k], frame[k], false, out dd); using (MemoryStream ms = new MemoryStream(jb)) using (Bitmap kb = new Bitmap(ms)) { kb.RotateFlip(RotateFlipType.Rotate180FlipNone); sg.DrawImage(kb, (k % 8) * 100 + 2, (k / 8) * 100 + 2, 96, 96); } } }
+                              for (int k = 0; k < 32; k++) { int dd; byte[] jb = Render(dp.Keys[k], frame[k], false, out dd, k); using (MemoryStream ms = new MemoryStream(jb)) using (Bitmap kb = new Bitmap(ms)) { kb.RotateFlip(RotateFlipType.Rotate180FlipNone); sg.DrawImage(kb, (k % 8) * 100 + 2, (k / 8) * 100 + 2, 96, 96); } } }
                               sheet.Save(Path.Combine(Root, "state", "deck-sheet.png"), ImageFormat.Png); }
                           List<string> info = new List<string>();
                           for (int k = 0; k < 32; k++) { DAction ka = dp.Keys[k]; if (ka == null) continue; string ov2; string src = ka.ImgByState.TryGetValue(ka.State, out ov2) ? ov2 : ka.ImgOverride;
@@ -710,7 +761,7 @@ static class DeckHost {
                 try { string wantProf = File.Exists(Path.Combine(Root, "state", "deck-profile.txt")) ? File.ReadAllText(Path.Combine(Root, "state", "deck-profile.txt")).Trim() : "";
                       if (wantProf != "" && wantProf != lastPick) { lastPick = wantProf; DProfile wp = profiles.Values.FirstOrDefault(pr => string.Equals(pr.Name, wantProf, StringComparison.OrdinalIgnoreCase)); if (wp != null) { folderStack.Clear(); Show(wp, First(wp)); } } } catch (Exception) { }
                 bool night = File.Exists(Path.Combine(Node, "ops", "control", "OVERNIGHT"));
-                int bri = 80; try { foreach (string l in File.ReadAllLines(Path.Combine(Root, "state", "light.txt"))) { if (l.StartsWith("deck_brightness=")) int.TryParse(l.Substring(16), out bri); if (l.StartsWith("deck_shine=")) Shine = l.Substring(11).Trim() != "0"; } } catch (Exception) { }
+                int bri = 80; try { foreach (string l in File.ReadAllLines(Path.Combine(Root, "state", "light.txt"))) { if (l.StartsWith("deck_brightness=")) int.TryParse(l.Substring(16), out bri); if (l.StartsWith("deck_canvas=")) canvasOn = l.Substring(12).Trim() != "0"; if (l.StartsWith("deck_fps=")) { int fp; if (int.TryParse(l.Substring(9).Trim(), out fp)) deckFps = Math.Max(1, Math.Min(30, fp)); } if (l.StartsWith("deck_shine=")) Shine = l.Substring(11).Trim() != "0"; } } catch (Exception) { }
                 int want = night ? 0 : (bri <= 0 ? 80 : bri); if (want != lastBri) { Brightness(want); lastBri = want; }
                 // application monitoring for plugins (applicationDidLaunch / Terminate)
                 string fg = ""; try { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); fg = Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant() + ".exe"; } catch (Exception) { }
@@ -722,16 +773,19 @@ static class DeckHost {
                 }
             }
             // render dirty + animated keys
+            PullCanvas(); DateTime rs = DateTime.Now; int sentN = 0;
             DPage page; lock (pageLock) page = cur;
             for (int k = 0; k < 32; k++) {
                 DAction a = page.Keys[k];
                 bool flashing = a != null && (DateTime.Now - a.Flash).TotalMilliseconds < 1300;
                 if (dirty[k] || flashing || (nextFrame[k] != DateTime.MinValue && DateTime.Now >= nextFrame[k])) {
-                    int d; byte[] img = Render(a, frame[k], pressedKey[k], out d);
+                    int d; byte[] img = Render(a, frame[k], pressedKey[k], out d, k); sentN++;
                     try { SendImage(k, img); } catch (Exception e) { Log("hid: " + e.Message); Thread.Sleep(500); if (!Open()) return 1; }
                     dirty[k] = false; if (d > 0) { nextFrame[k] = DateTime.Now.AddMilliseconds(d); frame[k]++; } else nextFrame[k] = DateTime.MinValue;
                 }
             }
+            if (sentN >= 16) { cvFrames++; cvMs += (DateTime.Now - rs).TotalMilliseconds; }
+            if ((DateTime.Now - cvStat).TotalSeconds >= 60) { if (cvFrames > 0) Log(string.Format(System.Globalization.CultureInfo.InvariantCulture, "canvas: {0:0.0} fps, {1:0.0} ms per full frame (target {2})", cvFrames / 60.0, cvMs / cvFrames, deckFps)); cvFrames = 0; cvMs = 0; cvStat = DateTime.Now; }
             // input
             try {
                 int n = hs.Read(input);

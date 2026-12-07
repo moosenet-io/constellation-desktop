@@ -1,0 +1,298 @@
+﻿// MooseNet native Stream Deck keys (UUID prefix net.moosenet.*). Drawn and run by MooseNetDeckHost itself: no plugin,
+// live data from the MooseNet engines, art from the active theme pack (fan\deck\themes\<scene>\, then default\, then the
+// flyout icon set). Settings live in the profile JSON like any Elgato action. C# 5 only.
+//
+//   net.moosenet.mode        {mode: normal|game|full|overnight}         system mode (tray), lit when active
+//   net.moosenet.scene       {scene: <id>}                              lighting scene tile, live-panning preview
+//   net.moosenet.scene.step  {dir: 1|-1}                                 next / previous scene
+//   net.moosenet.bright      {step: 10|-10}                              lighting brightness
+//   net.moosenet.anim        {}                                          animate on/off
+//   net.moosenet.audio       {op: channel|up|down|mix|mic|mixer, ch, step}  MooseNet Audio (live meters)
+//   net.moosenet.status      {field: water|cpu|gpu|load|tdarr|build|battery|clock|state|scene}
+//   net.moosenet.open        {path, args, label, icon}                   launch an app / URL
+//   net.moosenet.label       {text, sub, icon}                           section header that shows the canvas through
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+
+static class DeckNative {
+    public static string FanRoot = "", NodeRoot = "";
+    static string AudioDir { get { return Path.Combine(Path.GetDirectoryName(FanRoot), "audio"); } }
+    static string St(string f) { return Path.Combine(FanRoot, "state", f); }
+    static string Ctl(string f) { return Path.Combine(NodeRoot, "ops", "control", f); }
+    static readonly CultureInfo IC = CultureInfo.InvariantCulture;
+    public static bool Handles(DAction a) { return a != null && a.Uuid != null && a.Uuid.StartsWith("net.moosenet."); }
+    static string Set(DAction a, string k, string def) { object v; return a.Settings != null && a.Settings.TryGetValue(k, out v) && v != null ? Convert.ToString(v, IC) : def; }
+
+    // ---------------- live data (re-read at most 5x/s) ----------------
+    static Dictionary<string, string> light = new Dictionary<string, string>(), status = new Dictionary<string, string>(), tray = new Dictionary<string, string>(), au = new Dictionary<string, string>();
+    static List<string[]> auCh = new List<string[]>(); static string presence = ""; static DateTime dataAt = DateTime.MinValue;
+    public static List<string[]> Scenes = new List<string[]>(); static DateTime scenesAt = DateTime.MinValue;   // id, name, category, palette csv
+    static Dictionary<string, string> Kv(string f) {
+        Dictionary<string, string> d = new Dictionary<string, string>();
+        try { foreach (string l in File.ReadAllLines(f)) { int i = l.IndexOf('='); if (i > 0) d[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim(); } } catch (Exception) { }
+        return d;
+    }
+    static string G(Dictionary<string, string> d, string k, string def) { string v; return d.TryGetValue(k, out v) ? v : def; }
+    public static void Refresh() {
+        if ((DateTime.Now - dataAt).TotalMilliseconds < 200) return; dataAt = DateTime.Now;
+        light = Kv(St("light.txt")); status = Kv(St("status.txt")); tray = Kv(Ctl("tray-state.ini"));
+        try { presence = File.ReadAllText(Ctl(".presence.json")); } catch (Exception) { }
+        try {
+            List<string[]> ch = new List<string[]>(); Dictionary<string, string> kv = new Dictionary<string, string>();
+            foreach (string l in File.ReadAllLines(Path.Combine(AudioDir, "state", "audio-channels.txt"))) { if (l.StartsWith("ch=")) ch.Add(l.Substring(3).Split('|')); else { int i = l.IndexOf('='); if (i > 0) kv[l.Substring(0, i)] = l.Substring(i + 1); } }
+            auCh = ch; au = kv;
+        } catch (Exception) { }
+        if ((DateTime.Now - scenesAt).TotalSeconds > 30) { scenesAt = DateTime.Now;
+            try { List<string[]> sc = new List<string[]>(); foreach (string l in File.ReadAllLines(Path.Combine(FanRoot, "config", "scenes.txt"))) { if (l.StartsWith("#")) continue; string[] f = l.Split('|'); if (f.Length > 5) sc.Add(new[] { f[0], f[1], f[2], f[3] }); } Scenes = sc; } catch (Exception) { } }
+    }
+    static string Presence(string field) { int i = presence.IndexOf("\"" + field + "\":"); if (i < 0) return ""; i += field.Length + 3; int j = presence.IndexOfAny(new[] { ',', '}' }, i); return presence.Substring(i, j - i).Trim().Trim('"'); }
+    static void SetKv(string path, string k, string v) {
+        try { List<string> o = new List<string>(); bool done = false; if (File.Exists(path)) foreach (string l in File.ReadAllLines(path)) { if (l.StartsWith(k + "=")) { o.Add(k + "=" + v); done = true; } else o.Add(l); }
+              if (!done) o.Add(k + "=" + v); File.WriteAllLines(path, o.ToArray()); light[k] = v; } catch (Exception) { }
+    }
+    static void TrayCmd(string c) { try { File.AppendAllText(Ctl("TRAY_CMD"), c + "\r\n"); } catch (Exception) { } }
+    static void AudioCmd(string c) { try { File.AppendAllText(Path.Combine(AudioDir, "state", "audio-cmd"), c + "\r\n"); } catch (Exception) { } }
+    static double D(string s) { double v; return double.TryParse(s, NumberStyles.Float, IC, out v) ? v : 0; }
+    static string[] Chan(string name) { foreach (string[] c in auCh) if (c.Length > 4 && string.Equals(c[0], name, StringComparison.OrdinalIgnoreCase)) return c; return null; }
+    public static string CurScene { get { return G(light, "scene", "neon"); } }
+    static List<string> Cyclable() { return Scenes.Where(s => s[2] != "system-event" && s[2] != "overnight").Select(s => s[0]).ToList(); }
+
+    // ---------------- run ----------------
+    public static void Run(DAction a) {
+        Refresh();
+        switch (a.Uuid) {
+            case "net.moosenet.mode": { string m = Set(a, "mode", "normal"); TrayCmd(m == "full" ? "full" : m); break; }
+            case "net.moosenet.scene": SetKv(St("light.txt"), "scene", Set(a, "scene", "neon")); break;
+            case "net.moosenet.scene.step": { List<string> l = Cyclable(); if (l.Count == 0) break; int i = l.IndexOf(CurScene); int d = (int)D(Set(a, "dir", "1")); i = ((i < 0 ? 0 : i + d) % l.Count + l.Count) % l.Count; SetKv(St("light.txt"), "scene", l[i]); break; }
+            case "net.moosenet.bright": { int b = (int)D(G(light, "brightness", "60")); int st = (int)D(Set(a, "step", "10")); b = Math.Max(5, Math.Min(100, b + st)); SetKv(St("light.txt"), "brightness", b.ToString(IC)); break; }
+            case "net.moosenet.anim": SetKv(St("light.txt"), "anim", G(light, "anim", "1") == "1" ? "0" : "1"); break;
+            case "net.moosenet.audio": {
+                string op = Set(a, "op", "channel"), ch = Set(a, "ch", "Game"), st = Set(a, "step", "0.05");
+                if (op == "channel") AudioCmd("mute " + (ch == "Master" ? "master" : ch));
+                else if (op == "up") AudioCmd("volstep " + ch + " " + st);
+                else if (op == "down") AudioCmd("volstep " + ch + " -" + st.TrimStart('-'));
+                else if (op == "mix") { double m = D(G(au, "mix", "0")) + D(st); AudioCmd("mix " + Math.Max(-1, Math.Min(1, m)).ToString("0.00", IC)); }
+                else if (op == "mixreset") AudioCmd("mix 0");
+                else if (op == "mic") AudioCmd("micmute");
+                else if (op == "mixer") Open(Path.Combine(AudioDir, "bin", "MooseNetAudio.exe"), "--show");
+                break; }
+            case "net.moosenet.status": { string f = Set(a, "field", "water"); if (f == "tdarr") TrayCmd("tdarr"); else if (f == "build") TrayCmd("build"); else if (f == "battery") Open(Path.Combine(AudioDir, "bin", "MooseNetAudio.exe"), "--show"); break; }
+            case "net.moosenet.open": Open(Set(a, "path", ""), Set(a, "args", "")); break;
+        }
+        dataAt = DateTime.MinValue;
+    }
+    static void Open(string path, string args) {
+        if (string.IsNullOrEmpty(path)) return;
+        try { Process.Start(new ProcessStartInfo(Environment.ExpandEnvironmentVariables(path), args ?? "") { UseShellExecute = true, WorkingDirectory = File.Exists(path) ? Path.GetDirectoryName(path) : "" }); } catch (Exception) { }
+    }
+
+    // ---------------- art ----------------
+    static Dictionary<string, Bitmap> art = new Dictionary<string, Bitmap>(); static Dictionary<string, DateTime> miss = new Dictionary<string, DateTime>();
+    static Bitmap Load(string f) {
+        Bitmap b; if (art.TryGetValue(f, out b)) return b; DateTime m; if (miss.TryGetValue(f, out m) && (DateTime.Now - m).TotalSeconds < 10) return null;
+        try { if (File.Exists(f)) { using (Bitmap t = new Bitmap(f)) b = new Bitmap(t); art[f] = b; return b; } } catch (Exception) { }
+        miss[f] = DateTime.Now; return null;
+    }
+    // theme pack lookup: themes\<scene>\<icon>.png -> themes\default\<icon>.png -> flyout icon set
+    public static Bitmap Icon(string name, string theme) {
+        if (string.IsNullOrEmpty(name)) return null;
+        string t = Path.Combine(FanRoot, "deck", "themes");
+        return Load(Path.Combine(t, theme ?? "", name + ".png")) ?? Load(Path.Combine(t, "default", name + ".png")) ?? Load(Path.Combine(FanRoot, "assets", "flyout", "icons", name + "-48.png"));
+    }
+    static Bitmap SceneThumb(string id) { return Load(Path.Combine(FanRoot, "assets", "flyout", "scenes", id + ".png")); }
+    static Color Hex(string h, Color def) { try { return ColorTranslator.FromHtml(h.StartsWith("#") ? h : "#" + h); } catch (Exception) { return def; } }
+    public static Color Accent(string theme, int idx) {   // scene palette colour 1..3 of the active theme (from DeckCanvas or scenes.txt)
+        string pal = DeckCanvas.Pal; string[] p = pal.Split(',');
+        if (p.Length >= 3 && p[0].Length == 6) return Hex(p[Math.Max(0, Math.Min(2, idx - 1))], Color.FromArgb(43, 231, 223));
+        foreach (string[] s in Scenes) if (s[0] == theme) { string[] q = s[3].Split(','); if (q.Length > idx) return Hex(q[idx], Color.FromArgb(43, 231, 223)); }
+        return idx == 3 ? Color.FromArgb(43, 231, 223) : Color.FromArgb(147, 75, 255);
+    }
+
+    // ---------------- paint helpers ----------------
+    static GraphicsPath Round(RectangleF r, float rad) { GraphicsPath p = new GraphicsPath(); float d = rad * 2;
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p; }
+    static void Text(Graphics g, string s, float size, Color c, RectangleF r, StringAlignment h, StringAlignment v, bool bold) {
+        if (string.IsNullOrEmpty(s)) return;
+        using (GraphicsPath gp = new GraphicsPath()) using (StringFormat sf = new StringFormat { Alignment = h, LineAlignment = v, Trimming = StringTrimming.EllipsisCharacter }) {
+            gp.AddString(s, new FontFamily("Segoe UI"), (int)(bold ? FontStyle.Bold : FontStyle.Regular), size, r, sf);
+            using (Pen o = new Pen(Color.FromArgb(200, 0, 0, 0), 3.2f) { LineJoin = LineJoin.Round }) g.DrawPath(o, gp);
+            using (SolidBrush b = new SolidBrush(c)) g.FillPath(b, gp);
+        }
+    }
+    static void Glass(Graphics g, bool live, Color edge, bool on) {   // tile under native content: frosted over the canvas, solid otherwise
+        RectangleF r = new RectangleF(5, 5, 86, 86);
+        using (GraphicsPath p = Round(r, 14)) {
+            using (SolidBrush b = new SolidBrush(live ? Color.FromArgb(on ? 120 : 150, 8, 6, 20) : Color.FromArgb(255, 22, 19, 44))) g.FillPath(b, p);
+            if (on) { using (Pen glow = new Pen(Color.FromArgb(90, edge), 7f)) g.DrawPath(glow, p); using (Pen pen = new Pen(edge, 2.2f)) g.DrawPath(pen, p); }
+            else using (Pen pen = new Pen(Color.FromArgb(live ? 90 : 120, 255, 255, 255), 1f)) g.DrawPath(pen, p);
+        }
+    }
+    static void IconAt(Graphics g, Bitmap b, RectangleF r, bool dim) {
+        if (b == null) return;
+        if (!dim) { g.DrawImage(b, r); return; }
+        using (System.Drawing.Imaging.ImageAttributes ia = new System.Drawing.Imaging.ImageAttributes()) {
+            System.Drawing.Imaging.ColorMatrix cm = new System.Drawing.Imaging.ColorMatrix(); cm.Matrix33 = 0.45f; ia.SetColorMatrix(cm);
+            g.DrawImage(b, Rectangle.Round(r), 0, 0, b.Width, b.Height, GraphicsUnit.Pixel, ia);
+        }
+    }
+    static void Bar(Graphics g, RectangleF r, double v, Color c, bool vertical) {
+        using (GraphicsPath p = Round(r, Math.Min(r.Width, r.Height) / 2)) using (SolidBrush b = new SolidBrush(Color.FromArgb(160, 30, 26, 56))) g.FillPath(b, p);
+        v = Math.Max(0, Math.Min(1, v)); if (v <= 0.005) return;
+        RectangleF f = vertical ? new RectangleF(r.X, r.Bottom - r.Height * (float)v, r.Width, r.Height * (float)v) : new RectangleF(r.X, r.Y, r.Width * (float)v, r.Height);
+        using (GraphicsPath p = Round(f, Math.Min(f.Width, f.Height) / 2)) using (SolidBrush b = new SolidBrush(c)) g.FillPath(b, p);
+    }
+
+    // returns a repaint delay in ms (live values), 0 when static
+    public static int Paint(Graphics g, DAction a, bool live, string theme) {
+        Refresh(); Color acc = Accent(theme, 3), acc2 = Accent(theme, 2); Color white = Color.FromArgb(245, 243, 255), muted = Color.FromArgb(190, 186, 210);
+        RectangleF full = new RectangleF(4, 4, 88, 88);
+        switch (a.Uuid) {
+            case "net.moosenet.label": {
+                Text(g, Set(a, "text", ""), 15, white, new RectangleF(4, 26, 88, 28), StringAlignment.Center, StringAlignment.Center, true);
+                Text(g, Set(a, "sub", ""), 10, Color.FromArgb(230, acc), new RectangleF(4, 52, 88, 20), StringAlignment.Center, StringAlignment.Center, false);
+                Bitmap ic = Icon(Set(a, "icon", ""), theme); if (ic != null) IconAt(g, ic, new RectangleF(34, 6, 28, 28), false);
+                return 0; }
+            case "net.moosenet.mode": {
+                string m = Set(a, "mode", "normal");
+                bool game = G(tray, "game", "0") == "1", full_ = G(tray, "full_power", "0") == "1", night = G(tray, "overnight", "0") == "1";
+                bool on = m == "game" ? game : m == "full" ? full_ : m == "overnight" ? night : !game && !full_ && !night;
+                Glass(g, live, acc, on);
+                string icon = m == "game" ? "game" : m == "full" ? "power" : m == "overnight" ? "moon" : "sys";
+                IconAt(g, Icon("mode-" + m, theme) ?? Icon(icon, theme), new RectangleF(26, 12, 44, 44), !on);
+                Text(g, m == "full" ? "Full power" : m == "overnight" ? "Overnight" : m == "game" ? "Game" : "Normal", 13, on ? white : muted, new RectangleF(4, 58, 88, 22), StringAlignment.Center, StringAlignment.Center, true);
+                if (on) using (SolidBrush b = new SolidBrush(acc)) g.FillEllipse(b, 76, 12, 8, 8);
+                return 500; }
+            case "net.moosenet.scene": {
+                string id = Set(a, "scene", "neon"); bool on = CurScene == id;
+                Bitmap th = SceneThumb(id);
+                using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) {
+                    Region old = g.Clip; g.SetClip(p);
+                    if (th != null) { double ph = (DateTime.Now.TimeOfDay.TotalSeconds / 10.0 + (id.GetHashCode() & 255) / 255.0) % 2.0; float pan = (float)(ph < 1 ? ph : 2 - ph);
+                        float sw = th.Height, sx = (th.Width - sw) * pan; g.DrawImage(th, new RectangleF(5, 5, 86, 86), new RectangleF(sx, 0, sw, th.Height), GraphicsUnit.Pixel); }
+                    else using (SolidBrush b = new SolidBrush(Color.FromArgb(40, 30, 70))) g.FillPath(b, p);
+                    using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 40, 96, 52), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(190, 0, 0, 0), 90f)) g.FillRectangle(lb, 0, 40, 96, 52);
+                    g.Clip = old;
+                    if (on) { using (Pen glow = new Pen(Color.FromArgb(110, acc), 7f)) g.DrawPath(glow, p); using (Pen pen = new Pen(Color.White, 2.2f)) g.DrawPath(pen, p); }
+                }
+                string name = id; foreach (string[] s in Scenes) if (s[0] == id) name = s[1];
+                Text(g, Set(a, "label", name), 11.5f, white, new RectangleF(6, 58, 84, 30), StringAlignment.Center, StringAlignment.Center, true);
+                return th != null ? 120 : 0; }
+            case "net.moosenet.scene.step": {
+                Glass(g, live, acc, false); int d = (int)D(Set(a, "dir", "1"));
+                using (Pen pen = new Pen(white, 5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) {
+                    float cx = 48, cy = 34; if (d > 0) g.DrawLines(pen, new[] { new PointF(cx - 8, cy - 14), new PointF(cx + 8, cy), new PointF(cx - 8, cy + 14) }); else g.DrawLines(pen, new[] { new PointF(cx + 8, cy - 14), new PointF(cx - 8, cy), new PointF(cx + 8, cy + 14) }); }
+                string name = CurScene; foreach (string[] s in Scenes) if (s[0] == name) name = s[1];
+                Text(g, d > 0 ? "Next" : "Prev", 10, muted, new RectangleF(4, 52, 88, 14), StringAlignment.Center, StringAlignment.Center, false);
+                Text(g, name, 10.5f, white, new RectangleF(6, 64, 84, 24), StringAlignment.Center, StringAlignment.Center, true);
+                return 500; }
+            case "net.moosenet.bright": {
+                Glass(g, live, acc, false); int b = (int)D(G(light, "brightness", "60")); int st = (int)D(Set(a, "step", "10"));
+                IconAt(g, Icon("brightness", theme), new RectangleF(10, 10, 30, 30), false);
+                Text(g, st > 0 ? "+" : "−", 22, white, new RectangleF(54, 6, 34, 36), StringAlignment.Center, StringAlignment.Center, true);
+                Text(g, b + "%", 20, white, new RectangleF(4, 40, 88, 30), StringAlignment.Center, StringAlignment.Center, true);
+                Bar(g, new RectangleF(14, 76, 68, 6), b / 100.0, acc, false); return 500; }
+            case "net.moosenet.anim": {
+                bool on = G(light, "anim", "1") == "1"; Glass(g, live, acc, on);
+                IconAt(g, Icon(on ? "play" : "pause", theme), new RectangleF(28, 12, 40, 40), !on);
+                Text(g, on ? "Animated" : "Still", 12.5f, on ? white : muted, new RectangleF(4, 58, 88, 22), StringAlignment.Center, StringAlignment.Center, true); return 500; }
+            case "net.moosenet.folder": case "net.moosenet.profile": {
+                Glass(g, live, acc, false);
+                Bitmap ic = Icon(Set(a, "icon", "dashboard"), theme); IconAt(g, ic, new RectangleF(26, 9, 44, 44), false);
+                string sub = LiveSub(Set(a, "live", ""));
+                Text(g, Set(a, "label", ""), sub != "" ? 12 : 13, white, new RectangleF(4, sub != "" ? 52 : 56, 88, 22), StringAlignment.Center, StringAlignment.Center, true);
+                if (sub != "") Text(g, sub, 9.5f, Color.FromArgb(255, acc), new RectangleF(4, 71, 88, 16), StringAlignment.Center, StringAlignment.Center, false);
+                using (Pen pen = new Pen(Color.FromArgb(200, acc), 2.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) { g.DrawLine(pen, 78, 12, 84, 18); g.DrawLine(pen, 84, 18, 78, 24); }
+                return sub != "" ? 1000 : 0; }
+            case "net.moosenet.back": case "net.moosenet.home": {
+                Glass(g, live, acc, false); bool home = a.Uuid == "net.moosenet.home";
+                using (Pen pen = new Pen(white, 5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) {
+                    if (home) { g.DrawLines(pen, new[] { new PointF(28, 42), new PointF(48, 22), new PointF(68, 42) }); g.DrawLines(pen, new[] { new PointF(34, 38), new PointF(34, 56), new PointF(62, 56), new PointF(62, 38) }); }
+                    else { g.DrawLines(pen, new[] { new PointF(44, 22), new PointF(30, 38), new PointF(44, 54) }); g.DrawLine(pen, 30, 38, 66, 38); } }
+                Text(g, home ? "Home" : Set(a, "label", "Back"), 12, white, new RectangleF(4, 60, 88, 22), StringAlignment.Center, StringAlignment.Center, true); return 0; }
+            case "net.moosenet.audio": return PaintAudio(g, a, live, theme, acc);
+            case "net.moosenet.status": return PaintStatus(g, a, live, theme, acc);
+            case "net.moosenet.open": {
+                Bitmap ic = Icon(Set(a, "icon", ""), theme); Glass(g, live, acc, false);
+                if (ic != null) IconAt(g, ic, new RectangleF(24, 10, 48, 48), false);
+                Text(g, Set(a, "label", ""), 12, white, new RectangleF(4, ic != null ? 58 : 20, 88, ic != null ? 24 : 56), StringAlignment.Center, StringAlignment.Center, true); return 0; }
+        }
+        Text(g, a.Uuid.Replace("net.moosenet.", ""), 11, white, full, StringAlignment.Center, StringAlignment.Center, true); return 0;
+    }
+
+    static string LiveSub(string what) {
+        switch (what) {
+            case "scene": { string n = CurScene; foreach (string[] s in Scenes) if (s[0] == n) n = s[1]; return n; }
+            case "water": return D(G(status, "water_est_c", "0")).ToString("0.0", IC) + "° water";
+            case "mix": { double m = D(G(au, "mix", "0")); return Math.Abs(m) < 0.03 ? "balanced" : m > 0 ? "chat-leaning" : "game-leaning"; }
+            case "state": { string l = Presence("state"); return l; }
+            case "clock": return DateTime.Now.ToString("h:mm tt", IC);
+            case "music": return G(au, "battery", "") != "" ? "" : "";
+        }
+        return "";
+    }
+    static int PaintAudio(Graphics g, DAction a, bool live, string theme, Color acc) {
+        string op = Set(a, "op", "channel"), name = Set(a, "ch", "Game"); Color white = Color.FromArgb(245, 243, 255), muted = Color.FromArgb(190, 186, 210);
+        if (op == "mic") { bool m = G(au, "micmute", "0") == "1"; Color red = Color.FromArgb(255, 90, 106);
+            Glass(g, live, red, m);
+            using (Pen pen = new Pen(m ? red : white, 4f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) { using (GraphicsPath p = Round(new RectangleF(39, 14, 18, 30), 9)) g.DrawPath(pen, p); g.DrawArc(pen, 31, 26, 34, 28, 0, 180); g.DrawLine(pen, 48, 54, 48, 60); if (m) g.DrawLine(pen, 28, 14, 68, 58); }
+            Text(g, m ? "Mic muted" : "Mic live", 12, m ? red : white, new RectangleF(4, 62, 88, 22), StringAlignment.Center, StringAlignment.Center, true); return 250; }
+        if (op == "mixer") { Glass(g, live, acc, false); Bitmap mic0 = Icon("audio-mixer", theme) ?? Icon("media", theme); IconAt(g, mic0, new RectangleF(26, 10, 44, 44), false);
+            Text(g, "Mixer", 13, white, new RectangleF(4, 58, 88, 22), StringAlignment.Center, StringAlignment.Center, true); return 0; }
+        if (op == "mix" || op == "mixreset") {
+            double mix = D(G(au, "mix", "0")); Glass(g, live, acc, false); Color ga = Color.FromArgb(43, 231, 223), ca = Color.FromArgb(240, 106, 207);
+            Text(g, op == "mixreset" ? "Balance" : D(Set(a, "step", "0.25")) < 0 ? "◀ Game" : "Chat ▶", 12, white, new RectangleF(4, 8, 88, 22), StringAlignment.Center, StringAlignment.Center, true);
+            RectangleF tr = new RectangleF(14, 44, 68, 8);
+            using (LinearGradientBrush lb = new LinearGradientBrush(tr, ga, ca, 0f)) using (GraphicsPath p = Round(tr, 4)) g.FillPath(lb, p);
+            float kx = tr.X + (float)((mix + 1) / 2) * tr.Width; g.FillEllipse(Brushes.White, kx - 8, tr.Y - 4, 16, 16);
+            int gp = mix > 0 ? (int)Math.Round((1 - mix) * 100) : 100, cp = mix < 0 ? (int)Math.Round((1 + mix) * 100) : 100;
+            Text(g, Math.Abs(mix) < 0.03 ? "Balanced" : "G " + gp + " · C " + cp, 11, muted, new RectangleF(4, 60, 88, 22), StringAlignment.Center, StringAlignment.Center, false); return 250; }
+        string[] c; double vol, peak; bool mute; Color col;
+        if (name == "Master") { string[] mp = G(au, "master", "1|0").Split('|'); vol = D(mp[0]); mute = mp.Length > 1 && mp[1] == "1"; peak = 0; foreach (string[] x in auCh) if (x.Length > 4) peak = Math.Max(peak, D(x[4])); col = Color.FromArgb(147, 75, 255); }
+        else { c = Chan(name); if (c == null) { Glass(g, live, acc, false); Text(g, name + "\n(no channel)", 10, muted, new RectangleF(4, 4, 88, 88), StringAlignment.Center, StringAlignment.Center, true); return 1000; }
+            vol = D(c[2]); mute = c[3] == "1"; peak = D(c[4]); col = Hex(c[1], acc); }
+        if (op == "up" || op == "down") {
+            Glass(g, live, col, false);
+            using (Pen pen = new Pen(white, 5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) { float cx = 48, cy = 30;
+                if (op == "up") g.DrawLines(pen, new[] { new PointF(cx - 14, cy + 7), new PointF(cx, cy - 7), new PointF(cx + 14, cy + 7) }); else g.DrawLines(pen, new[] { new PointF(cx - 14, cy - 7), new PointF(cx, cy + 7), new PointF(cx + 14, cy - 7) }); }
+            Text(g, name, 11, Color.FromArgb(255, col), new RectangleF(4, 46, 88, 18), StringAlignment.Center, StringAlignment.Center, true);
+            Text(g, mute ? "muted" : (int)Math.Round(vol * 100) + "%", 12, white, new RectangleF(4, 64, 88, 20), StringAlignment.Center, StringAlignment.Center, true); return 250; }
+        // channel tile: name, big level, live meter; tap = mute
+        Glass(g, live, Color.FromArgb(255, 90, 106), mute);
+        Bitmap ic = Icon("ch-" + name.ToLowerInvariant(), theme) ?? Load(Path.Combine(AudioDir, "art", "ch-" + name.ToLowerInvariant() + ".png"));
+        if (ic != null) { using (GraphicsPath p = Round(new RectangleF(10, 10, 28, 28), 7)) using (SolidBrush b = new SolidBrush(Color.FromArgb(110, col))) g.FillPath(b, p); IconAt(g, ic, new RectangleF(12, 12, 24, 24), false); }
+        Text(g, name, 11.5f, Color.FromArgb(255, col), new RectangleF(ic != null ? 40 : 8, 12, ic != null ? 50 : 80, 24), ic != null ? StringAlignment.Near : StringAlignment.Center, StringAlignment.Center, true);
+        Text(g, mute ? "MUTED" : ((int)Math.Round(vol * 100)).ToString(), mute ? 15 : 24, mute ? Color.FromArgb(255, 90, 106) : white, new RectangleF(4, 38, 72, 34), StringAlignment.Center, StringAlignment.Center, true);
+        Bar(g, new RectangleF(78, 14, 8, 68), mute ? 0 : peak * vol, col, true);
+        Bar(g, new RectangleF(12, 76, 60, 5), vol, Color.FromArgb(200, col), false);
+        return 80;
+    }
+
+    static int PaintStatus(Graphics g, DAction a, bool live, string theme, Color acc) {
+        string f = Set(a, "field", "water"); Color white = Color.FromArgb(245, 243, 255), muted = Color.FromArgb(190, 186, 210);
+        string big = "–", label = f, icon = "sys"; bool on = false; double meter = -1; Color mc = acc;
+        switch (f) {
+            case "water": { double w = D(G(status, "water_est_c", "0")); big = w.ToString("0.0", IC) + "°"; label = "water"; icon = "water"; meter = (w - 25) / 20; mc = w > 40 ? Color.FromArgb(255, 90, 106) : w > 36 ? Color.FromArgb(246, 199, 95) : acc; break; }
+            case "cpu": { double v = D(G(status, "cpu_c", "0")); big = v.ToString("0", IC) + "°"; label = "CPU " + G(status, "cpu_w", "?") + " W"; icon = "sys"; meter = v / 95; break; }
+            case "gpu": { double v = D(G(status, "gpu_c", "0")); big = v.ToString("0", IC) + "°"; label = "GPU " + G(status, "gpu_w", "?") + " W"; icon = "rgb"; meter = v / 90; break; }
+            case "load": { double v = D(G(status, "load_w", "0")); big = v.ToString("0", IC); label = "watts"; icon = "power"; meter = v / 700; break; }
+            case "tdarr": { on = G(tray, "tdarr", "0") == "1"; big = on ? "On" : "Off"; label = "Tdarr"; icon = "tdarr"; break; }
+            case "build": { on = G(tray, "builder", "0") == "1"; big = on ? "On" : "Off"; label = "Builder"; icon = "build"; break; }
+            case "state": { big = Presence("label"); if (big.Length > 14) big = Presence("state"); label = "node"; icon = "dashboard"; on = Presence("accepts_work") == "true"; break; }
+            case "battery": { double b = D(G(au, "battery", "-1")); big = b < 0 ? "–" : b.ToString("0", IC) + "%"; label = "headset"; icon = "media"; meter = b < 0 ? -1 : b / 100; mc = b >= 0 && b < 25 ? Color.FromArgb(255, 90, 106) : acc; break; }
+            case "clock": { big = DateTime.Now.ToString("h:mm", IC); label = DateTime.Now.ToString("ddd d MMM", IC); icon = ""; break; }
+            case "scene": { string n = CurScene; foreach (string[] s in Scenes) if (s[0] == n) n = s[1]; big = ""; label = n; icon = "palette"; break; }
+        }
+        Glass(g, live, acc, on);
+        Bitmap ic = Icon(icon, theme); if (ic != null) IconAt(g, ic, new RectangleF(10, 10, 22, 22), false);
+        Text(g, label, 10.5f, muted, new RectangleF(ic != null ? 34 : 6, 10, ic != null ? 56 : 84, 22), ic != null ? StringAlignment.Near : StringAlignment.Center, StringAlignment.Center, false);
+        Text(g, big, big.Length > 6 ? 13 : 24, white, new RectangleF(4, 34, 88, 36), StringAlignment.Center, StringAlignment.Center, true);
+        if (meter >= 0) Bar(g, new RectangleF(12, 76, 72, 6), meter, mc, false);
+        return f == "clock" ? 5000 : 1000;
+    }
+}

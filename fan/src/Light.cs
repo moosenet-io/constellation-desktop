@@ -1,4 +1,4 @@
-// MooseNet Light - our own RGB engine (replaces SignalRGB). C# 5, in-box csc, HidSharp (ships with LibreHardwareMonitor).
+﻿// MooseNet Light - our own RGB engine (replaces SignalRGB). C# 5, in-box csc, HidSharp (ships with LibreHardwareMonitor).
 // Devices (v1): Gigabyte IT5711 motherboard controller (static zones + 3 ARGB headers incl. the CPU block),
 //               Razer via Chroma SDK REST (cooperative session), SteelSeries via GameSense (cooperative "game").
 // Gated OFF (need a supervised first test): GPU (NVAPI I2C 0x64) and RAM (SMBus 0x19/0x1B).
@@ -35,7 +35,7 @@ class Frame {
     public Rgb[][] Argb = { new Rgb[120], new Rgb[120], new Rgb[120] };
     public Rgb Razer, Keyboard, Mouse;
     public Rgb[][] Ram = { new Rgb[10], new Rgb[10] }; public Rgb RamFallback;
-    public Rgb Gpu; public Rgb[] KbGrid = new Rgb[132]; public Rgb[] PadGrid = new Rgb[20]; public Rgb[] MouseZ = new Rgb[12];
+    public Rgb Gpu; public Rgb[] DeckGrid = new Rgb[DeckCanvas.W * DeckCanvas.H]; public Rgb[] KbGrid = new Rgb[132]; public Rgb[] PadGrid = new Rgb[20]; public Rgb[] MouseZ = new Rgb[12];
     public string Key() {
         StringBuilder sb = new StringBuilder();
         foreach (Rgb c in Zones) sb.Append(c);
@@ -423,6 +423,9 @@ static class Scenes {
         f.Gpu = Col(s, pal, a, sp, t, L.GpuX, L.GpuY).Scale(k);
         for (int r = 0; r < 6; r++) for (int c = 0; c < 22; c++) { double[] p = L.Key(r, c); f.KbGrid[r * 22 + c] = Col(s, pal, a, sp, t, p[0], p[1]).Scale(k); }
         for (int r = 0; r < 4; r++) for (int c = 0; c < 5; c++) { double[] p = L.Pad(r, c); f.PadGrid[r * 5 + c] = Col(s, pal, a, sp, t, p[0], p[1]).Scale(k); }
+        for (int r = 0; r < DeckCanvas.H; r++) for (int c = 0; c < DeckCanvas.W; c++) {   // Stream Deck surface (6 x 6 cells per key)
+            double x = L.DeckR[0] + (L.DeckR[2] - L.DeckR[0]) * (c + 0.5) / DeckCanvas.W, y = L.DeckR[1] + (L.DeckR[3] - L.DeckR[1]) * (r + 0.5) / DeckCanvas.H;
+            f.DeckGrid[r * DeckCanvas.W + c] = Col(s, pal, a, sp, t, x, y).Scale(master > 0 ? Math.Min(1.0, k / master) : 0); }   // full strength: the LCD has its own brightness
         f.Keyboard = f.KbGrid[2 * 22 + 8]; f.Razer = f.PadGrid[7];
         f.Mouse = Col(s, pal, a, sp, t, L.MouseX, L.MouseY).Scale(k);
         for (int z = 0; z < 12; z++) f.MouseZ[z] = Col(s, pal, a, sp, t, L.MouseX - 4 + z * 0.7, L.MouseY - 6 + z * 1.1).Scale(k);   // multi-zone mice (Rival 5 strip)
@@ -437,7 +440,7 @@ class Layout {
     public double[][] ArgbLine = { new double[] { 70, 30, 150, 30 }, new double[] { 70, 60, 150, 60 }, new double[] { 70, 90, 150, 90 } };
     public double[][] RamCol = { new double[] { 112, 35, 75 }, new double[] { 120, 35, 75 } };
     public double GpuX = 105, GpuY = 125, ZoneX = 125, ZoneY = 105, MouseX = 312, MouseY = 178;
-    public double[] Kb = { 180, 150, 300, 190 }, PadR = { 150, 150, 175, 190 };
+    public double[] Kb = { 180, 150, 300, 190 }, PadR = { 150, 150, 175, 190 }, DeckR = { 196, 100, 270, 138 };   // deck: Stream Deck XL on the desk, behind the keyboard
     public double[][] ArgbPts = new double[3][];   // optional explicit per-LED points (from camera calibration)
     // calibrated LED rings (fan ring, CPU block) are small on the canvas; spread each ring about its own centre so the
     // LEDs sample different parts of the motion. Rings = runs of consecutive LEDs less than 9 units apart.
@@ -475,7 +478,7 @@ class Layout {
                 else if (w[0] == "gpu") { L.GpuX = n[0]; L.GpuY = n[1]; }
                 else if (w[0] == "zones") { L.ZoneX = n[0]; L.ZoneY = n[1]; }
                 else if (w[0] == "mouse") { L.MouseX = n[0]; L.MouseY = n[1]; }
-                else if (w[0] == "kb") L.Kb = n; else if (w[0] == "pad") L.PadR = n;
+                else if (w[0] == "deck") L.DeckR = n; else if (w[0] == "kb") L.Kb = n; else if (w[0] == "pad") L.PadR = n;
             }
             Current = L; loaded = File.GetLastWriteTimeUtc(f); Log.W("layout loaded");
         } catch (Exception e) { Log.W("layout: " + e.Message); }
@@ -581,7 +584,7 @@ static class LightMain {
         GpuDev gpu = new GpuDev(); if (G(Kv(ctl), "gpu", "1") == "1") gpu.Open();
         DateTime t0 = DateTime.Now, lastOpen = DateTime.Now, lastLoad = DateTime.Now, lastGameCheck = DateTime.MinValue, eventUntil = DateTime.MinValue;
         string pjCache = ""; DateTime pjAt = DateTime.MinValue, frameAt = DateTime.Now;
-        Worker wGb = new Worker("mobo", 25), wRz = new Worker("razer", 16), wSs = new Worker("steelseries", 33), wRam = new Worker("ram", 50), wGpu = new Worker("gpu", 50), wKb = new Worker("apex", 16);
+        Worker wGb = new Worker("mobo", 25), wRz = new Worker("razer", 16), wSs = new Worker("steelseries", 33), wRam = new Worker("ram", 50), wGpu = new Worker("gpu", 50), wKb = new Worker("apex", 16), wDeck = new Worker("deck", 40);
         string lastKey = "", lastMode = "", eventScene = "", lastState = "", gameScene = ""; bool released = false, wasGame = false, deckDark = false; DateTime deckAt = DateTime.MinValue;
         while (true) {
             Dictionary<string, string> c = Kv(ctl);
@@ -615,6 +618,10 @@ static class LightMain {
             if (mode == "fan-emergency") master = Math.Max(master, 0.5);
             double t = (DateTime.Now - t0).TotalSeconds;
             Frame f = Scenes.Build(sc, pal, t, master, G(c, "anim", "1") == "1");
+            { Frame fd = f; string sid = scene, md = mode; Rgb[] pp = pal; wDeck.Post(delegate {
+                byte[] buf = new byte[DeckCanvas.W * DeckCanvas.H * 3]; for (int i = 0; i < fd.DeckGrid.Length; i++) { buf[i * 3] = fd.DeckGrid[i].R; buf[i * 3 + 1] = fd.DeckGrid[i].G; buf[i * 3 + 2] = fd.DeckGrid[i].B; }
+                string ph = ""; for (int i = 1; i < pp.Length && i < 4; i++) ph += (i > 1 ? "," : "") + string.Format("{0:X2}{1:X2}{2:X2}", pp[i].R, pp[i].G, pp[i].B);
+                DeckCanvas.Publish(buf, sid, md, ph); }); }
             string key = f.Key();
             if (key != lastKey) {
                 if (!gb.Ok && (DateTime.Now - lastOpen).TotalSeconds > 60) { lastOpen = DateTime.Now; gb.Open(); }
