@@ -301,7 +301,7 @@ VIBES = [('Focus', 'deep focus', 'cobalt-quiet', 'ocean', '◎'), ('Chill', 'chi
          ('Liquid DnB', 'liquid drum and bass', 'spark-branches', 'neon', '♒'), ('Indie', 'indie chill', 'deep-garden', 'forest', '♪'), ('Classical', 'classical focus', 'cobalt-quiet', 'ocean', '𝄞')]
 vk = {'0,0': back(), '1,0': label('Moods', 'music + lights + room', 'palette'), '2,0': sp('now'), '3,0': sp('next'), '4,0': sp('albumlights'), '5,0': hue('sync', 'all', label='Sync PC'), '6,0': sp('like'), '7,0': home()}
 for i, (lb, q, sc, hm, ic) in enumerate(VIBES): vk['%d,%d' % (i % 8, 1 + i // 8)] = sp('vibe', label=lb, q=q, scene=sc, hue=hm, icon=ic, sub='music · PC · Hue')
-page('sp-moods', 'Moods', vk)
+page('sp-moods', 'Music moods', vk)
 HOLS = [('Christmas', 'christmas hits', 'ember-respite', 'holiday', '❄'), ('Xmas Classics', 'christmas classics', 'ember-respite', 'holiday', '★'), ('Lo-fi Xmas', 'lofi christmas', 'glacier-ink', 'holiday', '☃'),
         ('Xmas Jazz', 'christmas jazz', 'ember-respite', 'ember', '♫'), ('Winter', 'winter chill', 'glacier-ink', 'ocean', '❅'), ('New Year', 'new years eve party', 'bloom-rings', 'neon', '✺'),
         ('Valentine', 'valentines day love songs', 'orchid-shade', 'valentine', '♥'), ('St Patrick', 'st patricks day', 'verdant-hush', 'forest', '☘'), ('Spring', 'spring vibes', 'deep-garden', 'forest', '✿'),
@@ -330,6 +330,40 @@ page('sp-more', 'More', {
 pages['home'][1]['7,3'] = out('toggle')
 ak2 = pages['audio'][1]; ak2['6,2'] = out('headset'); ak2['7,2'] = out('speakers'); ak2['6,3'] = out('split'); ak2['7,3'] = folder('music', 'Music', 'play')
 pages['games'][1]['6,3'] = out('toggle')
+
+
+# ================= v3: Streamlabs (net.moosenet.stream) =================
+def st(op, **kw): kw['op'] = op; return N('net.moosenet.stream', **kw)
+def scn(name, label=None): return st('scene', scene=name, **({'label': label} if label else {}))
+page('stream', 'Stream', {
+    '0,0': back(), '1,0': st('status'), '2,0': st('live'), '3,0': st('record'), '4,0': st('replay'), '5,0': st('studio'), '6,0': st('transition'), '7,0': home(),
+    '0,1': scn('Starting Soon'), '1,1': scn('MSFS Gameplay'), '2,1': scn('MSFS Cam Off'), '3,1': scn('Factorio Gameplay'), '4,1': scn('Factorio Cam Off'), '5,1': scn('RimWorld Gameplay'), '6,1': scn('RimWorld Cam Off'), '7,1': scn('Just Chatting'),
+    '0,2': scn('Be Right Back'), '1,2': scn('Ending'), '2,2': st('mute', source='Mic/Aux', label='Stream mic'), '3,2': st('mute', source='Desktop Audio', label='Desktop audio'),
+    '4,2': folder('stream-msfs', 'MSFS show', 'game'), '5,2': folder('stream-factorio', 'Factorio show', 'build'), '6,2': folder('stream-rimworld', 'RimWorld show', 'gamepad'), '7,2': folder('stream-setup', 'Setup', 'settings'),
+    '0,3': audio('mic'), '1,3': audio('channel', 'Game'), '2,3': audio('channel', 'Chat'), '3,3': audio('channel', 'Media'), '4,3': sp('now'), '5,3': scene('game-launch', 'Hype lights'),
+    '6,3': copy_of(HOME, '6,0'), '7,3': out('toggle'),
+}, [home_dir])
+def show(name, title, game, sc_live, sc_off, pc_scene, pc_scene2, hue_mood, vibe):
+    page(name, title, {
+        '0,0': back(), '1,0': st('status'), '2,0': st('live'), '3,0': st('record'), '4,0': st('replay'), '5,0': mode('game'), '6,0': st('transition'), '7,0': home(),
+        '0,1': scn('Starting Soon'), '1,1': scn(sc_live, 'Gameplay'), '2,1': scn(sc_off, 'Cam off'), '3,1': scn('Just Chatting'), '4,1': scn('Be Right Back'), '5,1': scn('Ending'),
+        '6,1': st('mute', source='Mic/Aux', label='Stream mic'), '7,1': st('mute', source='Desktop Audio', label='Desktop'),
+        '0,2': scene(pc_scene), '1,2': scene(pc_scene2), '2,2': hue('mood', 'all', hue_mood, 'Room ' + hue_mood), '3,2': hue('routine', 'all', 'movie', 'Room dim'),
+        '4,2': sp('vibe', label=vibe[0], q=vibe[1], scene=pc_scene, hue=hue_mood, icon=vibe[2], sub='stream music'), '5,2': sp('now'), '6,2': sp('next'), '7,2': st('overlay', page='frame-' + game + '.html', label='Preview'),
+        '0,3': audio('mic'), '1,3': audio('channel', 'Game'), '2,3': audio('up', 'Game'), '3,3': audio('down', 'Game'), '4,3': audio('channel', 'Chat'), '5,3': audio('channel', 'Media'), '6,3': copy_of(HOME, '6,0'), '7,3': out('toggle'),
+    }, [home_dir])
+show('stream-msfs', 'MSFS show', 'msfs', 'MSFS Gameplay', 'MSFS Cam Off', 'sim-flight-calm', 'sky-drift', 'ocean', ('Flight music', 'flight sim ambient', '✈'))
+show('stream-factorio', 'Factorio show', 'factorio', 'Factorio Gameplay', 'Factorio Cam Off', 'lane-packets', 'hex-relay', 'ember', ('Factory beats', 'factorio soundtrack electronic', '⚙'))
+show('stream-rimworld', 'RimWorld show', 'rimworld', 'RimWorld Gameplay', 'RimWorld Cam Off', 'strategy-colony', 'deep-garden', 'colony', ('Colony music', 'rimworld soundtrack', '♜'))
+page('stream-setup', 'Stream setup', {
+    '0,0': back(), '1,0': st('connect'), '2,0': st('launch'), '3,0': st('build'), '4,0': st('collection', name='MooseNet Live'), '5,0': st('collection', name='MSFS + Rimworld'), '6,0': st('studio'), '7,0': home(),
+    '0,1': st('overlay', page='starting.html?min=5', label='Starting'), '1,1': st('overlay', page='brb.html', label='BRB'), '2,1': st('overlay', page='ending.html', label='Ending'),
+    '3,1': st('overlay', page='frame-msfs.html', label='MSFS frame'), '4,1': st('overlay', page='frame-factorio.html', label='Factorio frame'), '5,1': st('overlay', page='frame-rimworld.html', label='RimWorld frame'),
+    '6,1': st('overlay', page='nowplaying.html', label='Now playing'), '7,1': st('overlay', page='pcstats.html', label='PC stats'),
+    '0,2': copy_of(HOME, '2,0'), '1,2': copy_of(HOME, '2,1'), '2,2': copy_of(HOME, '2,2'), '3,2': copy_of(HOME, '2,3'), '4,2': copy_of(HOME, '3,3'), '5,2': copy_of(HOME, '4,3'),
+    '0,3': label('Classic', 'old Streamlabs keys (row 3)', 'widget'),
+}, [home_dir])
+pages['games'][1]['7,1'] = folder('stream', 'Stream', 'widget')
 
 # ---------------- write ----------------
 root = os.path.join(OUT, PROFILE + '.sdProfile')
