@@ -157,6 +157,55 @@ static partial class StreamNative {
             Go("Concorde Cabin", newMach2 ? "MACH 2" : manual ? "deck" : "interlude"); }
     }
 
+    // ================= fit game captures to the 1920x1080 canvas (ultrawide 3440x1440 -> letterbox "fit" or centre-crop "fill") =================
+    public static void FitCaptures(string mode) {
+        try {
+            if (!Ensure()) { Note("fit: not connected"); return; }
+            System.Collections.ArrayList scenes = CallRaw("getScenes", "ScenesService", null) as System.Collections.ArrayList ?? new System.Collections.ArrayList();
+            foreach (object sc in scenes) {
+                System.Collections.ArrayList items = CallRaw("getItems", "Scene[\"" + S(sc, "id") + "\"]", null) as System.Collections.ArrayList ?? new System.Collections.ArrayList();
+                foreach (object it in items) {
+                    string srcId = S(it, "sourceId"); object m = CallRaw("getModel", "Source[\"" + srcId + "\"]", null);
+                    if (S(m, "type") != "game_capture") continue;
+                    double w = 0, h = 0; double.TryParse(S(m, "width"), NumberStyles.Float, CultureInfo.InvariantCulture, out w); double.TryParse(S(m, "height"), NumberStyles.Float, CultureInfo.InvariantCulture, out h);
+                    if (w < 100 || h < 100) { w = CfgD("game_w", 3440); h = CfgD("game_h", 1440); }   // not capturing right now: assume the ultrawide
+                    double k = mode == "fill" ? Math.Max(1920 / w, 1080 / h) : Math.Min(1920 / w, 1080 / h);
+                    double x = (1920 - w * k) / 2, y = (1080 - h * k) / 2;
+                    string res = "SceneItem[\"" + S(it, "sceneId") + "\",\"" + S(it, "sceneItemId") + "\",\"" + srcId + "\"]";
+                    CallRaw("setTransform", res, new object[] { new Dictionary<string, object> { { "position", new Dictionary<string, object> { { "x", Math.Round(x) }, { "y", Math.Round(y) } } }, { "scale", new Dictionary<string, object> { { "x", k }, { "y", k } } } } });
+                    Note("fit " + mode + ": " + S(sc, "name") + " / " + S(m, "name") + " " + w + "x" + h + " -> scale " + k.ToString("0.000", CultureInfo.InvariantCulture));
+                }
+            }
+            Note("FIT OK " + mode);
+        } catch (Exception e) { Note("fit failed: " + e.Message); }
+    }
+
+    // ================= generic game scenes ("<Name> Gameplay" + "<Name> Cam Off"), trigger state\stream-game.txt = Name|exe =================
+    public static void BuildGame(string name, string exe) {
+        try {
+            if (!Ensure()) { Note("game: not connected"); return; }
+            if (S(CallRaw("activeCollection", "SceneCollectionsService", null), "name") != "MooseNet Live") { Note("game: load MooseNet Live first"); return; }
+            System.Collections.ArrayList existing = CallRaw("getScenes", "ScenesService", null) as System.Collections.ArrayList ?? new System.Collections.ArrayList();
+            Func<string, string> sourceId = n => { System.Collections.ArrayList all = CallRaw("getSources", "SourcesService", null) as System.Collections.ArrayList; object so = all == null ? null : all.Cast<object>().FirstOrDefault(x => S(x, "name") == n); return so == null ? "" : S(so, "sourceId"); };
+            foreach (bool cam in new[] { true, false }) {
+                string sn = name + (cam ? " Gameplay" : " Cam Off"); if (existing.Cast<object>().Any(x => S(x, "name") == sn)) { Note("game: " + sn + " exists"); continue; }
+                string sid = S(CallRaw("createScene", "ScenesService", new object[] { sn }), "id"); Note("scene " + sn);
+                string cap = sourceId(name + " capture");
+                if (cap == "") CallRaw("createAndAddSource", "Scene[\"" + sid + "\"]", new object[] { name + " capture", "game_capture", new Dictionary<string, object> { { "capture_mode", "window" }, { "window", name + ":UnrealWindow:" + exe }, { "priority", 2 } } });
+                else CallRaw("addSource", "Scene[\"" + sid + "\"]", new object[] { cap });
+                Note("  + " + name + " capture");
+                string sb = sourceId("Session bar"); if (sb != "") CallRaw("addSource", "Scene[\"" + sid + "\"]", new object[] { sb });
+                if (cam) { string c = sourceId("Camera (MSFS)"); if (c != "") { object it = CallRaw("addSource", "Scene[\"" + sid + "\"]", new object[] { c }); string res = "SceneItem[\"" + S(it, "sceneId") + "\",\"" + S(it, "sceneItemId") + "\",\"" + S(it, "sourceId") + "\"]";
+                    CallRaw("setTransform", res, new object[] { new Dictionary<string, object> { { "position", new Dictionary<string, object> { { "x", 1416 }, { "y", 786 } } }, { "scale", new Dictionary<string, object> { { "x", 0.25 }, { "y", 0.25 } } } } }); Note("  + camera (shared)"); } }
+                // VOD track: the game's own audio on track 2 only
+                string vn = "VOD: " + name; string v = sourceId(vn); object vi = v != "" ? CallRaw("addSource", "Scene[\"" + sid + "\"]", new object[] { v }) : CallRaw("createAndAddSource", "Scene[\"" + sid + "\"]", new object[] { vn, "wasapi_process_output_capture", new Dictionary<string, object> { { "window", name + ":UnrealWindow:" + exe }, { "priority", 2 } } });
+                string vsid = S(vi, "sourceId"); if (vsid != "") CallRaw("setSettings", "AudioSource[\"" + vsid + "\"]", new object[] { new Dictionary<string, object> { { "audioMixers", 2 } } });
+                string d = sourceId("VOD: Discord"); if (d != "") CallRaw("addSource", "Scene[\"" + sid + "\"]", new object[] { d });
+            }
+            FixCameras(); Note("GAME OK " + name);
+        } catch (Exception e) { Note("game failed: " + e.Message); }
+    }
+
     // ================= Concorde scene builder (idempotent: only missing scenes are created) =================
     public static void BuildConcorde() {
         try {

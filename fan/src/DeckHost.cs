@@ -765,6 +765,8 @@ static class DeckHost {
                 // profile picked in the tray panel
                 try { string wantProf = File.Exists(Path.Combine(Root, "state", "deck-profile.txt")) ? File.ReadAllText(Path.Combine(Root, "state", "deck-profile.txt")).Trim() : "";
                       if (wantProf != "" && wantProf != lastPick) { lastPick = wantProf; DProfile wp = profiles.Values.FirstOrDefault(pr => string.Equals(pr.Name, wantProf, StringComparison.OrdinalIgnoreCase)); if (wp != null) { folderStack.Clear(); Show(wp, First(wp)); } } } catch (Exception) { }
+                try { string ft = Path.Combine(Root, "state", "stream-fit"); if (File.Exists(ft) && StreamNative.Connected) { string fm = File.ReadAllText(ft).Trim(); File.Delete(ft); ThreadPool.QueueUserWorkItem(delegate { StreamNative.FitCaptures(fm == "fill" ? "fill" : "fit"); }); } } catch (Exception) { }
+                try { string gt = Path.Combine(Root, "state", "stream-game.txt"); if (File.Exists(gt) && StreamNative.Connected) { string[] gp = File.ReadAllText(gt).Trim().Split('|'); File.Delete(gt); if (gp.Length == 2) ThreadPool.QueueUserWorkItem(delegate { StreamNative.BuildGame(gp[0], gp[1]); }); } } catch (Exception) { }
                 try { string ct = Path.Combine(Root, "state", "stream-concorde"); if (File.Exists(ct)) { File.Delete(ct); ThreadPool.QueueUserWorkItem(delegate { StreamNative.BuildConcorde(); }); } } catch (Exception) { }
                 try { if ((DateTime.Now - flightCheck).TotalSeconds > 15) { flightCheck = DateTime.Now; string fx = Path.Combine(Root, "bin", "simconnect", "MooseNetFlight.exe");
                         string cx = Path.Combine(Root, "bin", "webview2", "MooseNetConstellation.exe");

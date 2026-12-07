@@ -15,6 +15,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 
 static partial class StreamNative {
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     public static string FanRoot = "";
     static JavaScriptSerializer Js = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
     static string TokenFile { get { return Path.Combine(FanRoot, "state", "streamlabs.txt"); } }
@@ -180,6 +181,8 @@ static partial class StreamNative {
                 case "desk": { string act = Set(a, "action", ""), seat = Set(a, "seat", ""); string res = DeskPress(act, seat); deskResult[act + "|" + seat] = res; ok = res != "" && !res.Contains("not") && !res.Contains("fail") && !res.Contains("error"); a.Flash = DateTime.Now; a.FlashOk = ok; return; }
                 case "local": { LocalOp(Set(a, "op2", "")); a.Flash = DateTime.Now; a.FlashOk = true; return; }
                 case "peek": OpenConstPeek(); return;
+                case "fit": { string m = Set(a, "mode", "fit"); ThreadPool.QueueUserWorkItem(delegate { FitCaptures(m); }); a.Flash = DateTime.Now; a.FlashOk = true; return; }
+                case "hdr": { keybd_event(0x5B, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x42, 0, 0, UIntPtr.Zero); keybd_event(0x42, 0, 2, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); keybd_event(0x5B, 0, 2, UIntPtr.Zero); a.Flash = DateTime.Now; a.FlashOk = true; return; }   // Win+Alt+B: Windows HDR on/off
                 case "director": DirectorOn = !DirectorOn; break;
                 case "concorde": ThreadPool.QueueUserWorkItem(delegate { BuildConcorde(); }); return;
                 case "simbrief": simbriefAt = DateTime.MinValue; FetchSimBrief(); break;
@@ -207,7 +210,9 @@ static partial class StreamNative {
     }
     public static void FixCameras() {   // one webcam, several sources: each releases the device when its scene is not showing
         try { if (!Ensure()) return; System.Collections.ArrayList src = CallRaw("getSources", "SourcesService", null) as System.Collections.ArrayList; if (src == null) return;
-            foreach (object o in src) if (S(o, "type") == "dshow_input") { CallRaw("updateSettings", "Source[\"" + S(o, "sourceId") + "\"]", new object[] { new Dictionary<string, object> { { "deactivate_when_not_showing", true } } }); Note("camera released when hidden: " + S(o, "name")); }
+            string camId = ""; try { camId = File.ReadAllText(Path.Combine(FanRoot, "state", "camera-id.txt")).Trim(); } catch (Exception) { }   // current device path (USB instance changes when the camera moves port)
+            foreach (object o in src) if (S(o, "type") == "dshow_input") { var st = new Dictionary<string, object> { { "deactivate_when_not_showing", true } }; if (camId != "") st["video_device_id"] = camId;
+                CallRaw("updateSettings", "Source[\"" + S(o, "sourceId") + "\"]", new object[] { st }); Note("camera released when hidden: " + S(o, "name")); }
         } catch (Exception e) { Note("fixcam: " + e.Message); }
     }
     // Twitch VOD track (track 2) without Spotify: Desktop Audio -> track 1 only (live mix), mic -> tracks 1+2,
