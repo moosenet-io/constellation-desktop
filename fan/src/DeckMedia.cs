@@ -206,4 +206,46 @@ static class DeckMedia {
                 else { g.DrawLine(pen, cx + s * 0.12f, cy, cx + s * 0.48f, cy); if (kind == "volup") g.DrawLine(pen, cx + s * 0.3f, cy - s * 0.18f, cx + s * 0.3f, cy + s * 0.18f); } }
         }
     }
+
+    // ================= STREAMLABS =================
+    public static int PaintStream(Graphics g, DAction a, bool live, Color acc) {
+        string op = Set(a, "op", "status"); Color red = Color.FromArgb(255, 59, 72), purple = Color.FromArgb(145, 70, 255);
+        if (!StreamNative.HasToken && op != "launch" && op != "overlay") { Glass(g, live, purple, false); Text(g, "◉", 24, purple, new RectangleF(4, 6, 88, 40), StringAlignment.Center, false); TextC(g, "Connect", 12, White, 48, 18, true); TextC(g, "Streamlabs", 9, Muted, 66, 14, false); return 2000; }
+        switch (op) {
+            case "status": {
+                bool on = StreamNative.Live; Glass(g, live, on ? red : purple, on);
+                if (!StreamNative.Connected) { TextC(g, System.Diagnostics.Process.GetProcessesByName("Streamlabs OBS").Length == 0 ? "Launch" : "Connecting", 12, White, 22, 20, true); TextC(g, "Streamlabs", 10, Muted, 44, 16, false); TextC(g, StreamNative.Status, 8, acc, 62, 24, false); return 1500; }
+                using (SolidBrush b = new SolidBrush(on ? red : Color.FromArgb(90, 90, 100))) g.FillEllipse(b, 16, 16, 12, 12);
+                Text(g, on ? "LIVE" : "OFFLINE", 13, on ? red : Muted, new RectangleF(32, 10, 60, 24), StringAlignment.Near, true);
+                TextC(g, on ? Up(DateTime.Now - StreamNative.LiveSince) : "Twitch", on ? 18 : 12, White, 36, 26, true); TextC(g, StreamNative.Collection, 8.5f, Muted, 66, 16, false); return 1000; }
+            case "live": { bool on = StreamNative.Live; Glass(g, live, red, on); Text(g, "◉", 26, on ? red : White, new RectangleF(4, 6, 88, 40), StringAlignment.Center, false);
+                TextC(g, on ? "End stream" : "Go live", 12.5f, White, 50, 20, true); TextC(g, on ? Up(DateTime.Now - StreamNative.LiveSince) : "hold steady", 9, on ? red : Muted, 70, 14, false); return 1000; }
+            case "record": { bool on = StreamNative.Recording; Glass(g, live, red, on); using (SolidBrush b = new SolidBrush(on ? red : White)) { if (on) g.FillRectangle(b, 38, 16, 20, 20); else g.FillEllipse(b, 37, 15, 22, 22); }
+                TextC(g, on ? "Stop rec" : "Record", 12.5f, White, 50, 20, true); TextC(g, on ? Up(DateTime.Now - StreamNative.RecSince) : "", 9, red, 70, 14, false); return 1000; }
+            case "replay": { bool on = StreamNative.ReplayOn; Glass(g, live, acc, on); Text(g, "↺", 26, on ? acc : White, new RectangleF(4, 6, 88, 40), StringAlignment.Center, false);
+                TextC(g, on ? "Save replay" : "Replay buffer", 11, White, 50, 20, true); TextC(g, on ? "buffer running" : "tap to start", 8.5f, on ? acc : Muted, 70, 14, false); return 1500; }
+            case "studio": { bool on = StreamNative.Studio; Glass(g, live, acc, on); Text(g, "⧉", 26, on ? acc : White, new RectangleF(4, 6, 88, 40), StringAlignment.Center, false); TextC(g, on ? "Studio on" : "Studio mode", 11.5f, White, 52, 20, true); return 1500; }
+            case "transition": { Glass(g, live, acc, false); Text(g, "⇢", 28, White, new RectangleF(4, 6, 88, 40), StringAlignment.Center, false); TextC(g, "Transition", 12, White, 52, 20, true); TextC(g, "preview → live", 8.5f, Muted, 70, 14, false); return 0; }
+            case "scene": { string sc = Set(a, "scene", ""); bool on = string.Equals(StreamNative.ActiveScene, sc, StringComparison.OrdinalIgnoreCase); bool exists = StreamNative.SceneList.Any(x => string.Equals(x[1], sc, StringComparison.OrdinalIgnoreCase));
+                string th = sc.StartsWith("MSFS") ? "msfs" : sc.StartsWith("Factorio") ? "factorio" : sc.StartsWith("RimWorld") ? "rimworld" : "moosenet";
+                Color tc = th == "msfs" ? Color.FromArgb(43, 231, 160) : th == "factorio" ? Color.FromArgb(245, 160, 40) : th == "rimworld" ? Color.FromArgb(200, 190, 120) : purple;
+                Glass(g, live, on ? red : tc, on);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(on ? 255 : 160, tc))) g.FillRectangle(b, 16, 14, 64, 4);
+                string glyph = sc.Contains("Cam Off") ? "▭" : sc.Contains("Gameplay") ? "▣" : sc.Contains("Chatting") ? "☺" : sc.Contains("Starting") ? "▶" : sc.Contains("Right Back") ? "⏸" : sc.Contains("Ending") ? "■" : "◇";
+                Text(g, glyph, 20, on ? White : tc, new RectangleF(4, 20, 88, 30), StringAlignment.Center, false);
+                Text(g, Set(a, "label", sc), 11, exists ? White : Muted, new RectangleF(6, 50, 84, 34), StringAlignment.Center, true);
+                if (on) TextC(g, StreamNative.Live ? "ON AIR" : "active", 8.5f, red, 80, 12, true); return 1000; }
+            case "mute": { string src = Set(a, "source", "Mic"); bool m; StreamNative.Muted.TryGetValue(src, out m); Glass(g, live, red, m);
+                Text(g, src.ToLowerInvariant().Contains("mic") ? "🎙" : "♪", 22, m ? red : White, new RectangleF(4, 8, 88, 36), StringAlignment.Center, false);
+                TextC(g, Set(a, "label", src), 11, White, 50, 18, true); TextC(g, m ? "muted on stream" : "on stream", 8.5f, m ? red : Muted, 68, 14, false); return 1000; }
+            case "visible": { Glass(g, live, acc, false); Text(g, "◐", 24, White, new RectangleF(4, 8, 88, 36), StringAlignment.Center, false); TextC(g, Set(a, "label", Set(a, "source", "")), 11, White, 50, 20, true); TextC(g, "show / hide", 8.5f, Muted, 70, 14, false); return 0; }
+            case "collection": { string n = Set(a, "name", "MooseNet Live"); bool on = StreamNative.Collection == n; Glass(g, live, acc, on); Text(g, "▤", 22, on ? acc : White, new RectangleF(4, 8, 88, 34), StringAlignment.Center, false); Text(g, n, 10.5f, White, new RectangleF(6, 44, 84, 34), StringAlignment.Center, true); TextC(g, on ? "active" : "load", 8.5f, on ? acc : Muted, 78, 12, false); return 1500; }
+            case "build": { Glass(g, live, acc, false); Text(g, "⚒", 24, White, new RectangleF(4, 8, 88, 36), StringAlignment.Center, false); TextC(g, "Build setup", 11.5f, White, 48, 20, true); TextC(g, "MooseNet Live", 8.5f, Muted, 68, 14, false); return 0; }
+            case "launch": { Glass(g, live, purple, false); Text(g, "▶", 24, purple, new RectangleF(4, 8, 88, 36), StringAlignment.Center, false); TextC(g, "Streamlabs", 12, White, 50, 20, true); TextC(g, "launch app", 8.5f, Muted, 70, 14, false); return 0; }
+            case "overlay": { Glass(g, live, acc, false); Text(g, "◫", 22, White, new RectangleF(4, 8, 88, 36), StringAlignment.Center, false); TextC(g, Set(a, "label", "Overlay"), 11, White, 50, 20, true); TextC(g, "preview", 8.5f, Muted, 70, 14, false); return 0; }
+            case "connect": { Glass(g, live, purple, false); TextC(g, "Streamlabs", 12, White, 30, 20, true); TextC(g, StreamNative.Connected ? "connected" : "connect", 9, StreamNative.Connected ? acc : Muted, 52, 16, false); return 2000; }
+        }
+        Glass(g, live, acc, false); TextC(g, op, 11, White, 30, 30, true); return 0;
+    }
+    static string Up(TimeSpan t) { if (t.TotalSeconds < 0) t = TimeSpan.Zero; return t.TotalHours >= 1 ? ((int)t.TotalHours) + ":" + t.Minutes.ToString("00") + ":" + t.Seconds.ToString("00") : t.Minutes + ":" + t.Seconds.ToString("00"); }
 }

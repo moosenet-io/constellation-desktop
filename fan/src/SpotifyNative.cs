@@ -1,4 +1,4 @@
-// Spotify, native: BarRaider's Spotify keys (com.barraider.spotify*) plus MooseNet Spotify keys (net.moosenet.spotify {op})
+﻿// Spotify, native: BarRaider's Spotify keys (com.barraider.spotify*) plus MooseNet Spotify keys (net.moosenet.spotify {op})
 // against the Spotify Web API, PKCE sign-in (client id only, no secret). Tokens in fan\state\spotify.txt (never logged).
 // Linking: tap any Spotify key while unlinked -> browser consent -> http://127.0.0.1:4219/callback. C# 5 only.
 using System;
@@ -27,7 +27,7 @@ static class SpotifyNative {
     // player state (polled)
     public static string Track = "", Artist = "", Album = "", TrackUri = "", ArtistUri = "", AlbumUri = "", ContextUri = "", DeviceName = "", Repeat = "off", UpNext = "", UpNextArtist = "";
     public static bool Playing, Shuffle, Liked; public static int Volume = -1, ProgressMs, DurationMs; public static DateTime ProgressAt = DateTime.Now;
-    public static Bitmap Art, ArtBig; public static Color[] ArtPal = new Color[0]; static string artFor = ""; static int lastVol = 50;
+    public static Bitmap Art, ArtBig; public static Color[] ArtPal = new Color[0]; static string artFor = ""; public static string ArtUrl { get { return artFor; } } static int lastVol = 50;
     public static bool AlbumLights; public static DateTime SleepAt = DateTime.MaxValue; public static bool SleepLights;
     public static List<string[]> Devices = new List<string[]>();   // id, name, type, active
 

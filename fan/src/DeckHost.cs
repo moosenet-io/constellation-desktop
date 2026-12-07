@@ -589,6 +589,7 @@ static class DeckHost {
         }
     }
     static void Run(DAction a, bool down, bool inRoutine) {
+        if (StreamNative.Handles(a)) { if (down) { StreamNative.Run(a); lock (pageLock) for (int k = 0; k < 32; k++) dirty[k] = true; } return; }
         if (SpotifyNative.Handles(a)) { if (down) { SpotifyNative.Run(a); lock (pageLock) for (int k = 0; k < 32; k++) dirty[k] = true; } return; }
         if (HueNative.Handles(a)) { if (down) { HueNative.Run(a); Dirty(a); lock (pageLock) for (int k = 0; k < 32; k++) dirty[k] = true; } return; }
         if (a.Uuid == "net.moosenet.folder") { if (down) { DPage pg; string pid = S(a.Settings, "page") ?? ""; if (curProf.Pages.TryGetValue(pid, out pg)) { folderStack.Push(cur); Show(curProf, pg); } } return; }
@@ -723,7 +724,7 @@ static class DeckHost {
     }
     static Mutex singleLock;
     static int Main(string[] args) {
-        DeckNative.FanRoot = Root; DeckNative.NodeRoot = Node; HueNative.FanRoot = Root; HueNative.NodeRoot = Node; SpotifyNative.FanRoot = Root; SpotifyNative.NodeRoot = Node;
+        DeckNative.FanRoot = Root; DeckNative.NodeRoot = Node; HueNative.FanRoot = Root; HueNative.NodeRoot = Node; SpotifyNative.FanRoot = Root; SpotifyNative.NodeRoot = Node; StreamNative.FanRoot = Root; StreamNative.PcStats = DeckNative.PcStats;
         bool mine; singleLock = new Mutex(true, @"Local\MooseNetDeckHost", out mine); if (!mine) return 3;   // one deck host per session
         bool force = Array.IndexOf(args, "--force") >= 0;
         bool first; Mutex single = new Mutex(true, "Global\\MooseNetDeck", out first); if (!first) return 3; GC.KeepAlive(single);
@@ -763,6 +764,7 @@ static class DeckHost {
                 // profile picked in the tray panel
                 try { string wantProf = File.Exists(Path.Combine(Root, "state", "deck-profile.txt")) ? File.ReadAllText(Path.Combine(Root, "state", "deck-profile.txt")).Trim() : "";
                       if (wantProf != "" && wantProf != lastPick) { lastPick = wantProf; DProfile wp = profiles.Values.FirstOrDefault(pr => string.Equals(pr.Name, wantProf, StringComparison.OrdinalIgnoreCase)); if (wp != null) { folderStack.Clear(); Show(wp, First(wp)); } } } catch (Exception) { }
+                try { string sb = Path.Combine(Root, "state", "stream-build"); if (File.Exists(sb)) { File.Delete(sb); ThreadPool.QueueUserWorkItem(delegate { StreamNative.Build(); }); } } catch (Exception) { }
                 try { string sl = Path.Combine(Root, "state", "spotify-link"); if (File.Exists(sl)) { File.Delete(sl); SpotifyNative.StartLink(); } } catch (Exception) { }
                 // page picked by name (state\deck-page.txt, one-shot): tray / tooling jump to e.g. "Music"
                 try { string pf = Path.Combine(Root, "state", "deck-page.txt"); if (File.Exists(pf)) { string wantPg = File.ReadAllText(pf).Trim(); File.Delete(pf);
@@ -780,7 +782,7 @@ static class DeckHost {
                 }
             }
             // render dirty + animated keys
-            PullCanvas(); SpotifyNative.Poll(); HueNative.Poll(); HueNative.SyncTick(); DateTime rs = DateTime.Now; int sentN = 0;
+            PullCanvas(); SpotifyNative.Poll(); HueNative.Poll(); HueNative.SyncTick(); StreamNative.Poll(); DateTime rs = DateTime.Now; int sentN = 0;
             DPage page; lock (pageLock) page = cur;
             for (int k = 0; k < 32; k++) {
                 DAction a = page.Keys[k];

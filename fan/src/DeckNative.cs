@@ -26,6 +26,11 @@ static class DeckNative {
     static string St(string f) { return Path.Combine(FanRoot, "state", f); }
     static string Ctl(string f) { return Path.Combine(NodeRoot, "ops", "control", f); }
     static readonly CultureInfo IC = CultureInfo.InvariantCulture;
+    public static Dictionary<string, object> PcStats() {   // for the stream overlays' live.json
+        Refresh(); Dictionary<string, object> d = new Dictionary<string, object>();
+        d["water_c"] = D(G(status, "water_est_c", "0")); d["cpu_c"] = D(G(status, "cpu_c", "0")); d["gpu_c"] = D(G(status, "gpu_c", "0")); d["load_w"] = D(G(status, "load_w", "0"));
+        d["mode"] = G(tray, "game", "0") == "1" ? "game" : G(tray, "full_power", "0") == "1" ? "full" : G(tray, "overnight", "0") == "1" ? "overnight" : "normal"; return d;
+    }
     public static bool Handles(DAction a) { return a != null && a.Uuid != null && (a.Uuid.StartsWith("net.moosenet.") || SpotifyNative.Handles(a)); }
     static string Set(DAction a, string k, string def) { object v; return a.Settings != null && a.Settings.TryGetValue(k, out v) && v != null ? Convert.ToString(v, IC) : def; }
 
@@ -162,6 +167,7 @@ static class DeckNative {
         RectangleF full = new RectangleF(4, 4, 88, 88);
         if (SpotifyNative.Handles(a)) return DeckMedia.PaintSpotify(g, a, live, acc, theme);
         if (a.Uuid == "net.moosenet.hue") return DeckMedia.PaintHue(g, a, live, acc);
+        if (a.Uuid == "net.moosenet.stream") return DeckMedia.PaintStream(g, a, live, acc);
         switch (a.Uuid) {
             case "net.moosenet.label": {
                 Text(g, Set(a, "text", ""), 15, white, new RectangleF(4, 26, 88, 28), StringAlignment.Center, StringAlignment.Center, true);
