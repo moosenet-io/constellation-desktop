@@ -18,12 +18,13 @@ namespace MooseNetAudio {
         public List<Channel> Channels = new List<Channel>(); public string Unassigned = "Game"; public double Mix = 0;   // -1 = all game .. +1 = all chat
         public bool Active; public string PrevOut, PrevMic; public bool UseDial = true; public string MicDevice = ""; public double MicVolume = 1.0; public bool MicMute;
         public int EqPreset = 0; public double[] Eq = new double[10]; public int Sidetone = 0, AutoOff = 30, BaseLights = 10;
-        public Dictionary<string, double> Trim = new Dictionary<string, double>();
+        public Dictionary<string, double> Trim = new Dictionary<string, double>(); public double Master = 1.0; public bool MasterMute;
     }
 
     // ---- Arctis Nova Pro Wireless base station (HID interface 4; protocol from HeadsetControl + nova-chatmix-linux) ----
     static class Headset {
         static HidSharp.HidStream hs; static int outLen; static DateTime lastTry = DateTime.MinValue; static Thread reader;
+        public static string LastCmd = "";
         public static int Game = 100, Chat = 100, Battery = -1; public static bool Charging, Online, DialSeen; public static string Status = "not connected";
         public static bool Open() {
             if (hs != null) return true; if ((DateTime.Now - lastTry).TotalSeconds < 10) return false; lastTry = DateTime.Now;
@@ -37,14 +38,15 @@ namespace MooseNetAudio {
             return false;
         }
         static void Send(params byte[] cmd) {
-            if (!Open()) return; byte[] b = new byte[outLen]; b[0] = 0; Array.Copy(cmd, 0, b, 1, Math.Min(cmd.Length, outLen - 1));
-            try { lock (hs) hs.Write(b); } catch (Exception e) { Status = "write: " + e.Message; try { hs.Dispose(); } catch (Exception) { } hs = null; }
+            // the base station uses numbered reports: the first command byte (0x06) IS the report id - no extra leading 0
+            if (!Open()) return; byte[] b = new byte[outLen]; Array.Copy(cmd, 0, b, 0, Math.Min(cmd.Length, outLen));
+            try { lock (hs) hs.Write(b); LastCmd = BitConverter.ToString(cmd, 0, Math.Min(3, cmd.Length)) + " ok"; } catch (Exception e) { Status = "write: " + e.Message; try { hs.Dispose(); } catch (Exception) { } hs = null; }
         }
         static void Read() {
             byte[] b = new byte[64];
             while (hs != null) {
                 int n; try { n = hs.Read(b); } catch (Exception) { Thread.Sleep(200); continue; }
-                if (n < 4) continue; int o = b[0] == 0 ? 1 : 0;   // HidSharp keeps the report id byte
+                if (n < 4) continue; int o = 0;   // report id 0x07 is byte 0
                 if (b[o] != 0x07) continue;
                 if (b[o + 1] == 0x45) { Game = b[o + 2]; Chat = b[o + 3]; DialSeen = true; }
                 else if (b[o + 1] == 0xB0 && n > o + 15) { int st = b[o + 15]; Online = st != 0x01; Charging = st == 0x02; Battery = Math.Min(100, b[o + 6] * 100 / 8); }
@@ -75,7 +77,7 @@ namespace MooseNetAudio {
         static Dictionary<uint, string> routed = new Dictionary<uint, string>(); static Guid ctx = new Guid("6d6f6f73-656e-6574-6175-64696f000001");
         public static string HeadsetOut, HeadsetMic;
         // all Core Audio work runs on this MTA thread (session objects refuse STA); the window only reads snapshots
-        public static Dictionary<string, float> Peaks = new Dictionary<string, float>(); public static List<string> LiveApps = new List<string>();
+        public static Dictionary<string, float> Peaks = new Dictionary<string, float>(), AppPeaks = new Dictionary<string, float>(); public static Dictionary<string, uint> AppPid = new Dictionary<string, uint>(); public static List<string> LiveApps = new List<string>();
         static readonly Queue<Action> work = new Queue<Action>(); public static string Message = ""; public static DateTime MessageAt;
         public static void Post(Action a) { lock (work) work.Enqueue(a); }
         public static void StartThread() {
@@ -83,17 +85,17 @@ namespace MooseNetAudio {
                 int n = 0;
                 while (true) {
                     Action a; while (true) { lock (work) a = work.Count > 0 ? work.Dequeue() : null; if (a == null) break; try { a(); } catch (Exception e) { Log("cmd: " + e.Message); } }
-                    Tick(); Meter(); n++; if (n % 120 == 0 && Cfg.Active && Headset.Open()) Headset.PollBattery();
+                    Commands(); Tick(); Meter(); Snapshot(); n++; if (n % 120 == 0 && Cfg.Active && Headset.Open()) Headset.PollBattery();
                     Thread.Sleep(Visible ? 100 : 500);
                 }
             }) { IsBackground = true }; t.SetApartmentState(ApartmentState.MTA); t.Start();
         }
         public static volatile bool Visible;
         static void Meter() {
-            Dictionary<string, float> pk = new Dictionary<string, float>(); List<string> apps = new List<string>();
-            foreach (Session s in Live) { if (s.System) continue; if (!apps.Contains(s.Exe)) apps.Add(s.Exe); float v = 0; try { if (s.Meter != null) s.Meter.GetPeakValue(out v); } catch (Exception) { }
+            Dictionary<string, float> pk = new Dictionary<string, float>(), ap = new Dictionary<string, float>(); Dictionary<string, uint> pid = new Dictionary<string, uint>(); List<string> apps = new List<string>();
+            foreach (Session s in Live) { if (s.System) continue; if (!apps.Contains(s.Exe)) apps.Add(s.Exe); float v = 0; try { if (s.Meter != null) s.Meter.GetPeakValue(out v); } catch (Exception) { } float a0; ap.TryGetValue(s.Exe, out a0); ap[s.Exe] = Math.Max(a0, v); pid[s.Exe] = s.Pid;
                 Channel c = ChannelOf(s.Exe); if (c == null) continue; float o; pk.TryGetValue(c.Name, out o); pk[c.Name] = Math.Max(o, v); }
-            Peaks = pk; LiveApps = apps;
+            Peaks = pk; AppPeaks = ap; AppPid = pid; LiveApps = apps;
         }
         public static void Log(string s) { try { File.AppendAllText(Path.Combine(Root, "audio.log"), DateTime.Now.ToString("s") + " " + s + "\r\n"); } catch (Exception) { } }
 
@@ -137,7 +139,7 @@ namespace MooseNetAudio {
                     string want = OutputFor(c);
                     if (want != null && Core.RoutingAvailable) { string had; if (!routed.TryGetValue(s.Pid, out had) || had != want) { if (Core.SetRoute(s.Pid, EDataFlow.Render, want)) { routed[s.Pid] = want; Log("route " + s.Exe + " -> " + c.Name); } } }
                     double trim; if (!Cfg.Trim.TryGetValue(s.Exe, out trim)) trim = 1;
-                    float v = c.Mute ? 0f : (float)Math.Max(0, Math.Min(1, c.Volume * MixFactor(c) * trim)); float cur; s.Vol.GetMasterVolume(out cur);
+                    float v = c.Mute || Cfg.MasterMute ? 0f : (float)Math.Max(0, Math.Min(1, c.Volume * MixFactor(c) * trim * Cfg.Master)); float cur; s.Vol.GetMasterVolume(out cur);
                     if (Math.Abs(cur - v) > 0.01f) s.Vol.SetMasterVolume(v, ref ctx);
                 }
                 string mic = string.IsNullOrEmpty(Cfg.MicDevice) ? HeadsetMic : Cfg.MicDevice;
@@ -145,10 +147,44 @@ namespace MooseNetAudio {
                 WriteStatus();
             } catch (Exception e) { Log("tick: " + e.Message); }
         }
+        // tray quick controls: state\audio-cmd (one command per line), snapshot in state\audio-channels.txt
+        public static void Commands() {
+            string f = Path.Combine(Root, "state", "audio-cmd"); if (!File.Exists(f)) return; string[] lines;
+            try { lines = File.ReadAllLines(f); File.Delete(f); } catch (Exception) { return; }
+            foreach (string raw in lines) {
+                string[] w = raw.Trim().Split(new[] { ' ' }, 3); if (w.Length == 0 || w[0] == "") continue;
+                try {
+                    Channel c = w.Length > 1 ? Cfg.Channels.FirstOrDefault(x => string.Equals(x.Name, w[1], StringComparison.OrdinalIgnoreCase)) : null;
+                    double v; System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
+                    switch (w[0]) {
+                        case "takeover": Log(Cutover.TakeOver()); break;
+                        case "handback": Log(Cutover.HandBack()); break;
+                        case "vol": if (w.Length > 2 && w[1] == "master" && double.TryParse(w[2], System.Globalization.NumberStyles.Float, ci, out v)) Cfg.Master = Math.Max(0, Math.Min(1, v)); else if (c != null && w.Length > 2 && double.TryParse(w[2], System.Globalization.NumberStyles.Float, ci, out v)) c.Volume = Math.Max(0, Math.Min(1, v)); break;
+                        case "volstep": if (c != null && w.Length > 2 && double.TryParse(w[2], System.Globalization.NumberStyles.Float, ci, out v)) c.Volume = Math.Max(0, Math.Min(1, c.Volume + v)); break;
+                        case "mute": if (w.Length > 1 && w[1] == "master") Cfg.MasterMute = w.Length > 2 ? w[2] == "1" : !Cfg.MasterMute; else if (c != null) c.Mute = w.Length > 2 ? w[2] == "1" : !c.Mute; break;
+                        case "mix": if (w.Length > 1 && double.TryParse(w[1], System.Globalization.NumberStyles.Float, ci, out v)) { Cfg.UseDial = false; Cfg.Mix = Math.Max(-1, Math.Min(1, v)); } break;
+                        case "micmute": Cfg.MicMute = w.Length > 1 ? w[1] == "1" : !Cfg.MicMute; break;
+                        case "eq": int pr; if (w.Length > 1 && int.TryParse(w[1], out pr)) { Cfg.EqPreset = pr; Headset.EqPreset(pr); if (pr == 4) Headset.EqBands(Cfg.Eq); } break;
+                    }
+                } catch (Exception e) { Log("cmd " + raw + ": " + e.Message); }
+            }
+            Save();
+        }
+        static DateTime snapAt = DateTime.MinValue;
+        static void Snapshot() {
+            if ((DateTime.Now - snapAt).TotalMilliseconds < 400) return; snapAt = DateTime.Now;
+            try {
+                System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture; Dictionary<string, float> pk = Peaks; List<string> l = new List<string>();
+                l.Add("active=" + (Cfg.Active ? 1 : 0)); l.Add("master=" + Cfg.Master.ToString("0.00", ci) + "|" + (Cfg.MasterMute ? 1 : 0)); l.Add("mix=" + (Cfg.UseDial && Headset.DialSeen ? (Headset.Chat - Headset.Game) / 100.0 : Cfg.Mix).ToString("0.00", ci)); l.Add("micmute=" + (Cfg.MicMute ? 1 : 0)); l.Add("battery=" + Headset.Battery); l.Add("eq=" + Cfg.EqPreset);
+                foreach (Channel c in Cfg.Channels) { float p; pk.TryGetValue(c.Name, out p);
+                    l.Add("ch=" + c.Name + "|" + c.Color + "|" + c.Volume.ToString("0.00", ci) + "|" + (c.Mute ? 1 : 0) + "|" + p.ToString("0.00", ci) + "|" + string.Join(",", c.Apps.Where(a => LiveApps.Contains(a)).Select(a => a.Replace(".exe", "")).ToArray())); }
+                File.WriteAllLines(Path.Combine(Root, "state", "audio-channels.txt"), l.ToArray());
+            } catch (Exception) { }
+        }
         static DateTime statAt = DateTime.MinValue;
         static void WriteStatus() {
             if ((DateTime.Now - statAt).TotalSeconds < 2) return; statAt = DateTime.Now;
-            try { File.WriteAllText(Path.Combine(Root, "audio-status.txt"), "headset=" + Headset.Status + "\r\nbattery=" + Headset.Battery + "\r\ndial=" + (Headset.DialSeen ? Headset.Game + "/" + Headset.Chat : "-") + "\r\nrouting=" + (Core.RoutingAvailable ? "ok" : Core.LastError) + "\r\nactive=" + Cfg.Active + "\r\nsessions=" + Live.Count + "\r\nupdated=" + DateTime.Now.ToString("s") + "\r\n"); } catch (Exception) { }
+            try { File.WriteAllText(Path.Combine(Root, "audio-status.txt"), "headset=" + Headset.Status + "\r\nbattery=" + Headset.Battery + "\r\ndial=" + (Headset.DialSeen ? Headset.Game + "/" + Headset.Chat : "-") + "\r\nrouting=" + (Core.RoutingAvailable ? "ok" : Core.LastError) + "\r\nlastcmd=" + Headset.LastCmd + "\r\nactive=" + Cfg.Active + "\r\nsessions=" + Live.Count + "\r\nupdated=" + DateTime.Now.ToString("s") + "\r\n"); } catch (Exception) { }
         }
         public static void ApplyHeadset() { Headset.EqPreset(Cfg.EqPreset); if (Cfg.EqPreset == 4) Headset.EqBands(Cfg.Eq); Headset.Sidetone(Cfg.Sidetone); Headset.AutoOff(Cfg.AutoOff); Headset.Lights(Cfg.BaseLights); }
     }
