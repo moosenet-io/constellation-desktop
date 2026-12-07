@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using HidSharp;
 static class SsTool {
     static string Hex(byte[] b, int n) { string s = ""; for (int i = 0; i < Math.Min(n, b.Length); i++) s += b[i].ToString("X2") + " "; return s; }
+    static string Pn(HidDevice d) { try { return d.GetProductName(); } catch (Exception) { return "?"; } }
     static int Main(string[] a) {
         string m = a.Length > 0 ? a[0] : "list";
         List<HidDevice> devs = new List<HidDevice>(DeviceList.Local.GetHidDevices(0x1038));
@@ -14,7 +15,7 @@ static class SsTool {
                 try { fl = d.GetMaxFeatureReportLength(); ol = d.GetMaxOutputReportLength(); il = d.GetMaxInputReportLength(); } catch (Exception) { }
                 try { foreach (var item in d.GetReportDescriptor().DeviceItems) foreach (uint u in item.Usages.GetAllValues()) { up += (u >> 16).ToString("X4") + ":" + (u & 0xFFFF).ToString("X2") + " "; break; } } catch (Exception) { }
                 string p = d.DevicePath.ToLowerInvariant(); int i = p.IndexOf("pid_"); string tag = i >= 0 ? p.Substring(i, Math.Min(26, p.Length - i)) : p;
-                Console.WriteLine("{0:X4} {1,-28} feat {2,4} out {3,4} in {4,4}  usage {5} {6}", d.ProductID, tag, fl, ol, il, up, d.GetProductName());
+                Console.WriteLine("{0:X4} {1,-28} feat {2,4} out {3,4} in {4,4}  usage {5} {6}", d.ProductID, tag, fl, ol, il, up, Pn(d));
             }
             return 0;
         }

@@ -31,6 +31,12 @@ static class AppSets {
         } catch (Exception e) { Log.W("appsets load: " + e.Message); }
     }
     static bool Running(string exeName) { try { return Process.GetProcessesByName(exeName).Length > 0; } catch (Exception) { return false; } }
+    // the lighting engine runs elevated (RAM/SMBus); apps it launches should not, so hand them to Explorer (runs as the user)
+    public static void StartAsUser(string exe) {
+        bool admin = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        if (admin) Process.Start(new ProcessStartInfo("explorer.exe", "\"" + exe + "\"") { UseShellExecute = false });
+        else Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe), UseShellExecute = true });
+    }
     public static void Tick() {
         Load(); List<string> status = new List<string>();
         foreach (Set s in sets) {
@@ -40,7 +46,7 @@ static class AppSets {
                 if (!s.Active) { s.Active = true; Log.W("appsets: " + s.Name + " on"); }
                 foreach (string exe in s.Start) {   // (re)start any companion that is not running
                     string n = Path.GetFileNameWithoutExtension(exe); if (Running(n) || !File.Exists(exe)) continue;
-                    try { Process p = Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe), UseShellExecute = true }); if (p != null) s.Pids.Add(p.Id); Log.W("appsets: started " + n); }
+                    try { StartAsUser(exe); Log.W("appsets: started " + n); }
                     catch (Exception e) { Log.W("appsets: start " + n + ": " + e.Message); }
                 }
             } else if (s.Active) {
@@ -63,6 +69,7 @@ static class AppSets {
 // One background thread per device: the render loop posts the newest frame; the worker sends it as fast as the device
 // allows (min interval per device). A slow device (HTTP, SMBus) never holds up the others; stale frames are dropped.
 class Worker {
+    int runs; double busyMs; DateTime statAt = DateTime.Now;
     readonly object lk = new object(); Action pending; volatile bool stop; readonly int minMs; readonly string name; Thread th;
     public Worker(string name, int minMs) { this.name = name; this.minMs = minMs; th = new Thread(Run) { IsBackground = true, Name = "light-" + name }; th.Start(); }
     public void Post(Action a) { lock (lk) { pending = a; Monitor.Pulse(lk); } }
@@ -72,7 +79,41 @@ class Worker {
             Action a; lock (lk) { while (pending == null && !stop) Monitor.Wait(lk, 500); a = pending; pending = null; }
             if (a == null) continue; DateTime t0 = DateTime.Now;
             try { a(); } catch (Exception e) { Log.W("worker " + name + ": " + e.Message); }
+            runs++; busyMs += (DateTime.Now - t0).TotalMilliseconds;
+            if ((DateTime.Now - statAt).TotalSeconds >= 60) { Log.W(string.Format(System.Globalization.CultureInfo.InvariantCulture, "worker {0}: {1:0.0} runs/s, avg {2:0.0} ms", name, runs / 60.0, runs > 0 ? busyMs / runs : 0)); runs = 0; busyMs = 0; statAt = DateTime.Now; }
             int left = minMs - (int)(DateTime.Now - t0).TotalMilliseconds; if (left > 0) Thread.Sleep(left);
         }
+    }
+}
+
+// SteelSeries Apex 7 (1038:1612) direct per-key lighting: feature report on MI_01, [0][0x3A][count]{hidUsage,R,G,B}...
+// ~3 ms per frame vs ~150 ms for a GameSense bitmap, so the keyboard can follow the canvas at full frame rate.
+static class ApexDirect {
+    static HidSharp.HidStream hs; static int flen; static DateTime lastTry = DateTime.MinValue; public static bool Failed;
+    // [row, col] on the 22x6 GameSense grid -> HID usage (full-size ANSI)
+    static readonly int[,] Map = {
+        {0,0,0x29},{0,2,0x3A},{0,3,0x3B},{0,4,0x3C},{0,5,0x3D},{0,6,0x3E},{0,7,0x3F},{0,8,0x40},{0,9,0x41},{0,10,0x42},{0,11,0x43},{0,12,0x44},{0,13,0x45},{0,15,0x46},{0,16,0x47},{0,17,0x48},
+        {1,0,0x35},{1,1,0x1E},{1,2,0x1F},{1,3,0x20},{1,4,0x21},{1,5,0x22},{1,6,0x23},{1,7,0x24},{1,8,0x25},{1,9,0x26},{1,10,0x27},{1,11,0x2D},{1,12,0x2E},{1,13,0x2A},{1,15,0x49},{1,16,0x4A},{1,17,0x4B},{1,18,0x53},{1,19,0x54},{1,20,0x55},{1,21,0x56},
+        {2,0,0x2B},{2,1,0x14},{2,2,0x1A},{2,3,0x08},{2,4,0x15},{2,5,0x17},{2,6,0x1C},{2,7,0x18},{2,8,0x0C},{2,9,0x12},{2,10,0x13},{2,11,0x2F},{2,12,0x30},{2,13,0x31},{2,15,0x4C},{2,16,0x4D},{2,17,0x4E},{2,18,0x5F},{2,19,0x60},{2,20,0x61},{2,21,0x57},
+        {3,0,0x39},{3,1,0x04},{3,2,0x16},{3,3,0x07},{3,4,0x09},{3,5,0x0A},{3,6,0x0B},{3,7,0x0D},{3,8,0x0E},{3,9,0x0F},{3,10,0x33},{3,11,0x34},{3,13,0x28},{3,18,0x5C},{3,19,0x5D},{3,20,0x5E},
+        {4,0,0xE1},{4,1,0x1D},{4,2,0x1B},{4,3,0x06},{4,4,0x19},{4,5,0x05},{4,6,0x11},{4,7,0x10},{4,8,0x36},{4,9,0x37},{4,10,0x38},{4,13,0xE5},{4,16,0x52},{4,18,0x59},{4,19,0x5A},{4,20,0x5B},{4,21,0x58},
+        {5,0,0xE0},{5,1,0xE3},{5,2,0xE2},{5,6,0x2C},{5,10,0xE6},{5,11,0xE7},{5,12,0x65},{5,13,0xE4},{5,15,0x50},{5,16,0x51},{5,17,0x4F},{5,18,0x62},{5,20,0x63}
+    };
+    public static bool Open() {
+        if (hs != null) return true; if (Failed || (DateTime.Now - lastTry).TotalSeconds < 15) return false; lastTry = DateTime.Now;
+        try {
+            foreach (HidSharp.HidDevice d in HidSharp.DeviceList.Local.GetHidDevices(0x1038, 0x1612)) {
+                int fl = 0; try { fl = d.GetMaxFeatureReportLength(); } catch (Exception) { } if (fl < 600) continue;
+                HidSharp.HidStream s; if (d.TryOpen(out s)) { hs = s; flen = fl; Log.W("steelseries: Apex 7 direct per-key (" + Map.GetLength(0) + " keys)"); return true; }
+            }
+        } catch (Exception e) { Log.W("apex open: " + e.Message); }
+        return false;
+    }
+    public static bool Send(Rgb[] grid) {
+        if (!Open()) return false;
+        int n = Map.GetLength(0); byte[] b = new byte[flen]; b[0] = 0; b[1] = 0x3A; b[2] = (byte)n;
+        for (int i = 0; i < n; i++) { Rgb c = grid[Map[i, 0] * 22 + Map[i, 1]]; int o = 3 + i * 4; b[o] = (byte)Map[i, 2]; b[o + 1] = c.R; b[o + 2] = c.G; b[o + 3] = c.B; }
+        try { hs.SetFeature(b); return true; }
+        catch (Exception e) { Log.W("apex send: " + e.Message + " - back to GameSense"); try { hs.Dispose(); } catch (Exception) { } hs = null; Failed = true; return false; }
     }
 }
