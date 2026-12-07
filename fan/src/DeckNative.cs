@@ -26,7 +26,7 @@ static class DeckNative {
     static string St(string f) { return Path.Combine(FanRoot, "state", f); }
     static string Ctl(string f) { return Path.Combine(NodeRoot, "ops", "control", f); }
     static readonly CultureInfo IC = CultureInfo.InvariantCulture;
-    public static bool Handles(DAction a) { return a != null && a.Uuid != null && a.Uuid.StartsWith("net.moosenet."); }
+    public static bool Handles(DAction a) { return a != null && a.Uuid != null && (a.Uuid.StartsWith("net.moosenet.") || SpotifyNative.Handles(a)); }
     static string Set(DAction a, string k, string def) { object v; return a.Settings != null && a.Settings.TryGetValue(k, out v) && v != null ? Convert.ToString(v, IC) : def; }
 
     // ---------------- live data (re-read at most 5x/s) ----------------
@@ -152,6 +152,7 @@ static class DeckNative {
     public static int Paint(Graphics g, DAction a, bool live, string theme) {
         Refresh(); Color acc = Accent(theme, 3), acc2 = Accent(theme, 2); Color white = Color.FromArgb(245, 243, 255), muted = Color.FromArgb(190, 186, 210);
         RectangleF full = new RectangleF(4, 4, 88, 88);
+        if (SpotifyNative.Handles(a)) return PaintSpotify(g, a, live, theme, acc);
         switch (a.Uuid) {
             case "net.moosenet.label": {
                 Text(g, Set(a, "text", ""), 15, white, new RectangleF(4, 26, 88, 28), StringAlignment.Center, StringAlignment.Center, true);
@@ -215,6 +216,12 @@ static class DeckNative {
                     if (home) { g.DrawLines(pen, new[] { new PointF(28, 42), new PointF(48, 22), new PointF(68, 42) }); g.DrawLines(pen, new[] { new PointF(34, 38), new PointF(34, 56), new PointF(62, 56), new PointF(62, 38) }); }
                     else { g.DrawLines(pen, new[] { new PointF(44, 22), new PointF(30, 38), new PointF(44, 54) }); g.DrawLine(pen, 30, 38, 66, 38); } }
                 Text(g, home ? "Home" : Set(a, "label", "Back"), 12, white, new RectangleF(4, 60, 88, 22), StringAlignment.Center, StringAlignment.Center, true); return 0; }
+            case "net.moosenet.hue.pair": {
+                bool ok = HueNative.Paired; Glass(g, live, acc, ok);
+                IconAt(g, Icon("lighting", theme), new RectangleF(30, 8, 36, 36), !ok);
+                Text(g, ok ? "Hue paired" : "Pair Hue", 12.5f, white, new RectangleF(4, 46, 88, 20), StringAlignment.Center, StringAlignment.Center, true);
+                Text(g, ok ? "bridge ready" : (HueNative.Status == "" ? "press bridge button, tap" : HueNative.Status), 9, Color.FromArgb(255, acc), new RectangleF(4, 66, 88, 24), StringAlignment.Center, StringAlignment.Center, false);
+                return 1000; }
             case "net.moosenet.audio": return PaintAudio(g, a, live, theme, acc);
             case "net.moosenet.status": return PaintStatus(g, a, live, theme, acc);
             case "net.moosenet.open": {
@@ -225,6 +232,48 @@ static class DeckNative {
         Text(g, a.Uuid.Replace("net.moosenet.", ""), 11, white, full, StringAlignment.Center, StringAlignment.Center, true); return 0;
     }
 
+    static void Glyph(Graphics g, string kind, float cx, float cy, float s, Color c) {
+        using (SolidBrush b = new SolidBrush(c)) using (Pen pen = new Pen(c, s * 0.16f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) {
+            if (kind == "play") g.FillPolygon(b, new[] { new PointF(cx - s * 0.35f, cy - s * 0.45f), new PointF(cx + s * 0.45f, cy), new PointF(cx - s * 0.35f, cy + s * 0.45f) });
+            else if (kind == "pause") { g.FillRectangle(b, cx - s * 0.38f, cy - s * 0.42f, s * 0.26f, s * 0.84f); g.FillRectangle(b, cx + s * 0.12f, cy - s * 0.42f, s * 0.26f, s * 0.84f); }
+            else if (kind == "next" || kind == "prev") { float d = kind == "next" ? 1 : -1;
+                g.FillPolygon(b, new[] { new PointF(cx - d * s * 0.45f, cy - s * 0.4f), new PointF(cx + d * s * 0.15f, cy), new PointF(cx - d * s * 0.45f, cy + s * 0.4f) });
+                g.FillRectangle(b, d > 0 ? cx + s * 0.18f : cx - s * 0.30f, cy - s * 0.4f, s * 0.12f, s * 0.8f); }
+            else if (kind == "volup" || kind == "voldown" || kind == "mute") {
+                g.FillPolygon(b, new[] { new PointF(cx - s * 0.5f, cy - s * 0.15f), new PointF(cx - s * 0.3f, cy - s * 0.15f), new PointF(cx - s * 0.05f, cy - s * 0.4f), new PointF(cx - s * 0.05f, cy + s * 0.4f), new PointF(cx - s * 0.3f, cy + s * 0.15f), new PointF(cx - s * 0.5f, cy + s * 0.15f) });
+                if (kind == "mute") { g.DrawLine(pen, cx + s * 0.12f, cy - s * 0.18f, cx + s * 0.45f, cy + s * 0.18f); g.DrawLine(pen, cx + s * 0.45f, cy - s * 0.18f, cx + s * 0.12f, cy + s * 0.18f); }
+                else { g.DrawLine(pen, cx + s * 0.12f, cy, cx + s * 0.48f, cy); if (kind == "volup") g.DrawLine(pen, cx + s * 0.3f, cy - s * 0.18f, cx + s * 0.3f, cy + s * 0.18f); } }
+        }
+    }
+    static int PaintSpotify(Graphics g, DAction a, bool live, string theme, Color acc) {
+        Color white = Color.FromArgb(245, 243, 255), green = Color.FromArgb(30, 215, 96);
+        if (!SpotifyNative.Linked) { Glass(g, live, green, false); Glyph(g, "play", 48, 32, 30, green);
+            Text(g, SpotifyNative.Linking ? "Approve in browser" : SpotifyNative.HasClient ? "Link Spotify" : "Spotify setup", 11, white, new RectangleF(4, 52, 88, 20), StringAlignment.Center, StringAlignment.Center, true);
+            Text(g, SpotifyNative.Status, 8.5f, Color.FromArgb(220, acc), new RectangleF(4, 70, 88, 20), StringAlignment.Center, StringAlignment.Center, false); return 1000; }
+        string u = a.Uuid; string title = a.States.Count > 0 && a.States[0].ContainsKey("Title") ? Convert.ToString(a.States[0]["Title"]) : "";
+        if (u == "net.moosenet.spotify.now" || u == "com.barraider.spotifyplaypause") {
+            Bitmap art = SpotifyNative.Art;
+            using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) {
+                if (art != null) { Region old = g.Clip; g.SetClip(p); g.DrawImage(art, new RectangleF(5, 5, 86, 86)); g.Clip = old;
+                    using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 44, 96, 48), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(200, 0, 0, 0), 90f)) { Region o2 = g.Clip; g.SetClip(p); g.FillRectangle(lb, 0, 44, 96, 48); g.Clip = o2; }
+                    using (Pen pen = new Pen(SpotifyNative.Playing ? Color.FromArgb(200, acc) : Color.FromArgb(110, 255, 255, 255), SpotifyNative.Playing ? 2.4f : 1f)) g.DrawPath(pen, p); }
+                else Glass(g, live, green, SpotifyNative.Playing);
+            }
+            if (u == "com.barraider.spotifyplaypause" || art == null) { using (SolidBrush sb = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) g.FillEllipse(sb, 30, 14, 36, 36); Glyph(g, SpotifyNative.Playing ? "pause" : "play", 48, 32, 22, white); }
+            string line = SpotifyNative.Track == "" ? "Nothing playing" : SpotifyNative.Track;
+            Text(g, line, 10.5f, white, new RectangleF(5, 56, 86, 18), StringAlignment.Center, StringAlignment.Center, true);
+            Text(g, SpotifyNative.Artist, 9, Color.FromArgb(230, acc), new RectangleF(5, 73, 86, 16), StringAlignment.Center, StringAlignment.Center, false);
+            return 500; }
+        if (u == "com.barraider.spotifyplayplaylist") {
+            Glass(g, live, acc, false);
+            Bitmap ic = Icon("folder-music", theme) ?? Icon("play", theme); if (ic != null) IconAt(g, ic, new RectangleF(30, 10, 36, 36), false); else Glyph(g, "play", 48, 28, 26, acc);
+            Text(g, title == "" ? "Playlist" : title, 12, white, new RectangleF(4, 50, 88, 36), StringAlignment.Center, StringAlignment.Center, true); return 0; }
+        string kind = u.EndsWith("next") ? "next" : u.EndsWith("previous") || u.EndsWith("prev") ? "prev" : u.EndsWith("volup") ? "volup" : u.EndsWith("voldown") ? "voldown" : u.EndsWith("voltoggle") ? "mute" : "";
+        Glass(g, live, green, kind == "mute" && SpotifyNative.Volume == 0);
+        if (kind != "") Glyph(g, kind, 48, 32, 32, white);
+        string sub = kind.StartsWith("vol") || kind == "mute" ? (SpotifyNative.Volume < 0 ? "" : SpotifyNative.Volume + "%") : kind == "next" ? "Next" : kind == "prev" ? "Previous" : title;
+        Text(g, sub, 13, white, new RectangleF(4, 56, 88, 24), StringAlignment.Center, StringAlignment.Center, true); return 1000;
+    }
     static string LiveSub(string what) {
         switch (what) {
             case "scene": { string n = CurScene; foreach (string[] s in Scenes) if (s[0] == n) n = s[1]; return n; }
