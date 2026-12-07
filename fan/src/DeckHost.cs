@@ -764,6 +764,7 @@ static class DeckHost {
                 // profile picked in the tray panel
                 try { string wantProf = File.Exists(Path.Combine(Root, "state", "deck-profile.txt")) ? File.ReadAllText(Path.Combine(Root, "state", "deck-profile.txt")).Trim() : "";
                       if (wantProf != "" && wantProf != lastPick) { lastPick = wantProf; DProfile wp = profiles.Values.FirstOrDefault(pr => string.Equals(pr.Name, wantProf, StringComparison.OrdinalIgnoreCase)); if (wp != null) { folderStack.Clear(); Show(wp, First(wp)); } } } catch (Exception) { }
+                try { string vt = Path.Combine(Root, "state", "stream-vod"); if (File.Exists(vt)) { File.Delete(vt); ThreadPool.QueueUserWorkItem(delegate { StreamNative.SetupVodTrack(); }); } } catch (Exception) { }
                 try { string fc = Path.Combine(Root, "state", "stream-fixcam"); if (File.Exists(fc)) { File.Delete(fc); ThreadPool.QueueUserWorkItem(delegate { StreamNative.FixCameras(); }); } } catch (Exception) { }
                 try { string sb = Path.Combine(Root, "state", "stream-build"); if (File.Exists(sb)) { File.Delete(sb); ThreadPool.QueueUserWorkItem(delegate { StreamNative.Build(); }); } } catch (Exception) { }
                 try { string sl = Path.Combine(Root, "state", "spotify-link"); if (File.Exists(sl)) { File.Delete(sl); SpotifyNative.StartLink(); } } catch (Exception) { }

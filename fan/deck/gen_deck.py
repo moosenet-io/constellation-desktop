@@ -365,6 +365,23 @@ page('stream-setup', 'Stream setup', {
 }, [home_dir])
 pages['games'][1]['7,1'] = folder('stream', 'Stream', 'widget')
 
+
+# ================= v4: stream-safe music (StreamBeats) =================
+SAFE = [('Lofi', 'StreamBeats lofi', 'ember-respite'), ('Chillhop', 'StreamBeats chillhop', 'violet-waterline'), ('Synthwave', 'StreamBeats synthwave', 'racer-action'), ('Electronic', 'StreamBeats electronic', 'lane-packets'),
+        ('Ambient', 'StreamBeats ambient', 'slant-mist'), ('Orchestral', 'StreamBeats orchestral epic', 'space-voyage'), ('Hip-hop', 'StreamBeats hip hop', 'cinder-lift'), ('Jazz', 'StreamBeats jazz', 'ember-respite'),
+        ('Rock', 'StreamBeats rock', 'game-launch'), ('Chill', 'StreamBeats chill', 'blue-hour'), ('Dubstep', 'StreamBeats dubstep', 'spark-branches'), ('Funk', 'StreamBeats funk', 'bloom-rings'),
+        ('Acoustic', 'StreamBeats acoustic', 'deep-garden'), ('Retro', 'StreamBeats retro chiptune', 'hex-relay'), ('Holiday', 'StreamBeats christmas', 'ember-respite'), ('Spooky', 'StreamBeats halloween', 'cinder-lift')]
+sk = {'0,0': back(), '1,0': sp('safe'), '2,0': sp('now'), '3,0': sp('next'), '4,0': sp('like'), '5,0': st('status'), '6,0': folder('music', 'Music', 'play'), '7,0': home()}
+for i, (lb, q, sc) in enumerate(SAFE): sk['%d,%d' % (i % 8, 1 + i // 8)] = sp('safeplay', label=lb, q=q, scene=sc)
+sk['0,3'] = audio('channel', 'Media'); sk['1,3'] = audio('up', 'Media'); sk['2,3'] = audio('down', 'Media'); sk['3,3'] = st('mute', source='Desktop Audio', label='Desktop'); sk['4,3'] = st('live'); sk['5,3'] = st('record'); sk['6,3'] = sp('voldown'); sk['7,3'] = sp('volup')
+page('safe-music', 'Safe music', sk)
+# stream pages: safe-music folder + safe vibes on the per-game show pages
+pages['stream'][1]['5,3'] = folder('safe-music', 'Safe music', 'play')
+pages['stream'][1]['4,3'] = sp('safe')
+for pg, q, sc in (('stream-msfs', 'StreamBeats ambient', 'sim-flight-calm'), ('stream-factorio', 'StreamBeats electronic', 'lane-packets'), ('stream-rimworld', 'StreamBeats acoustic', 'strategy-colony')):
+    pages[pg][1]['4,2'] = sp('safeplay', label='Safe music', q=q, scene=sc); pages[pg][1]['7,2'] = folder('safe-music', 'Safe music', 'play')
+pages['music'][1]['7,3'] = folder('safe-music', 'Safe music', 'play')
+
 # ---------------- write ----------------
 root = os.path.join(OUT, PROFILE + '.sdProfile')
 if os.path.exists(root):   # previous build -> archive (no deletes on the PC)

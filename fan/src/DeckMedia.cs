@@ -1,4 +1,4 @@
-// Painting for the native Hue (net.moosenet.hue) and Spotify (net.moosenet.spotify + BarRaider) keys. C# 5 only.
+﻿// Painting for the native Hue (net.moosenet.hue) and Spotify (net.moosenet.spotify + BarRaider) keys. C# 5 only.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -108,6 +108,9 @@ static class DeckMedia {
                 else Glass(g, live, Green, SpotifyNative.Playing);
                 if (op != "now" || art == null || !SpotifyNative.Playing) { using (SolidBrush sb = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) g.FillEllipse(sb, 31, 14, 34, 34); Glyph(g, SpotifyNative.Playing ? "pause" : "play", 48, 31, 20, White); }
                 TextC(g, SpotifyNative.Track == "" ? "Nothing playing" : SpotifyNative.Track, 10.5f, White, 54, 18, true); TextC(g, SpotifyNative.Artist, 9, Color.FromArgb(255, ac), 71, 15, false);
+                if (StreamNative.Live && SpotifyNative.Playing && !SpotifyNative.IsSafeNow) {   // on air with music that is not stream-safe
+                    using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) using (Pen pen = new Pen(Color.FromArgb(255, 255, 59, 72), 3.5f)) g.DrawPath(pen, p);
+                    using (SolidBrush b = new SolidBrush(Color.FromArgb(220, 255, 59, 72))) g.FillRectangle(b, 5, 5, 86, 16); TextC(g, "⚠ NOT STREAM-SAFE", 8.5f, White, 5, 16, true); }
                 return 400; }
             case "art": {   // multi-key album art wall: tx,ty of tw x th
                 int tx = int.Parse(Set(a, "tx", "0")), ty = int.Parse(Set(a, "ty", "0")), tw = int.Parse(Set(a, "tw", "4")), th = int.Parse(Set(a, "th", "2"));
@@ -171,6 +174,15 @@ static class DeckMedia {
                 string ic = Set(a, "icon", ""); if (ic != "") Text(g, ic, 22, White, new RectangleF(4, 6, 88, 34), StringAlignment.Center, false);
                 TextC(g, Set(a, "label", q), 11.5f, White, 50, 22, true); TextC(g, Set(a, "sub", ""), 8.5f, Color.FromArgb(230, Hex(pal[0])), 70, 14, false);
                 return img == null ? 900 : 0; }
+            case "safe": { bool on = SpotifyNative.SafeMode; Glass(g, live, Green, on); Text(g, "🛡", 24, on ? Green : White, new RectangleF(4, 6, 88, 38), StringAlignment.Center, false);
+                TextC(g, on ? "Safe mode on" : "Safe mode off", 11, White, 48, 18, true); TextC(g, on ? "StreamBeats when live" : "your music when live", 8.5f, on ? Green : Muted, 66, 16, false);
+                if (SpotifyNative.Playing) TextC(g, SpotifyNative.IsSafeNow ? "✓ playing safe" : "playing: not safe", 8, SpotifyNative.IsSafeNow ? Green : Color.FromArgb(255, 255, 90, 106), 78, 12, false); return 1000; }
+            case "safeplay": { List<SpotifyNative.Item> l = SpotifyNative.ListOf("search:" + Set(a, "q", "StreamBeats lofi")); SpotifyNative.Item it = l.FirstOrDefault(x => (x.Name + " " + x.Owner).ToLowerInvariant().Contains("streambeats")) ?? l.FirstOrDefault();
+                Bitmap img = it != null ? SpotifyNative.Image(it.Image) : null; bool cur = it != null && it.Uri == SpotifyNative.ContextUri;
+                if (img != null) { Clip(g, img, new RectangleF(5, 5, 86, 86), new RectangleF(0, 0, img.Width, img.Height), 14); Shade(g, 40); } else Glass(g, live, Green, false);
+                using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) using (Pen pen = new Pen(cur ? Green : Color.FromArgb(120, Green), cur ? 2.8f : 1.2f)) g.DrawPath(pen, p);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(200, 20, 140, 70))) g.FillRectangle(b, 60, 8, 28, 13); Text(g, "SAFE", 7.5f, White, new RectangleF(60, 8, 28, 13), StringAlignment.Center, true);
+                TextC(g, Set(a, "label", "StreamBeats"), 11.5f, White, 54, 20, true); TextC(g, it != null ? it.Name : "searching…", 8, Muted, 72, 14, false); return img == null ? 900 : 1500; }
             case "albumlights": { bool on = SpotifyNative.AlbumLights; Glass(g, live, ac, on);
                 Color[] p = SpotifyNative.ArtPal; for (int i = 0; i < Math.Min(3, p.Length); i++) Orb(g, 30 + i * 18, 30, 8, p[i], on);
                 TextC(g, "Album → Room", 11, White, 50, 20, true); TextC(g, on ? "lights follow art" : "tap to match lights", 8.5f, on ? ac : Muted, 70, 14, false); return 1000; }
