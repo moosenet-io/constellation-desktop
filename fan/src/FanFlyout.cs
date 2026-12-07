@@ -316,9 +316,12 @@ class Flyout : Form {
         Ico(g, "media", R(Pad + 14, y + 14, 22, 22), Aqua);
         Txt(g, "Audio", fLabel, Head, Pad + 44, y + 12);
         bool live = G(auKv, "active", "0") == "1"; int bat = (int)PD(G(auKv, "battery", "-1"));
-        Txt(g, (live ? "MooseNet mixer live" : "engine idle") + (bat >= 0 ? "  ·  headset " + bat + "%" : ""), fSmall, Body, Pad + 44, y + 30);
+        Txt(g, (live ? "live" : "idle") + (bat >= 0 ? " · " + bat + "%" : ""), fSmall, Body, Pad + 44, y + 30);
         RectangleF mb = R(W - Pad - 14 - 64, y + 15, 64, 24); Chip(g, mb, "Mixer ›", false, Hover(mb));
         hits.Add(new Hit { R = mb, Tip = "Open the full mixer", Click = delegate { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(AudioDir, "bin", "MooseNetAudio.exe"), "--show") { UseShellExecute = false }); } catch (Exception) { } } });
+        string outm = G(auKv, "out", "headset").Split('|')[0]; RectangleF oc = R(W - Pad - 14 - 64 - 8 - 70 - 8 - 86, y + 15, 86, 24);
+        Chip(g, oc, outm == "speakers" ? "Speakers" : outm == "split" ? "Split" : "Headset", outm != "headset", Hover(oc));
+        hits.Add(new Hit { R = oc, Tip = "Desk output: headset > speakers > split", Click = delegate { string nx = outm == "headset" ? "speakers" : outm == "speakers" ? "split" : "headset"; AudioCmd("out " + nx); auKv["out"] = nx; } });
         bool mic = G(auKv, "micmute", "0") == "1"; RectangleF mc = R(W - Pad - 14 - 64 - 8 - 70, y + 15, 70, 24); Chip(g, mc, mic ? "Mic off" : "Mic on", !mic, Hover(mc));
         hits.Add(new Hit { R = mc, Tip = "Toggle microphone mute", Click = delegate { AudioCmd("micmute " + (mic ? "0" : "1")); auKv["micmute"] = mic ? "0" : "1"; } });
         float ry = y + 54;

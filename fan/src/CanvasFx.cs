@@ -1,4 +1,4 @@
-// MooseNet Light - canvas effects. Each effect paints a small RGB framebuffer covering the 320x200 canvas (case on the
+﻿// MooseNet Light - canvas effects. Each effect paints a small RGB framebuffer covering the 320x200 canvas (case on the
 // left, desk on the right) every frame; every LED in the rig samples the buffer at its own calibrated position. This is
 // how things visibly *move*: a fish, a comet or a firework burst travels across keys, fans, RAM and GPU in one picture.
 // Writing a new effect: subclass CanvasFx, override Step(dt) and paint with Fade/Dot/Line/Glow (canvas units, 320x200).
@@ -29,8 +29,10 @@ abstract class CanvasFx {
         }
     }
     public void Line(double x0, double y0, double x1, double y1, double width, Rgb c, double a) {
-        double len = Math.Max(1, Math.Sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0))); int n = (int)(len / 1.5) + 1;
-        for (int i = 0; i <= n; i++) { double f = i / (double)n; Glow(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, width, c, a); }
+        // blobs every ~1/3 of the width (was every 1.5 units): same coverage, alpha scaled to keep the same total light
+        double len = Math.Max(1, Math.Sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0))); double step = Math.Max(1.5, width * 0.33); int n = (int)(len / step) + 1;
+        double aa = Math.Min(1, a * (len / n) / 1.5);
+        for (int i = 0; i <= n; i++) { double f = i / (double)n; Glow(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, width, c, aa); }
     }
     public Rgb Sample(double x, double y) {   // bilinear
         double fx = Math.Max(0, Math.Min(BW - 1.001, x / 2)), fy = Math.Max(0, Math.Min(BH - 1.001, y / 2));

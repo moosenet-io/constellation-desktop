@@ -16,7 +16,8 @@ namespace MooseNetAudio {
     class Channel { public string Name, Color = "#934BFF", Role = "other", Output = ""; public double Volume = 1.0; public bool Mute; public List<string> Apps = new List<string>(); }
     class Config {
         public List<Channel> Channels = new List<Channel>(); public string Unassigned = "Game"; public double Mix = 0;   // -1 = all game .. +1 = all chat
-        public bool Active; public string PrevOut, PrevMic; public bool UseDial = true; public string MicDevice = ""; public double MicVolume = 1.0; public bool MicMute;
+        public string DeskOut = "headset"; public bool Active; public string PrevOut, PrevMic;   // DeskOut: headset | speakers | split (game/media on speakers, chat on headset)
+         public bool UseDial = true; public string MicDevice = ""; public double MicVolume = 1.0; public bool MicMute;
         public int EqPreset = 0; public double[] Eq = new double[10]; public int Sidetone = 0, AutoOff = 30, BaseLights = 10;
         public Dictionary<string, double> Trim = new Dictionary<string, double>(); public double Master = 1.0; public bool MasterMute;
     }
@@ -135,11 +136,25 @@ namespace MooseNetAudio {
             else { if (Cfg.Mix > 0) g = 1 - Cfg.Mix; if (Cfg.Mix < 0) ch = 1 + Cfg.Mix; }
             return c.Role == "game" ? g : c.Role == "chat" ? ch : 1;
         }
-        public static string OutputFor(Channel c) { return string.IsNullOrEmpty(c.Output) ? HeadsetOut : c.Output; }
+        public static string SpeakersOut;   // Sound Blaster Extigy (desk speakers)
+        public static string OutputFor(Channel c) {
+            if (!string.IsNullOrEmpty(c.Output)) return c.Output;
+            if (SpeakersOut != null && (Cfg.DeskOut == "speakers" || (Cfg.DeskOut == "split" && c.Role != "chat"))) return SpeakersOut;
+            return HeadsetOut;
+        }
+        public static string SetDeskOut(string mode) {
+            if (mode == "toggle") mode = Cfg.DeskOut == "headset" ? "speakers" : "headset";
+            if (mode != "headset" && mode != "speakers" && mode != "split") return "unknown output " + mode;
+            if (mode != "headset" && SpeakersOut == null) return "Desk speakers (Sound Blaster Extigy) not found";
+            Cfg.DeskOut = mode; routed.Clear(); Save();
+            string def = mode == "speakers" ? SpeakersOut : HeadsetOut; if (def != null && Cfg.Active) Core.SetDefault(def);
+            Log("desk output -> " + mode); return "Desk output: " + mode;
+        }
         public static void Tick() {
             try {
                 Outputs = Core.Endpoints(EDataFlow.Render); Inputs = Core.Endpoints(EDataFlow.Capture);
                 Endpoint hp = Outputs.FirstOrDefault(e => (e.Device ?? "").IndexOf("Arctis Nova Pro", StringComparison.OrdinalIgnoreCase) >= 0); HeadsetOut = hp == null ? null : hp.Id;
+                Endpoint sp = Outputs.FirstOrDefault(e => (e.Device ?? "").IndexOf("Sound Blaster", StringComparison.OrdinalIgnoreCase) >= 0 || (e.Device ?? "").IndexOf("Extigy", StringComparison.OrdinalIgnoreCase) >= 0); SpeakersOut = sp == null ? null : sp.Id;
                 Endpoint hm = Inputs.FirstOrDefault(e => (e.Device ?? "").IndexOf("Arctis Nova Pro", StringComparison.OrdinalIgnoreCase) >= 0); HeadsetMic = hm == null ? null : hm.Id;
                 Live = Core.Sessions();
                 if (!Cfg.Active) { WriteStatus(); return; }   // observe only until "Take over from Sonar" is pressed
@@ -172,6 +187,7 @@ namespace MooseNetAudio {
                         case "volstep": if (c != null && w.Length > 2 && double.TryParse(w[2], System.Globalization.NumberStyles.Float, ci, out v)) c.Volume = Math.Max(0, Math.Min(1, c.Volume + v)); break;
                         case "mute": if (w.Length > 1 && w[1] == "master") Cfg.MasterMute = w.Length > 2 ? w[2] == "1" : !Cfg.MasterMute; else if (c != null) c.Mute = w.Length > 2 ? w[2] == "1" : !c.Mute; break;
                         case "mix": if (w.Length > 1 && double.TryParse(w[1], System.Globalization.NumberStyles.Float, ci, out v)) { Cfg.UseDial = false; Cfg.Mix = Math.Max(-1, Math.Min(1, v)); } break;
+                        case "out": if (w.Length > 1) Log(SetDeskOut(w[1])); break;
                         case "micmute": Cfg.MicMute = w.Length > 1 ? w[1] == "1" : !Cfg.MicMute; break;
                         case "eq": int pr; if (w.Length > 1 && int.TryParse(w[1], out pr)) { Cfg.EqPreset = pr; Headset.EqPreset(pr); if (pr == 4) Headset.EqBands(Cfg.Eq); } break;
                     }
@@ -184,7 +200,7 @@ namespace MooseNetAudio {
             if ((DateTime.Now - snapAt).TotalMilliseconds < (fast ? 25 : 400)) return; snapAt = DateTime.Now;
             try {
                 System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture; Dictionary<string, float> pk = Peaks; List<string> l = new List<string>();
-                l.Add("active=" + (Cfg.Active ? 1 : 0)); l.Add("master=" + Cfg.Master.ToString("0.00", ci) + "|" + (Cfg.MasterMute ? 1 : 0)); l.Add("mix=" + (Cfg.UseDial && Headset.DialSeen ? (Headset.Chat - Headset.Game) / 100.0 : Cfg.Mix).ToString("0.00", ci)); l.Add("micmute=" + (Cfg.MicMute ? 1 : 0)); l.Add("battery=" + Headset.Battery); l.Add("eq=" + Cfg.EqPreset);
+                l.Add("active=" + (Cfg.Active ? 1 : 0)); l.Add("out=" + Cfg.DeskOut + (SpeakersOut == null ? "|nospeakers" : "")); l.Add("master=" + Cfg.Master.ToString("0.00", ci) + "|" + (Cfg.MasterMute ? 1 : 0)); l.Add("mix=" + (Cfg.UseDial && Headset.DialSeen ? (Headset.Chat - Headset.Game) / 100.0 : Cfg.Mix).ToString("0.00", ci)); l.Add("micmute=" + (Cfg.MicMute ? 1 : 0)); l.Add("battery=" + Headset.Battery); l.Add("eq=" + Cfg.EqPreset);
                 foreach (Channel c in Cfg.Channels) { float p; pk.TryGetValue(c.Name, out p);
                     l.Add("ch=" + c.Name + "|" + c.Color + "|" + c.Volume.ToString("0.00", ci) + "|" + (c.Mute ? 1 : 0) + "|" + p.ToString("0.00", ci) + "|" + string.Join(",", c.Apps.Where(a => LiveApps.Contains(a)).Select(a => a.Replace(".exe", "")).ToArray())); }
                 File.WriteAllLines(Path.Combine(Root, "state", "audio-channels.txt"), l.ToArray());

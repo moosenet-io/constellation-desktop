@@ -362,6 +362,12 @@ static class Scenes {
         return Rgb.Lerp(p[order[i]], p[order[(i + 1) % order.Length]], x - Math.Floor(x));
     }
     static readonly Random rnd = new Random();
+    // album art palette (MooseNet deck: Spotify "Album -> Room") from state\album-palette.txt: three #hex colours
+    static string albumRaw = ""; static Rgb[] albumPal; static DateTime albumAt = DateTime.MinValue;
+    public static Rgb[] AlbumPalette(Rgb[] fallback) {
+        if ((DateTime.Now - albumAt).TotalSeconds >= 1) { albumAt = DateTime.Now; try { string r = File.ReadAllText(Log.P("state", "album-palette.txt")).Trim(); if (r != albumRaw) { albumRaw = r; string[] h = r.Split(','); if (h.Length >= 3) albumPal = new Rgb[] { new Rgb(0, 0, 0), Rgb.Hex(h[0]), Rgb.Hex(h[1]), Rgb.Hex(h[2]) }; } } catch (Exception) { } }
+        return albumPal ?? fallback;
+    }
     static double[][] sparkle = { new double[120], new double[120], new double[120] };
     // Build a frame. master = 0..1 (scene brightness already folded in). Speeds 0..1 map to slow periods (nothing fast).
     // ---- canvas: every LED has a position on a 320 x 200 canvas (case front view left, desk right). Effects are
@@ -613,7 +619,7 @@ static class LightMain {
             if (G(Kv(Log.P("state", "status.txt")), "mode", "") == "EMERGENCY") { scene = Scenes.Lib.ContainsKey("fan-emergency") ? "fan-emergency" : "off"; mode = "fan-emergency"; }
             int bri; if (!int.TryParse(G(c, "brightness", "60"), out bri)) bri = 60;
             Scene sc = Scenes.Get(scene, G(c, "color", "#00E5FF"));
-            Rgb[] pal = sc.Source == "runtime-wallpaper" ? Wallpaper.Palette(sc.Pal) : sc.Pal;
+            Rgb[] pal = sc.Source == "runtime-wallpaper" ? Wallpaper.Palette(sc.Pal) : sc.Source == "runtime-album" ? Scenes.AlbumPalette(sc.Pal) : sc.Pal;
             double master = Math.Min(1.0, (Math.Max(0, Math.Min(100, bri)) / 100.0) * (sc.Bright / 0.22));
             if (mode == "fan-emergency") master = Math.Max(master, 0.5);
             double t = (DateTime.Now - t0).TotalSeconds;

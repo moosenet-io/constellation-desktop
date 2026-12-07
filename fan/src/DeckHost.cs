@@ -723,7 +723,7 @@ static class DeckHost {
     }
     static Mutex singleLock;
     static int Main(string[] args) {
-        DeckNative.FanRoot = Root; DeckNative.NodeRoot = Node; HueNative.FanRoot = Root; SpotifyNative.FanRoot = Root;
+        DeckNative.FanRoot = Root; DeckNative.NodeRoot = Node; HueNative.FanRoot = Root; HueNative.NodeRoot = Node; SpotifyNative.FanRoot = Root; SpotifyNative.NodeRoot = Node;
         bool mine; singleLock = new Mutex(true, @"Local\MooseNetDeckHost", out mine); if (!mine) return 3;   // one deck host per session
         bool force = Array.IndexOf(args, "--force") >= 0;
         bool first; Mutex single = new Mutex(true, "Global\\MooseNetDeck", out first); if (!first) return 3; GC.KeepAlive(single);
@@ -780,7 +780,7 @@ static class DeckHost {
                 }
             }
             // render dirty + animated keys
-            PullCanvas(); SpotifyNative.Poll(); DateTime rs = DateTime.Now; int sentN = 0;
+            PullCanvas(); SpotifyNative.Poll(); HueNative.Poll(); HueNative.SyncTick(); DateTime rs = DateTime.Now; int sentN = 0;
             DPage page; lock (pageLock) page = cur;
             for (int k = 0; k < 32; k++) {
                 DAction a = page.Keys[k];

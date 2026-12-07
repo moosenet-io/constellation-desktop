@@ -197,6 +197,11 @@ namespace MooseNetAudio {
             using (SolidBrush b = new SolidBrush(hsOk ? Aqua : C(0xF6C75F))) g.FillEllipse(b, 64, 56, 8, 8);
             Txt(g, hs + "   ·   per-app routing " + (Core.RoutingAvailable ? "ready" : "unavailable"), fSmall, Body, 78, 50);
             RectangleF tk = new RectangleF(W - 24 - 250, 24, 250, 36);
+            // desk output: Arctis headset / Extigy speakers / split (chat stays on the headset)
+            string[] om = { "headset", "speakers", "split" }, ol = { "Headset", "Speakers", "Split" }; float ox = W - 24 - 250 - 16 - 3 * 104;
+            Txt(g, "OUTPUT", fCaps, Muted, ox, 10);
+            for (int i = 0; i < 3; i++) { string m = om[i]; RectangleF orr = new RectangleF(ox + i * 104, 26, 98, 32); bool sel = cfg.DeskOut == m; bool oav = m == "headset" || Engine.SpeakersOut != null;
+                Pill(g, orr, ol[i], sel, i == 0 ? Aqua : i == 1 ? C(0xF6C75F) : Pink, fLabel); if (oav) hits.Add(new Hit { R = orr, Click = delegate { Engine.Post(delegate { Say(Engine.SetDeskOut(m)); }); }, Tip = m == "split" ? "Game + media on speakers, chat on headset" : null }); }
             Pill(g, tk, cfg.Active ? "Live  ·  hand back to Sonar" : "Take over from Sonar", !cfg.Active, Aqua, fLabel);
             hits.Add(new Hit { R = tk, Click = delegate {
                 if (!cfg.Active) { if (MessageBox.Show(this, "MooseNet Audio will make the headphones the default device and route every app by channel. Sonar stops being in the path.\n\nYou can hand back at any time.", "Take over from Sonar", MessageBoxButtons.OKCancel) == DialogResult.OK) Engine.Post(delegate { Say(Cutover.TakeOver()); }); }
