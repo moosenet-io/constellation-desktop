@@ -117,3 +117,46 @@ static class ApexDirect {
         catch (Exception e) { Log.W("apex send: " + e.Message + " - back to GameSense"); try { hs.Dispose(); } catch (Exception) { } hs = null; Failed = true; return false; }
     }
 }
+
+// SteelSeries Rival 5 (1038:183C) and QcK Prism Cloth (1038:150D) direct lighting, so GG is not needed for lighting.
+// Rival 5 (rivalcfg profile): output report [0][0x21][flagLo][flagHi][R][G][B] per zone; 10 zones (wheel, logo, 8 strip).
+// QcK Prism (OpenRGB): feature report 525 bytes [0][0x0E][0][0x02] + two zone blocks, then output [0][0x0D] to apply.
+// Both are written gently (only changed zones, <= 10 frames/s) so the mouse never has to service a flood of reports.
+static class SsDirect {
+    static HidSharp.HidStream mouse, mat; static int mouseLen, matFeat, matOut; static DateTime lastTry = DateTime.MinValue, lastMouse = DateTime.MinValue, lastMat = DateTime.MinValue;
+    static Rgb[] sentMouse = new Rgb[10]; static string sentMat = ""; public static bool MouseOk { get { return mouse != null; } } public static bool MatOk { get { return mat != null; } }
+    static readonly byte[][] Flags = { new byte[] { 0x01, 0x00 }, new byte[] { 0x00, 0x02 }, new byte[] { 0x02, 0x00 }, new byte[] { 0x04, 0x00 }, new byte[] { 0x08, 0x00 }, new byte[] { 0x10, 0x00 }, new byte[] { 0x20, 0x00 }, new byte[] { 0x40, 0x00 }, new byte[] { 0x80, 0x00 }, new byte[] { 0x00, 0x01 } };
+    public static void Open() {
+        if ((mouse != null && mat != null) || (DateTime.Now - lastTry).TotalSeconds < 15) return; lastTry = DateTime.Now;
+        try {
+            if (mouse == null) foreach (HidSharp.HidDevice d in HidSharp.DeviceList.Local.GetHidDevices(0x1038, 0x183C)) {
+                if (d.DevicePath.ToLowerInvariant().IndexOf("mi_00") < 0) continue; int ol = 0; try { ol = d.GetMaxOutputReportLength(); } catch (Exception) { } if (ol < 8) continue;
+                HidSharp.HidStream s; if (d.TryOpen(out s)) { mouse = s; mouseLen = ol; for (int i = 0; i < 10; i++) sentMouse[i] = new Rgb(1, 2, 3); Log.W("steelseries: Rival 5 direct (10 zones)"); break; } }
+            if (mat == null) foreach (HidSharp.HidDevice d in HidSharp.DeviceList.Local.GetHidDevices(0x1038, 0x150D)) {
+                int fl = 0, ol = 0; try { fl = d.GetMaxFeatureReportLength(); ol = d.GetMaxOutputReportLength(); } catch (Exception) { } if (fl < 500) continue;
+                HidSharp.HidStream s; if (d.TryOpen(out s)) { mat = s; matFeat = fl; matOut = ol; Log.W("steelseries: QcK Prism direct (2 zones)"); break; } }
+        } catch (Exception e) { Log.W("ss direct open: " + e.Message); }
+    }
+    static bool Near(Rgb a, Rgb b) { return Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) < 6; }
+    public static void Mouse(Rgb[] z) {   // z: 10+ zone colours in Rival order (wheel, logo, strips top->bottom L/R)
+        if (mouse == null || (DateTime.Now - lastMouse).TotalMilliseconds < 100) return; lastMouse = DateTime.Now;
+        try {
+            for (int i = 0; i < 10 && i < z.Length; i++) {
+                if (Near(z[i], sentMouse[i])) continue;
+                byte[] b = new byte[mouseLen]; b[0] = 0; b[1] = 0x21; b[2] = Flags[i][0]; b[3] = Flags[i][1]; b[4] = z[i].R; b[5] = z[i].G; b[6] = z[i].B;
+                mouse.Write(b); sentMouse[i] = z[i];
+            }
+        } catch (Exception e) { Log.W("rival5: " + e.Message); try { mouse.Dispose(); } catch (Exception) { } mouse = null; }
+    }
+    public static void Mat(Rgb a, Rgb b2) {
+        if (mat == null || (DateTime.Now - lastMat).TotalMilliseconds < 100) return; string k = a.ToString() + b2; if (k == sentMat) return; lastMat = DateTime.Now;
+        try {
+            byte[] b = new byte[matFeat]; b[0] = 0x00; b[1] = 0x0E; b[3] = 0x02;
+            b[0x05] = a.R; b[0x06] = a.G; b[0x07] = a.B; b[0x08] = 0xFF; b[0x09] = 0x32; b[0x0A] = 0xC8; b[0x0E] = 0x01;
+            b[0x11] = b2.R; b[0x12] = b2.G; b[0x13] = b2.B; b[0x14] = 0xFF; b[0x15] = 0x32; b[0x16] = 0xC8; b[0x19] = 0x01; b[0x1A] = 0x01; b[0x1C] = 0x01;
+            mat.SetFeature(b);
+            byte[] c = new byte[Math.Max(matOut, 65)]; c[0] = 0; c[1] = 0x0D; byte[] cc = new byte[matOut]; Array.Copy(c, cc, matOut); mat.Write(cc);
+            sentMat = k;
+        } catch (Exception e) { Log.W("qck: " + e.Message); try { mat.Dispose(); } catch (Exception) { } mat = null; }
+    }
+}
