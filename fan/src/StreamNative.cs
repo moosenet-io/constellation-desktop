@@ -168,7 +168,7 @@ static class StreamNative {
                     foreach (object o in aa) { string id = S(o, "sourceId"); object model = Call("getModel", "AudioSource[\"" + id + "\"]"); if (string.Equals(S(model, "name"), name, StringComparison.OrdinalIgnoreCase)) { bool m = S(model, "muted") != "True"; Call("setMuted", "AudioSource[\"" + id + "\"]", m); Muted[name] = m; } } break; }
                 case "visible": { string src = Set(a, "source", ""); object items = Call("getItems", "Scene[\"" + ActiveSceneId + "\"]"); System.Collections.ArrayList ia = items as System.Collections.ArrayList; if (ia == null) { ok = false; break; }
                     foreach (object o in ia) if (string.Equals(S(o, "name"), src, StringComparison.OrdinalIgnoreCase)) { string res = "SceneItem[\"" + S(o, "sceneId") + "\",\"" + S(o, "sceneItemId") + "\",\"" + S(o, "sourceId") + "\"]"; Call("setVisibility", res, S(o, "visible") != "True"); } break; }
-                case "collection": { string name = Set(a, "name", "MooseNet Live"); object cols = Call("getModel", "SceneCollectionsService"); System.Collections.ArrayList ca = (cols as Dictionary<string, object>) != null ? ((Dictionary<string, object>)cols)["collections"] as System.Collections.ArrayList : null;
+                case "collection": { string name = Set(a, "name", "MooseNet Live"); System.Collections.ArrayList ca = Call("collections", "SceneCollectionsService") as System.Collections.ArrayList;
                     object c = ca == null ? null : ca.Cast<object>().FirstOrDefault(x => S(x, "name") == name); if (c != null) Call("load", "SceneCollectionsService", S(c, "id")); else { Status = "no collection " + name; ok = false; } break; }
                 case "build": ThreadPool.QueueUserWorkItem(delegate { Build(); }); return;
                 case "overlay": try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://127.0.0.1:4220/stream/" + Set(a, "page", "")) { UseShellExecute = true }); } catch (Exception) { } return;
@@ -191,15 +191,23 @@ static class StreamNative {
         } catch (Exception e) { Note("camera lookup: " + e.Message); }
         return "";
     }
+    public static void FixCameras() {   // one webcam, several sources: each releases the device when its scene is not showing
+        try { if (!Ensure()) return; System.Collections.ArrayList src = CallRaw("getSources", "SourcesService", null) as System.Collections.ArrayList; if (src == null) return;
+            foreach (object o in src) if (S(o, "type") == "dshow_input") { CallRaw("updateSettings", "Source[\"" + S(o, "sourceId") + "\"]", new object[] { new Dictionary<string, object> { { "deactivate_when_not_showing", true } } }); Note("camera released when hidden: " + S(o, "name")); }
+        } catch (Exception e) { Note("fixcam: " + e.Message); }
+    }
     public static void Build() {
         try {
             if (!Ensure()) { Note("not connected: " + Status); return; }
-            object cols = CallRaw("getModel", "SceneCollectionsService", null);
-            System.Collections.ArrayList ca = ((Dictionary<string, object>)cols)["collections"] as System.Collections.ArrayList;
+            System.Collections.ArrayList ca = CallRaw("collections", "SceneCollectionsService", null) as System.Collections.ArrayList ?? new System.Collections.ArrayList();
             object have = ca.Cast<object>().FirstOrDefault(x => S(x, "name") == "MooseNet Live");
-            if (have != null) { Note("collection exists - loading it (no rebuild)"); CallRaw("load", "SceneCollectionsService", new object[] { S(have, "id") }); return; }
-            CallRaw("create", "SceneCollectionsService", new object[] { new Dictionary<string, object> { { "name", "MooseNet Live" } } }); Thread.Sleep(3000); Ensure();
-            Note("created collection MooseNet Live");
+            object active = CallRaw("activeCollection", "SceneCollectionsService", null);
+            if (have == null) { try { CallRaw("create", "SceneCollectionsService", new object[] { new Dictionary<string, object> { { "name", "MooseNet Live" } } }); } catch (Exception) { } Note("created collection MooseNet Live"); }
+            else if (S(active, "name") != "MooseNet Live") { try { CallRaw("load", "SceneCollectionsService", new object[] { S(have, "id") }); } catch (Exception) { } Note("loading MooseNet Live"); }
+            // switching collections resets the API connection: reconnect and wait until the new collection is active
+            for (int i = 0; i < 20; i++) { Thread.Sleep(1500); Disconnect(); if (!Ensure()) continue; try { if (S(CallRaw("activeCollection", "SceneCollectionsService", null), "name") == "MooseNet Live") break; } catch (Exception) { } }
+            System.Collections.ArrayList existing = CallRaw("getScenes", "ScenesService", null) as System.Collections.ArrayList ?? new System.Collections.ArrayList();
+            if (existing.Cast<object>().Any(x => S(x, "name") == "MSFS Gameplay")) { Note("MooseNet Live already built - nothing to do"); return; }
             string B = "http://127.0.0.1:4220/stream/";
             var games = new[] { new[] { "MSFS", "msfs" }, new[] { "Factorio", "factorio" }, new[] { "RimWorld", "rimworld" } };
             Func<string, string> scene = delegate (string name) { object s = CallRaw("createScene", "ScenesService", new object[] { name }); Note("scene " + name); return S(s, "id"); };
@@ -228,6 +236,8 @@ static class StreamNative {
             string chat = scene("Just Chatting"); add(chat, "Camera (full)", "dshow_input", cam(CamDevice)); add(chat, "Session bar", "browser_source", browser(B + "sessionbar.html"));
             Note("scenes done. Widgets (alert box / chat) are added from Streamlabs' widget gallery - see README.");
             if (first != "") CallRaw("makeSceneActive", "ScenesService", new object[] { first });
+            foreach (object o in existing) if (S(o, "name") == "Scene") { try { CallRaw("removeScene", "ScenesService", new object[] { S(o, "id") }); Note("removed empty default scene"); } catch (Exception) { } }
+            FixCameras();
             Note("BUILD OK");
         } catch (Exception e) { Note("build failed: " + e.Message); }
     }
