@@ -47,6 +47,12 @@ static partial class StreamNative {
                 { int bi0 = req.IndexOf("\r\n\r\n"); if (ConstServe(ns, method, path, p[1].Contains("?") ? p[1].Substring(p[1].IndexOf('?') + 1) : "", bi0 >= 0 ? req.Substring(bi0 + 4) : "", req)) return; }
                 if (FlightServe(ns, path, p[1].Contains("?") ? p[1].Substring(p[1].IndexOf('?') + 1) : "")) return;
                 if (path == "/live.json") { Reply(ns, 200, "application/json", Encoding.UTF8.GetBytes(LiveJson())); return; }
+                if (path == "/twitch") {
+                    if (method == "POST") { int bi2 = req.IndexOf("\r\n\r\n"); string body2 = bi2 >= 0 ? req.Substring(bi2 + 4) : ""; string cid = "";
+                        foreach (string kv in body2.Split('&')) { int i = kv.IndexOf('='); if (i > 0 && kv.Substring(0, i) == "client_id") cid = Uri.UnescapeDataString(kv.Substring(i + 1).Replace('+', ' ')).Trim(); }
+                        bool okc = System.Text.RegularExpressions.Regex.IsMatch(cid, "^[a-z0-9]{20,40}$"); if (okc) { TwitchNative.SetClient(cid); TwitchNative.Link(); }
+                        Reply(ns, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(TwitchPage(okc ? "Saved. A Twitch page is opening - enter the code shown on the deck (and here: " + WebUtility.HtmlEncode(TwitchNative.UserCode) + ")." : "That does not look like a Client ID - nothing saved."))); return; }
+                    Reply(ns, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(TwitchPage(null))); return; }
                 if (path == "/streamlabs") {
                     if (method == "POST") {
                         int bi = req.IndexOf("\r\n\r\n"); string body = bi >= 0 ? req.Substring(bi + 4) : "";
@@ -62,6 +68,14 @@ static partial class StreamNative {
                 Reply(ns, 404, "text/plain", Encoding.UTF8.GetBytes("MooseNet stream server"));
             }
         } catch (Exception) { }
+    }
+    static string TwitchPage(string msg) {
+        return "<!doctype html><meta charset=utf-8><title>MooseNet - Twitch</title><body style='background:#0B0918;color:#F5F3FF;font:16px Segoe UI;padding:40px;max-width:680px'>" +
+            "<h2 style='color:#9146FF;margin-top:0'>Connect the deck to Twitch (stream titles)</h2>" + (msg != null ? "<p style='color:#F6C75F'>" + msg + "</p>" : "") +
+            "<ol style='line-height:1.7'><li>Open <b>dev.twitch.tv/console/apps</b> &rarr; <b>Register Your Application</b>.</li><li>Name: <b>MooseNet Deck</b> &middot; OAuth Redirect URL: <b>http://localhost</b> &middot; Category: <b>Application Integration</b> &middot; Client Type: <b>Public</b>.</li>" +
+            "<li>Copy the <b>Client ID</b> (no secret is needed) and paste it below.</li><li>The deck then shows a short code; Twitch opens a page where you enter it and approve <i>Manage broadcast settings</i>.</li></ol>" +
+            "<form method=post><input name=client_id autocomplete=off style='width:100%;padding:10px;font:16px Consolas;background:#17142E;color:#F5F3FF;border:1px solid #432566;border-radius:8px'>" +
+            "<p><button style='padding:10px 22px;font:600 15px Segoe UI;background:#9146FF;color:#fff;border:0;border-radius:18px'>Save</button></p></form><p style='color:#8A84A6'>Status: " + WebUtility.HtmlEncode(TwitchNative.Status == "" ? (TwitchNative.Linked ? "linked" : "not linked") : TwitchNative.Status) + "</p>";
     }
     static string Page(string msg) {
         return "<!doctype html><meta charset=utf-8><title>MooseNet - Streamlabs</title><body style='background:#0B0918;color:#F5F3FF;font:16px Segoe UI;padding:40px;max-width:640px'>" +
@@ -183,13 +197,17 @@ static partial class StreamNative {
                 case "peek": OpenConstPeek(); return;
                 case "fit": { string m = Set(a, "mode", "fit"); ThreadPool.QueueUserWorkItem(delegate { FitCaptures(m); }); a.Flash = DateTime.Now; a.FlashOk = true; return; }
                 case "hdr": { keybd_event(0x5B, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x42, 0, 0, UIntPtr.Zero); keybd_event(0x42, 0, 2, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); keybd_event(0x5B, 0, 2, UIntPtr.Zero); a.Flash = DateTime.Now; a.FlashOk = true; return; }   // Win+Alt+B: Windows HDR on/off
+                case "show": ShowRunner.Press(Set(a, "show", "")); a.Flash = DateTime.Now; a.FlashOk = true; return;
+                case "title": { string k = Set(a, "key", ""); if (!TwitchNative.HasClient) { TwitchNative.OpenSetup(); return; } if (!TwitchNative.Linked) { TwitchNative.Link(); return; }
+                    ThreadPool.QueueUserWorkItem(delegate { string res = TwitchNative.SetChannel(k); a.Flash = DateTime.Now; a.FlashOk = res == "ok"; }); return; }
+                case "twitchlink": if (!TwitchNative.HasClient) TwitchNative.OpenSetup(); else TwitchNative.Link(); return;
                 case "director": DirectorOn = !DirectorOn; break;
                 case "concorde": ThreadPool.QueueUserWorkItem(delegate { BuildConcorde(); }); return;
                 case "simbrief": simbriefAt = DateTime.MinValue; FetchSimBrief(); break;
                 case "cabin": cabinNow = true; break;
                 case "overlay": try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://127.0.0.1:4220/stream/" + Set(a, "page", "")) { UseShellExecute = true }); } catch (Exception) { } return;
             }
-            if (r == null && op != "scene" && op != "mute" && op != "visible" && op != "collection" && op != "director" && op != "simbrief" && op != "cabin" && op != "peek") ok = Connected;
+            if (r == null && op != "scene" && op != "mute" && op != "visible" && op != "collection" && op != "director" && op != "simbrief" && op != "cabin" && op != "peek" && op != "show" && op != "title" && op != "twitchlink") ok = Connected;
         } catch (Exception e) { Status = e.Message; ok = false; }
         a.Flash = DateTime.Now; a.FlashOk = ok; pollAt = DateTime.MinValue;
     }

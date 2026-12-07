@@ -1,0 +1,13 @@
+title Return to default
+# ends the show and puts the machine back: stream + recording off, music paused, normal power mode, fans automatic,
+# audio + lights as they were before the show started (snapshot), Concorde director off. Games are left running (close them yourself).
+scene Ending
+wait 5
+live stop
+record stop
+music pause
+director off
+mode normal
+tray fanauto
+audio out restore
+light restore

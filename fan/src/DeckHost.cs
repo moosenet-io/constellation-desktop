@@ -724,7 +724,7 @@ static class DeckHost {
     }
     static Mutex singleLock;
     static int Main(string[] args) {
-        DeckNative.FanRoot = Root; DeckNative.NodeRoot = Node; HueNative.FanRoot = Root; HueNative.NodeRoot = Node; SpotifyNative.FanRoot = Root; SpotifyNative.NodeRoot = Node; StreamNative.FanRoot = Root; StreamNative.PcStats = DeckNative.PcStats;
+        DeckNative.FanRoot = Root; DeckNative.NodeRoot = Node; HueNative.FanRoot = Root; HueNative.NodeRoot = Node; SpotifyNative.FanRoot = Root; SpotifyNative.NodeRoot = Node; StreamNative.FanRoot = Root; TwitchNative.FanRoot = StreamNative.FanRoot; ShowRunner.FanRoot = StreamNative.FanRoot; StreamNative.PcStats = DeckNative.PcStats;
         bool mine; singleLock = new Mutex(true, @"Local\MooseNetDeckHost", out mine); if (!mine) return 3;   // one deck host per session
         bool force = Array.IndexOf(args, "--force") >= 0;
         bool first; Mutex single = new Mutex(true, "Global\\MooseNetDeck", out first); if (!first) return 3; GC.KeepAlive(single);

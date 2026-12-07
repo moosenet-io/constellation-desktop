@@ -1,0 +1,18 @@
+title Galactic Racer
+# one-press start from a dry machine. Edit freely; one step per line (see _README.txt)
+snapshot
+light racer-action
+hue mood all neon
+mode game
+audio out headset
+streamlabs launch
+streamlabs collection MooseNet Live
+twitch title racer
+scene Starting Soon
+music safe StreamBeats synthwave
+launch steam://rungameid/4078430
+live start
+wait process SWGR-Win64-Shipping 240
+wait 30
+scene Racer Gameplay
+# discord <channel link>   (paste the Burger Discussions link here once known)

@@ -1,0 +1,7 @@
+# key | stream title | Twitch category (exact name as on Twitch)   - edit freely, the deck reads this on every press
+racer    | Star Wars: Galactic Racer - pod racing with Captain Moose | STAR WARS: Galactic Racer
+concorde | Concorde at Mach 2 - live flight with Captain Moose | Microsoft Flight Simulator 2024
+msfs     | Flight sim night with Captain Moose | Microsoft Flight Simulator 2024
+factorio | Factorio - the factory must grow | Factorio
+rimworld | RimWorld - colony stories with Captain Moose | RimWorld
+chatting | Just chatting with Captain Moose | Just Chatting
