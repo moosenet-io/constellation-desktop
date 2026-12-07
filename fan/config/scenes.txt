@@ -42,3 +42,4 @@ opposing-bands|Opposing Bands|colour|#080612,#100C25,#00D5D5,#FA59C9|fixed|oppos
 bloom-rings|Bloom Rings|ambient|#050810,#0A1020,#3C9EFF,#F383D4|fixed|bloom-rings|0.34|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#3C9EFF
 ink-current|Ink Current|fluid|#050812,#0A1025,#305BFF,#F15BCB|fixed|ink-current|0.39|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#305BFF
 ring-gateway|Ring Gateway|space|#04020C,#090519,#6849FF,#ED59D5|fixed|ring-gateway|0.43|0.30|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#6849FF
+album-art|Album Art|music|#05050A,#6636A8,#2BE7DF,#F06ACF|runtime-album|gradient-drift|0.30|0.22|1,1,2,2,0,1,2|2,3,1|2|0|2|3|#6636A8

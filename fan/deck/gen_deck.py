@@ -194,6 +194,143 @@ page('factorio', 'Factorio', {
     '6,2': status('cpu'), '7,2': status('clock'),
 }, [home_dir])
 
+
+# ================= v2: Hue + Spotify + desk output (appended to gen_deck.py; later page() calls override earlier ones) =================
+def hue(op, target='g-1', value='', label=''): return N('net.moosenet.hue', op=op, target=target, value=value, label=label)
+def sp(op, **kw): kw['op'] = op; return N('net.moosenet.spotify', **kw)
+def out(v): return N('net.moosenet.audio', op='out', value=v, ch='Game')
+
+COLS = [('Red', '#FF1E1E'), ('Orange', '#FF7A00'), ('Amber', '#FFB300'), ('Yellow', '#FFE600'), ('Lime', '#9CFF00'), ('Green', '#00E05A'), ('Teal', '#00D9B5'), ('Cyan', '#00E5FF'),
+        ('Sky', '#3AA0FF'), ('Blue', '#2040FF'), ('Indigo', '#4B2BFF'), ('Violet', '#934BFF'), ('Purple', '#C02BFF'), ('Magenta', '#FF2BD6'), ('Pink', '#FF5C9E'), ('Rose', '#FF2E63')]
+WHITES = [('Candle', '2000'), ('Warm', '2700'), ('Soft', '3000'), ('Neutral', '4000'), ('Cool', '5000'), ('Daylight', '6500')]
+LR_LIGHTS = [('13', 'Tall 2'), ('12', 'Tall 1'), ('11', 'Standing'), ('10', 'Signature'), ('9', 'Candle')]
+BR_LIGHTS = [('7', 'Bedside 1'), ('8', 'Bedside 2')]
+LR_SCENES = ['Q88VWpn0L4Y1Zw-', 'LknRhebJb8KbYmsF', 'o1CVXhaF0E4OBBc', 'o44RVQsSZGW74wW', '2iDbVlEEkEz70uNK', 'DeaoyNUOBXhFoIu', 'Ht1-zU4v1Kno1i8', 'Jqsk1R5CCRkrc4Oh',
+             'GLooz127w-owEcO', 'wMbhFgHS48oJDIx7', 'IIVKkAdI97Lmf86', '-Y4NdMH-RqAGRdD', 'UUcZWI63WYlBUJv', 'ML9b0bJmmFC6GAI', 'W8Mywhl6OpPHjXNd', '9O7Lc1ns0YkbDG6']
+BR_SCENES = ['rT6crJjh-Fn5OmD', 'QXAgyBnBGpk3VZG', 'jmwebMLHdY4rgT-', 'Svcy3Rw0NO4CNLO', 'TduijzXsR4jS1Pc', 'wTAiFKg7PtWJpDV', 'nnYOhRp-B0mtTLm', 'sMGNAoEhbayNqXcT', 'Mzw9bMk2h2vMHQo']
+MOODS = ['aurora', 'sunset', 'ocean', 'neon', 'forest', 'ember', 'galaxy', 'cyberpunk', 'holiday', 'halloween', 'valentine', 'colony']
+ROUTINES = [('wake', 'Wake up'), ('winddown', 'Wind down'), ('movie', 'Movie'), ('focus', 'Focus'), ('party', 'Party'), ('candle', 'Candlelight'),
+            ('storm', 'Thunderstorm'), ('circadian', 'Circadian'), ('sunset', 'Sunset'), ('goodnight', 'Goodnight'), ('away', 'Away')]
+
+# ---------------- ROOM (Hue hub) ----------------
+page('room', 'Room', {
+    '0,0': back(), '1,0': N('net.moosenet.hue.pair'), '2,0': hue('allon', 'all'), '3,0': hue('alloff', 'all'), '4,0': hue('sync', 'all', label='Sync PC'),
+    '5,0': folder('hue-routines', 'Routines', 'moon'), '6,0': folder('hue-moods', 'Moods', 'palette'), '7,0': home(),
+    '0,1': hue('toggle', 'g-1'), '1,1': hue('bri', 'g-1', '-15'), '2,1': hue('bri', 'g-1', '15'), '3,1': folder('hue-living', 'Living room', 'lighting'),
+    '4,1': hue('toggle', 'g-2'), '5,1': hue('bri', 'g-2', '-15'), '6,1': hue('bri', 'g-2', '15'), '7,1': folder('hue-bedroom', 'Bedroom', 'moon'),
+    '0,2': folder('hue-bulbs', 'Bulbs', 'lighting'), '1,2': folder('hue-colours', 'Colours', 'palette'), '2,2': hue('random', 'all', label='Shuffle'), '3,2': hue('effect', 'all'),
+    '4,2': hue('routine', 'all', 'movie', 'Movie'), '5,2': hue('routine', 'all', 'candle', 'Candlelight'), '6,2': hue('routine', 'all', 'winddown', 'Wind down'), '7,2': folder('hue-classic', 'Classic Hue', 'stream-deck'),
+    '0,3': hue('scene', 'g-1', 'Q88VWpn0L4Y1Zw-'), '1,3': hue('scene', 'g-1', 'LknRhebJb8KbYmsF'), '2,3': hue('scene', 'g-1', 'o1CVXhaF0E4OBBc'), '3,3': hue('scene', 'g-1', 'o44RVQsSZGW74wW'),
+    '4,3': hue('scene', 'g-1', 'DeaoyNUOBXhFoIu'), '5,3': hue('scene', 'g-1', 'Jqsk1R5CCRkrc4Oh'), '6,3': hue('scene', 'g-2', 'QXAgyBnBGpk3VZG'), '7,3': hue('scene', 'g-2', 'Mzw9bMk2h2vMHQo'),
+})
+page('hue-classic', 'Classic Hue', {
+    '0,0': back(), '1,0': label('Classic', 'original Hue keys', 'lighting'), '7,0': home(),
+    '0,1': copy_of(HOME, '4,1'), '1,1': copy_of(HOME, '3,1'), '2,1': copy_of(HOME, '3,2'), '3,1': copy_of(HOME, '3,0'), '0,2': copy_of(HOME, '4,0'), '1,2': copy_of(HOME, '5,0'), '2,2': copy_of(HOME, '4,2'),
+}, [home_dir])
+def room_page(name, title, g, lights, scenes, extra):
+    k = {'0,0': back(), '1,0': hue('toggle', g), '2,0': hue('bri', g, '-15'), '3,0': hue('bri', g, '15'), '4,0': hue('briset', g, '10'), '5,0': hue('briset', g, '50'), '6,0': hue('briset', g, '100'), '7,0': home()}
+    for i, (lid, nm) in enumerate(lights): k['%d,1' % i] = hue('toggle', 'l-' + lid, label=nm)
+    for i, (key_, act) in enumerate(extra): k[key_] = act
+    slots = ['%d,%d' % (c, r) for r in (2, 3) for c in range(8)]
+    for s_, sid in zip(slots, scenes): k[s_] = hue('scene', g, sid)
+    page(name, title, k)
+room_page('hue-living', 'Living room', 'g-1', LR_LIGHTS, LR_SCENES,
+          [('5,1', hue('effect', 'g-1')), ('6,1', hue('random', 'g-1', label='Shuffle')), ('7,1', folder('hue-bulbs', 'Bulbs', 'lighting'))])
+room_page('hue-bedroom', 'Bedroom', 'g-2', BR_LIGHTS, BR_SCENES,
+          [('2,1', hue('routine', 'g-2', 'wake', 'Wake up')), ('3,1', hue('routine', 'all', 'winddown', 'Wind down')), ('4,1', hue('ct', 'g-2', '2000', 'Candle')),
+           ('5,1', hue('ct', 'g-2', '2700', 'Warm')), ('6,1', hue('mood', 'g-2', 'valentine')), ('7,1', folder('hue-bulbs', 'Bulbs', 'lighting'))])
+# bulbs overview + one page per bulb
+bk = {'0,0': back(), '1,0': label('Bulbs', 'tap = on/off', 'lighting'), '7,0': home()}
+allb = LR_LIGHTS + BR_LIGHTS
+for i, (lid, nm) in enumerate(allb):
+    bk['%d,1' % i] = hue('toggle', 'l-' + lid, label=nm); bk['%d,2' % i] = folder('bulb-' + lid, nm, 'lighting'); bk['%d,3' % i] = hue('alert', 'l-' + lid)
+page('hue-bulbs', 'Bulbs', bk)
+for lid, nm in allb:
+    k = {'0,0': back(), '1,0': hue('toggle', 'l-' + lid, label=nm), '2,0': hue('bri', 'l-' + lid, '-15'), '3,0': hue('bri', 'l-' + lid, '15'), '4,0': hue('briset', 'l-' + lid, '25'),
+         '5,0': hue('briset', 'l-' + lid, '100'), '6,0': hue('alert', 'l-' + lid), '7,0': home()}
+    for i, (cn, hx) in enumerate(COLS): k['%d,%d' % (i % 8, 1 + i // 8)] = hue('color', 'l-' + lid, hx, cn)
+    for i, (wn, kv) in enumerate(WHITES): k['%d,3' % i] = hue('ct', 'l-' + lid, kv, wn)
+    k['6,3'] = hue('effect', 'l-' + lid); k['7,3'] = hue('random', 'l-' + lid, label='Surprise')
+    page('bulb-' + lid, nm, k)
+ck = {'0,0': back(), '1,0': label('Colours', 'whole home', 'palette'), '2,0': hue('bri', 'all', '-15'), '3,0': hue('bri', 'all', '15'), '4,0': hue('random', 'all', label='Shuffle'), '5,0': hue('effect', 'all'), '7,0': home()}
+for i, (cn, hx) in enumerate(COLS): ck['%d,%d' % (i % 8, 1 + i // 8)] = hue('color', 'all', hx, cn)
+for i, (wn, kv) in enumerate(WHITES): ck['%d,3' % i] = hue('ct', 'all', kv, wn)
+ck['6,3'] = hue('routine', 'all', 'circadian', 'Circadian'); ck['7,3'] = hue('sync', 'all', label='Sync PC')
+page('hue-colours', 'Colours', ck)
+mk2 = {'0,0': back(), '1,0': label('Moods', 'colours across bulbs', 'palette'), '2,0': hue('mood', 'all', 'pc', 'PC scene'), '3,0': hue('sync', 'all', label='Sync PC'), '4,0': hue('random', 'all', label='Shuffle'), '7,0': home()}
+for i, m in enumerate(MOODS): mk2['%d,%d' % (i % 8, 1 + i // 8)] = hue('mood', 'all', m)
+for i, m in enumerate(MOODS[:4]): mk2['%d,3' % (4 + i)] = hue('mood', 'g-1', m, 'LR ' + m)
+page('hue-moods', 'Moods', mk2)
+rk = {'0,0': back(), '1,0': label('Routines', 'tap again to stop', 'moon'), '7,0': home()}
+for i, (rn, rl) in enumerate(ROUTINES): rk['%d,%d' % (i % 8, 1 + i // 8)] = hue('routine', 'all', rn, rl)
+rk['3,2'] = hue('sync', 'all', label='Sync PC'); rk['4,2'] = sp('sleep', min='30', lights='1'); rk['5,2'] = sp('sleep', min='60', lights='1')
+rk['0,3'] = scene('ember-respite', 'PC: Ember'); rk['1,3'] = scene('violet-waterline', 'PC: Violet'); rk['2,3'] = scene('overnight-off', 'PC: Off'); rk['3,3'] = mode('overnight')
+page('hue-routines', 'Routines', rk)
+
+# ---------------- MUSIC (Spotify hub) ----------------
+page('music', 'Music', {
+    '0,0': back(), '1,0': sp('seekback'), '2,0': sp('prev'), '3,0': sp('play'), '4,0': sp('next'), '5,0': sp('seekfwd'), '6,0': sp('like'), '7,0': home(),
+    '0,1': sp('art', tx='0', ty='0', tw='4', th='2'), '1,1': sp('art', tx='1', ty='0', tw='4', th='2'), '2,1': sp('art', tx='2', ty='0', tw='4', th='2'), '3,1': sp('art', tx='3', ty='0', tw='4', th='2'),
+    '0,2': sp('art', tx='0', ty='1', tw='4', th='2'), '1,2': sp('art', tx='1', ty='1', tw='4', th='2'), '2,2': sp('art', tx='2', ty='1', tw='4', th='2'), '3,2': sp('art', tx='3', ty='1', tw='4', th='2'),
+    '4,1': sp('title'), '5,1': sp('artistname'), '6,1': sp('progress'), '7,1': sp('upnext'),
+    '4,2': sp('voldown'), '5,2': sp('volup'), '6,2': sp('shuffle'), '7,2': sp('repeat'),
+    '0,3': folder('sp-mine', 'My playlists', 'play'), '1,3': folder('sp-followed', 'Spotify mixes', 'media'), '2,3': folder('sp-moods', 'Moods', 'palette'), '3,3': folder('sp-holidays', 'Holidays', 'moon'),
+    '4,3': folder('sp-foryou', 'For you', 'dashboard'), '5,3': folder('sp-viz', 'Visualizer', 'rgb'), '6,3': folder('sp-sleep', 'Sleep', 'moon'), '7,3': folder('sp-more', 'More', 'settings'),
+})
+def list_page(name, title, lst, lbl):
+    k = {'0,0': back(), '1,0': sp('pageinfo', list=lst, label=lbl), '2,0': sp('page', list=lst, dir='-1'), '3,0': sp('page', list=lst, dir='1'), '4,0': sp('now'), '5,0': sp('next'), '6,0': sp('shuffle'), '7,0': home()}
+    for i in range(24): k['%d,%d' % (i % 8, 1 + i // 8)] = sp('slot', list=lst, index=str(i))
+    page(name, title, k)
+list_page('sp-mine', 'My playlists', 'mine', 'My playlists')
+list_page('sp-followed', 'Spotify mixes', 'followed', 'Saved + Spotify')
+list_page('sp-recent', 'Recently played', 'recent', 'Recent')
+list_page('sp-artists', 'Top artists', 'artists', 'Top artists')
+page('sp-foryou', 'For you', {
+    '0,0': back(), '1,0': sp('top', range='short_term'), '2,0': sp('top', range='medium_term'), '3,0': sp('top', range='long_term'), '4,0': sp('liked'),
+    '5,0': folder('sp-recent', 'Recent', 'queue'), '6,0': folder('sp-artists', 'Top artists', 'media'), '7,0': home(),
+    '0,1': sp('artist'), '1,1': sp('album'), '2,1': sp('bookmark'), '3,1': sp('like'), '4,1': sp('albumlights'), '5,1': sp('now'), '6,1': sp('upnext'), '7,1': sp('device'),
+    **{'%d,%d' % (i % 8, 2 + i // 8): sp('slot', list='recent', index=str(i)) for i in range(16)},
+})
+VIBES = [('Focus', 'deep focus', 'cobalt-quiet', 'ocean', '◎'), ('Chill', 'chill vibes', 'violet-waterline', 'aurora', '≈'), ('Night Drive', 'night drive synthwave', 'ion-lounge', 'cyberpunk', '☾'),
+         ('Trance', 'uplifting trance', 'space-voyage', 'galaxy', '✦'), ('Progressive', 'progressive house', 'prism-slow', 'neon', '▲'), ('Melodic Techno', 'melodic techno', 'twin-vortex', 'galaxy', '◈'),
+         ('Dark Techno', 'dark techno', 'cinder-lift', 'ember', '◆'), ('Deep House', 'deep house', 'blue-hour', 'ocean', '◐'), ('Synthwave', 'synthwave', 'racer-action', 'cyberpunk', '▣'),
+         ('Lo-fi', 'lofi beats', 'ember-respite', 'ember', '☕'), ('Ambient', 'ambient', 'slant-mist', 'aurora', '∿'), ('Rainy Day', 'rainy day', 'glacier-ink', 'ocean', '☂'),
+         ('Gaming', 'gaming music', 'racer-action', 'neon', '◉'), ('Coding', 'coding music', 'lane-packets', 'neon', '⌘'), ('Workout', 'workout', 'game-launch', 'sunset', 'ϟ'),
+         ('Euphoric', 'euphoric', 'bloom-rings', 'valentine', '✺'), ('Cinematic', 'epic cinematic', 'space-voyage', 'galaxy', '◭'), ('Sunday', 'sunday morning', 'verdant-hush', 'forest', '☼'),
+         ('Dinner', 'dinner jazz', 'ember-respite', 'sunset', '♨'), ('Sleep', 'sleep', 'cobalt-quiet', 'ocean', '☁'), ('Cosmic', 'space ambient', 'orbit-flock', 'galaxy', '✧'),
+         ('Liquid DnB', 'liquid drum and bass', 'spark-branches', 'neon', '♒'), ('Indie', 'indie chill', 'deep-garden', 'forest', '♪'), ('Classical', 'classical focus', 'cobalt-quiet', 'ocean', '𝄞')]
+vk = {'0,0': back(), '1,0': label('Moods', 'music + lights + room', 'palette'), '2,0': sp('now'), '3,0': sp('next'), '4,0': sp('albumlights'), '5,0': hue('sync', 'all', label='Sync PC'), '6,0': sp('like'), '7,0': home()}
+for i, (lb, q, sc, hm, ic) in enumerate(VIBES): vk['%d,%d' % (i % 8, 1 + i // 8)] = sp('vibe', label=lb, q=q, scene=sc, hue=hm, icon=ic, sub='music · PC · Hue')
+page('sp-moods', 'Moods', vk)
+HOLS = [('Christmas', 'christmas hits', 'ember-respite', 'holiday', '❄'), ('Xmas Classics', 'christmas classics', 'ember-respite', 'holiday', '★'), ('Lo-fi Xmas', 'lofi christmas', 'glacier-ink', 'holiday', '☃'),
+        ('Xmas Jazz', 'christmas jazz', 'ember-respite', 'ember', '♫'), ('Winter', 'winter chill', 'glacier-ink', 'ocean', '❅'), ('New Year', 'new years eve party', 'bloom-rings', 'neon', '✺'),
+        ('Valentine', 'valentines day love songs', 'orchid-shade', 'valentine', '♥'), ('St Patrick', 'st patricks day', 'verdant-hush', 'forest', '☘'), ('Spring', 'spring vibes', 'deep-garden', 'forest', '✿'),
+        ('Summer', 'summer hits', 'tide-jellies', 'sunset', '☀'), ('July 4th', '4th of july', 'bloom-rings', 'neon', '✦'), ('Halloween', 'halloween party', 'cinder-lift', 'halloween', '☠'),
+        ('Spooky', 'dark ambient halloween', 'ink-current', 'halloween', '⚰'), ('Autumn', 'autumn acoustic', 'ember-respite', 'ember', '❦'), ('Thanksgiving', 'thanksgiving', 'ember-respite', 'ember', '♨'),
+        ('Lunar NY', 'lunar new year', 'ember-respite', 'holiday', '✹')]
+hk = {'0,0': back(), '1,0': label('Holidays', 'music + lights + room', 'moon'), '2,0': sp('now'), '3,0': sp('next'), '4,0': hue('mood', 'all', 'holiday', 'Hue festive'), '5,0': hue('mood', 'all', 'halloween', 'Hue spooky'), '6,0': hue('mood', 'all', 'valentine', 'Hue love'), '7,0': home()}
+for i, (lb, q, sc, hm, ic) in enumerate(HOLS): hk['%d,%d' % (i % 8, 1 + i // 8)] = sp('vibe', label=lb, q=q, scene=sc, hue=hm, icon=ic, sub='music · PC · Hue')
+for i, (lb, q, sc, hm, ic) in enumerate(HOLS[:8]): hk['%d,3' % i] = sp('vibe', label=lb + ' 2', q=q, scene=sc, hue=hm, icon=ic, pick='1', sub='another mix')
+page('sp-holidays', 'Holidays', hk)
+vz = {'0,0': back()}
+for i in range(1, 32): vz['%d,%d' % (i % 8, i // 8)] = sp('viz', index=str(i))
+page('sp-viz', 'Visualizer', vz)
+page('sp-sleep', 'Sleep', {
+    '0,0': back(), '1,0': label('Sleep timer', 'pauses Spotify', 'moon'), '7,0': home(),
+    '0,1': sp('sleep', min='15'), '1,1': sp('sleep', min='30'), '2,1': sp('sleep', min='45'), '3,1': sp('sleep', min='60'), '4,1': sp('sleep', min='90'), '5,1': sp('sleep', min='0'),
+    '0,2': sp('sleep', min='30', lights='1'), '1,2': sp('sleep', min='60', lights='1'), '2,2': hue('routine', 'all', 'winddown', 'Wind down'), '3,2': hue('routine', 'all', 'goodnight', 'Goodnight'),
+    '0,3': sp('vibe', label='Sleep', q='sleep', scene='cobalt-quiet', hue='ocean', icon='☁'), '1,3': sp('vibe', label='Rain sounds', q='rain sounds sleep', scene='glacier-ink', hue='ocean', icon='☂'), '2,3': sp('voldown'), '3,3': sp('volup'),
+})
+page('sp-more', 'More', {
+    '0,0': back(), '1,0': sp('device'), '2,0': sp('bookmark'), '3,0': sp('artist'), '4,0': sp('album'), '5,0': sp('albumlights'), '6,0': sp('relink'), '7,0': home(),
+    '0,1': out('headset'), '1,1': out('speakers'), '2,1': out('split'), '3,1': audio('channel', 'Media'), '4,1': audio('up', 'Media'), '5,1': audio('down', 'Media'), '6,1': sp('mute'), '7,1': audio('mixer'),
+    '0,2': copy_of(HOME, '7,2'), '1,2': copy_of(HOME, '7,3'), '2,2': copy_of(HOME, '6,2'), '3,2': copy_of(HOME, '6,3'), '4,2': copy_of(HOME, '5,3'),
+}, [home_dir])
+# Home + Audio: desk output keys
+pages['home'][1]['7,3'] = out('toggle')
+ak2 = pages['audio'][1]; ak2['6,2'] = out('headset'); ak2['7,2'] = out('speakers'); ak2['6,3'] = out('split'); ak2['7,3'] = folder('music', 'Music', 'play')
+pages['games'][1]['6,3'] = out('toggle')
+
 # ---------------- write ----------------
 root = os.path.join(OUT, PROFILE + '.sdProfile')
 if os.path.exists(root):   # previous build -> archive (no deletes on the PC)

@@ -1,0 +1,209 @@
+// Painting for the native Hue (net.moosenet.hue) and Spotify (net.moosenet.spotify + BarRaider) keys. C# 5 only.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.Linq;
+
+static class DeckMedia {
+    static readonly Color White = Color.FromArgb(245, 243, 255), Muted = Color.FromArgb(190, 186, 210), Green = Color.FromArgb(30, 215, 96), Red = Color.FromArgb(255, 90, 106);
+    static string Set(DAction a, string k, string d) { object v; return a.Settings != null && a.Settings.TryGetValue(k, out v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : d; }
+    static string Title(DAction a) { return a.States.Count > 0 && a.States[0].ContainsKey("Title") ? Convert.ToString(a.States[0]["Title"]) : ""; }
+    static GraphicsPath Round(RectangleF r, float rad) { GraphicsPath p = new GraphicsPath(); float d = rad * 2;
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p; }
+    public static void Text(Graphics g, string s, float size, Color c, RectangleF r, StringAlignment h, bool bold) {
+        if (string.IsNullOrEmpty(s)) return;
+        using (GraphicsPath gp = new GraphicsPath()) using (StringFormat sf = new StringFormat { Alignment = h, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter }) {
+            gp.AddString(s, new FontFamily("Segoe UI"), (int)(bold ? FontStyle.Bold : FontStyle.Regular), size, r, sf);
+            using (Pen o = new Pen(Color.FromArgb(200, 0, 0, 0), 3.2f) { LineJoin = LineJoin.Round }) g.DrawPath(o, gp); using (SolidBrush b = new SolidBrush(c)) g.FillPath(b, gp); }
+    }
+    static void TextC(Graphics g, string s, float size, Color c, float y, float h, bool bold) { Text(g, s, size, c, new RectangleF(4, y, 88, h), StringAlignment.Center, bold); }
+    static void Glass(Graphics g, bool live, Color edge, bool on) {
+        using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) {
+            using (SolidBrush b = new SolidBrush(live ? Color.FromArgb(on ? 110 : 150, 8, 6, 20) : Color.FromArgb(255, 22, 19, 44))) g.FillPath(b, p);
+            if (on) { using (Pen glow = new Pen(Color.FromArgb(100, edge), 7f)) g.DrawPath(glow, p); using (Pen pen = new Pen(edge, 2.2f)) g.DrawPath(pen, p); }
+            else using (Pen pen = new Pen(Color.FromArgb(live ? 90 : 120, 255, 255, 255), 1f)) g.DrawPath(pen, p);
+        }
+    }
+    static void Clip(Graphics g, Bitmap b, RectangleF dst, RectangleF src, float rad) {
+        using (GraphicsPath p = Round(dst, rad)) { Region old = g.Clip; g.SetClip(p); g.DrawImage(b, dst, src, GraphicsUnit.Pixel); g.Clip = old; }
+    }
+    static void Shade(Graphics g, float y0) { using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, y0, 96, 96 - y0), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(210, 0, 0, 0), 90f)) using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) { Region old = g.Clip; g.SetClip(p); g.FillRectangle(lb, 0, y0, 96, 96 - y0); g.Clip = old; } }
+    static void Bar(Graphics g, RectangleF r, double v, Color c) {
+        using (GraphicsPath p = Round(r, r.Height / 2)) using (SolidBrush b = new SolidBrush(Color.FromArgb(150, 30, 26, 56))) g.FillPath(b, p);
+        v = Math.Max(0, Math.Min(1, v)); if (v < 0.01) return; RectangleF f = new RectangleF(r.X, r.Y, r.Width * (float)v, r.Height);
+        using (GraphicsPath p = Round(f, f.Height / 2)) using (SolidBrush b = new SolidBrush(c)) g.FillPath(b, p);
+    }
+    static void Orb(Graphics g, float cx, float cy, float r, Color c, bool on) {
+        if (on) using (GraphicsPath gp = new GraphicsPath()) { gp.AddEllipse(cx - r * 1.9f, cy - r * 1.9f, r * 3.8f, r * 3.8f); using (PathGradientBrush pb = new PathGradientBrush(gp)) { pb.CenterColor = Color.FromArgb(150, c); pb.SurroundColors = new[] { Color.FromArgb(0, c) }; g.FillPath(pb, gp); } }
+        using (SolidBrush b = new SolidBrush(on ? c : Color.FromArgb(60, 60, 70))) g.FillEllipse(b, cx - r, cy - r, r * 2, r * 2);
+        using (Pen p = new Pen(Color.FromArgb(on ? 220 : 90, 255, 255, 255), 1.5f)) g.DrawEllipse(p, cx - r, cy - r, r * 2, r * 2);
+    }
+    static Color Hex(string h) { try { return ColorTranslator.FromHtml(h.StartsWith("#") ? h : "#" + h); } catch (Exception) { return Color.Gray; } }
+
+    // ================= HUE =================
+    public static int PaintHue(Graphics g, DAction a, bool live, Color acc) {
+        string op = Set(a, "op", "toggle"), target = Set(a, "target", "g-1"), val = Set(a, "value", ""), label = Set(a, "label", "");
+        if (!HueNative.Paired) { Glass(g, live, acc, false); TextC(g, "Hue not paired", 11, White, 30, 20, true); TextC(g, "Room > Pair Hue", 9, acc, 52, 18, false); return 2000; }
+        switch (op) {
+            case "toggle": case "effect": case "alert": {
+                bool on = HueNative.IsOn(target); Color[] cols = HueNative.ColorsOf(target); Glass(g, live, cols.Length > 0 && on ? cols[0] : acc, on);
+                if (cols.Length <= 1) Orb(g, 48, 32, 15, cols.Length > 0 ? cols[0] : Color.Gray, on);
+                else for (int i = 0; i < cols.Length; i++) { double ang = Math.PI * 2 * i / cols.Length - Math.PI / 2; Orb(g, 48 + (float)Math.Cos(ang) * 15, 32 + (float)Math.Sin(ang) * 15, 7, cols[i], on && cols[i].GetBrightness() > 0.2f); }
+                string nm = label != "" ? label : HueNative.NameOf(target);
+                if (op == "effect") nm = "Colour loop"; if (op == "alert") nm = "Identify";
+                TextC(g, nm, 11, on ? White : Muted, 56, 18, true);
+                int bp = HueNative.BriPct(target); if (op == "toggle") { if (on) Bar(g, new RectangleF(16, 78, 64, 5), bp / 100.0, cols.Length > 0 ? cols[0] : acc); else TextC(g, "off", 9, Muted, 72, 14, false); }
+                return 700; }
+            case "allon": case "alloff": { bool on = op == "allon"; Glass(g, live, acc, false); Orb(g, 48, 32, 14, on ? Color.FromArgb(255, 214, 160) : Color.FromArgb(60, 60, 70), on);
+                TextC(g, on ? "All on" : "All off", 13, White, 56, 22, true); return 0; }
+            case "bri": case "briset": { Glass(g, live, acc, false); int bp = HueNative.BriPct(target);
+                string big = op == "bri" ? (val.StartsWith("-") ? "−" : "+") : val + "%"; TextC(g, big, op == "bri" ? 28 : 20, White, 8, 36, true);
+                TextC(g, (label != "" ? label : HueNative.NameOf(target)), 9.5f, Muted, 46, 16, false); TextC(g, bp + "%", 11, White, 60, 16, true); Bar(g, new RectangleF(16, 78, 64, 5), bp / 100.0, acc); return 700; }
+            case "color": { Color c = Hex(val); using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) { using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(5, 5, 86, 86), Color.FromArgb(255, Math.Min(255, c.R + 40), Math.Min(255, c.G + 40), Math.Min(255, c.B + 40)), Color.FromArgb(255, c.R * 2 / 3, c.G * 2 / 3, c.B * 2 / 3), 60f)) g.FillPath(lb, p);
+                    using (Pen pen = new Pen(Color.FromArgb(160, 255, 255, 255), 1.2f)) g.DrawPath(pen, p); }
+                TextC(g, label, 11, White, 62, 22, true); return 0; }
+            case "ct": { Color c = HueNative.KelvinToRgb(double.Parse(val, CultureInfo.InvariantCulture)); using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) using (SolidBrush b = new SolidBrush(c)) g.FillPath(b, p);
+                TextC(g, label != "" ? label : val + "K", 11.5f, Color.FromArgb(40, 30, 20), 56, 24, true); TextC(g, val + "K", 9, Color.FromArgb(90, 70, 40), 74, 14, false); return 0; }
+            case "scene": { HueNative.SceneInfo si; HueNative.Scenes.TryGetValue(val, out si); Color[] cols = si != null && si.Cols != null && si.Cols.Length > 0 ? si.Cols : new[] { acc };
+                using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) { Region old = g.Clip; g.SetClip(p);
+                    float w = 86f / cols.Length; for (int i = 0; i < cols.Length; i++) using (SolidBrush b = new SolidBrush(cols[i])) g.FillRectangle(b, 5 + i * w, 5, w + 1, 86);
+                    using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 5, 96, 86), Color.FromArgb(30, 255, 255, 255), Color.FromArgb(190, 0, 0, 0), 90f)) g.FillRectangle(lb, 0, 5, 96, 86);
+                    g.Clip = old; using (Pen pen = new Pen(Color.FromArgb(150, 255, 255, 255), 1.1f)) g.DrawPath(pen, p); }
+                TextC(g, label != "" ? label : si != null ? si.Name : "Scene", 11.5f, White, 52, 32, true); return si != null && si.Cols == null ? 1500 : 0; }
+            case "mood": case "random": { string[] pal = op == "random" ? new[] { "#FF2B6E", "#FFC15E", "#2BE7DF", "#934BFF", "#4BFF8A" } : HueNative.PaletteOf(val);
+                using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) { Region old = g.Clip; g.SetClip(p);
+                    for (int i = 0; i < pal.Length; i++) { Color c = Hex(pal[i]); using (GraphicsPath gp = new GraphicsPath()) { float cx = 5 + 86f * ((i * 37) % 100) / 100f, cy = 5 + 86f * ((i * 61 + 20) % 100) / 100f; gp.AddEllipse(cx - 46, cy - 46, 92, 92);
+                        using (PathGradientBrush pb = new PathGradientBrush(gp)) { pb.CenterColor = Color.FromArgb(255, c); pb.SurroundColors = new[] { Color.FromArgb(0, c) }; g.FillPath(pb, gp); } } }
+                    using (SolidBrush sh = new SolidBrush(Color.FromArgb(60, 0, 0, 0))) g.FillRectangle(sh, 0, 0, 96, 96); g.Clip = old; using (Pen pen = new Pen(Color.FromArgb(150, 255, 255, 255), 1.1f)) g.DrawPath(pen, p); }
+                TextC(g, label != "" ? label : op == "random" ? "Shuffle" : char.ToUpper(val[0]) + val.Substring(1), 12, White, 56, 26, true); return 0; }
+            case "routine": case "sync": {
+                string n = op == "sync" ? "sync" : val; bool on = op == "sync" ? HueNative.Sync : HueNative.Routine == n; Glass(g, live, acc, on);
+                Text(g, RoutineGlyph(n), 26, on ? acc : White, new RectangleF(4, 6, 88, 42), StringAlignment.Center, false);
+                TextC(g, label != "" ? label : n, 11.5f, White, 50, 20, true);
+                if (on && HueNative.RoutineMinutes > 0) { double f = (DateTime.Now - HueNative.RoutineStart).TotalMinutes / HueNative.RoutineMinutes; Bar(g, new RectangleF(16, 76, 64, 5), f, acc); }
+                else TextC(g, on ? "running · tap to stop" : RoutineSub(n), 8.5f, on ? acc : Muted, 70, 16, false);
+                return on ? 1000 : 0; }
+        }
+        Glass(g, live, acc, false); TextC(g, op, 11, White, 30, 30, true); return 0;
+    }
+    static string RoutineGlyph(string n) { switch (n) { case "wake": return "☀"; case "winddown": return "☾"; case "movie": return "▶"; case "focus": return "◎"; case "party": return "✦"; case "candle": return "♨"; case "storm": return "ϟ"; case "circadian": return "◷"; case "goodnight": return "☽"; case "away": return "⌂"; case "sunset": return "◒"; case "sync": return "⇄"; } return "•"; }
+    static string RoutineSub(string n) { switch (n) { case "wake": return "30 min sunrise"; case "winddown": return "20 min fade"; case "movie": return "dim + warm"; case "focus": return "Concentrate"; case "party": return "colour loop"; case "candle": return "flicker"; case "storm": return "lightning"; case "circadian": return "time of day"; case "goodnight": return "off + overnight"; case "away": return "all off"; case "sunset": return "2 min glow"; case "sync": return "follow PC lights"; } return ""; }
+
+    // ================= SPOTIFY =================
+    static readonly Queue<float> viz = new Queue<float>();   // media level history for the visualizer
+    public static void VizPush(float v) { lock (viz) { viz.Enqueue(v); while (viz.Count > 64) viz.Dequeue(); } }
+    public static int PaintSpotify(Graphics g, DAction a, bool live, Color acc, string theme) {
+        string op = a.Uuid == "net.moosenet.spotify" ? Set(a, "op", "now") : a.Uuid == "net.moosenet.spotify.now" ? "now" : a.Uuid.Replace("com.barraider.spotify", "br-");
+        Color ac = SpotifyNative.ArtPal.Length > 0 ? SpotifyNative.ArtPal[0] : Green;
+        if (!SpotifyNative.Linked || (op == "relink")) { Glass(g, live, Green, false); Text(g, "♫", 28, Green, new RectangleF(4, 6, 88, 44), StringAlignment.Center, false);
+            TextC(g, SpotifyNative.Linking ? "Approve in browser" : SpotifyNative.Linked ? "Re-link Spotify" : "Link Spotify", 11, White, 52, 20, true); TextC(g, SpotifyNative.Status, 8, acc, 70, 18, false); return 1000; }
+        if (SpotifyNative.NeedsRelink && (op == "top" || op == "artists" || op == "recent" || op == "like" || op == "liked" || op == "bookmark")) { Glass(g, live, Green, false); TextC(g, "Tap Re-link", 11, White, 30, 20, true); TextC(g, "needs new permission", 8.5f, acc, 52, 16, false); return 2000; }
+        Bitmap art = SpotifyNative.Art;
+        switch (op) {
+            case "now": case "br-playpause": case "play": {
+                if (art != null) { Clip(g, art, new RectangleF(5, 5, 86, 86), new RectangleF(0, 0, art.Width, art.Height), 14); Shade(g, 40);
+                    using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) using (Pen pen = new Pen(SpotifyNative.Playing ? Color.FromArgb(220, ac) : Color.FromArgb(110, 255, 255, 255), SpotifyNative.Playing ? 2.4f : 1f)) g.DrawPath(pen, p); }
+                else Glass(g, live, Green, SpotifyNative.Playing);
+                if (op != "now" || art == null || !SpotifyNative.Playing) { using (SolidBrush sb = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) g.FillEllipse(sb, 31, 14, 34, 34); Glyph(g, SpotifyNative.Playing ? "pause" : "play", 48, 31, 20, White); }
+                TextC(g, SpotifyNative.Track == "" ? "Nothing playing" : SpotifyNative.Track, 10.5f, White, 54, 18, true); TextC(g, SpotifyNative.Artist, 9, Color.FromArgb(255, ac), 71, 15, false);
+                return 400; }
+            case "art": {   // multi-key album art wall: tx,ty of tw x th
+                int tx = int.Parse(Set(a, "tx", "0")), ty = int.Parse(Set(a, "ty", "0")), tw = int.Parse(Set(a, "tw", "4")), th = int.Parse(Set(a, "th", "2"));
+                Bitmap big = SpotifyNative.ArtBig;
+                if (big == null) { Glass(g, live, Green, false); if (tx == 0 && ty == 0) TextC(g, "♫", 30, Green, 20, 50, false); return 2000; }
+                // the wall is square art letterboxed into tw x th keys: use the centre band of the art
+                float cw = big.Width / (float)tw, chh = big.Width / (float)tw; float y0 = (big.Height - chh * th) / 2;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(big, new RectangleF(0, 0, 96, 96), new RectangleF(tx * cw, y0 + ty * chh, cw, chh), GraphicsUnit.Pixel);
+                if (ty == th - 1 && tx == 0) { using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 40, 96, 56), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(200, 0, 0, 0), 90f)) g.FillRectangle(lb, 0, 40, 96, 56); Text(g, SpotifyNative.Track, 11, White, new RectangleF(6, 54, 90, 20), StringAlignment.Near, true); Text(g, SpotifyNative.Artist, 9, Color.FromArgb(255, ac), new RectangleF(6, 72, 90, 16), StringAlignment.Near, false); }
+                if (ty == th - 1 && tx == tw - 1) { double f = SpotifyNative.DurationMs > 0 ? SpotifyNative.Pos() / (double)SpotifyNative.DurationMs : 0; using (SolidBrush b = new SolidBrush(Color.FromArgb(170, 0, 0, 0))) g.FillRectangle(b, 0, 88, 96, 8); }
+                if (ty == th - 1) { double f = SpotifyNative.DurationMs > 0 ? SpotifyNative.Pos() / (double)SpotifyNative.DurationMs : 0; float fx = (float)(f * tw - tx); if (fx > 0) using (SolidBrush b = new SolidBrush(ac)) g.FillRectangle(b, 0, 91, Math.Min(96, fx * 96), 5); }
+                return 500; }
+            case "title": case "artistname": case "albumname": { Glass(g, live, ac, false); string cap = op == "title" ? "TRACK" : op == "artistname" ? "ARTIST" : "ALBUM", v = op == "title" ? SpotifyNative.Track : op == "artistname" ? SpotifyNative.Artist : SpotifyNative.Album;
+                TextC(g, cap, 8.5f, Color.FromArgb(255, ac), 10, 14, true); Text(g, v == "" ? "–" : v, 12, White, new RectangleF(7, 26, 82, 60), StringAlignment.Center, true); return 1000; }
+            case "progress": { Glass(g, live, ac, false); int p = SpotifyNative.Pos(), d = Math.Max(1, SpotifyNative.DurationMs);
+                TextC(g, Fmt(p), 20, White, 12, 30, true); TextC(g, "−" + Fmt(d - p), 10, Muted, 44, 16, false); Bar(g, new RectangleF(12, 68, 72, 7), p / (double)d, ac); return 250; }
+            case "upnext": { Glass(g, live, ac, false); TextC(g, "UP NEXT", 8.5f, Color.FromArgb(255, ac), 10, 14, true); Text(g, SpotifyNative.UpNext == "" ? "–" : SpotifyNative.UpNext, 11, White, new RectangleF(7, 26, 82, 40), StringAlignment.Center, true); TextC(g, SpotifyNative.UpNextArtist, 9, Muted, 68, 18, false); return 1500; }
+            case "next": case "prev": case "br-next": case "br-previous": case "br-prev": case "seekback": case "seekfwd": {
+                Glass(g, live, ac, false); string k = op.Contains("next") ? "next" : op.Contains("prev") ? "prev" : op;
+                if (k == "seekback" || k == "seekfwd") TextC(g, k == "seekfwd" ? "+15s" : "−15s", 20, White, 16, 34, true); else Glyph(g, k, 48, 34, 34, White);
+                TextC(g, k == "next" ? "Next" : k == "prev" ? "Previous" : "Seek", 11, Muted, 60, 20, true); return 0; }
+            case "volup": case "voldown": case "mute": case "br-volup": case "br-voldown": case "br-voltoggle": {
+                string k = op.EndsWith("up") ? "volup" : op.EndsWith("down") ? "voldown" : "mute"; Glass(g, live, ac, k == "mute" && SpotifyNative.Volume == 0); Glyph(g, k, 48, 30, 32, White);
+                TextC(g, SpotifyNative.Volume < 0 ? "Spotify" : SpotifyNative.Volume + "%", 12, White, 52, 18, true); Bar(g, new RectangleF(16, 76, 64, 5), Math.Max(0, SpotifyNative.Volume) / 100.0, ac); return 800; }
+            case "shuffle": { bool on = SpotifyNative.Shuffle; Glass(g, live, Green, on); Text(g, "⤮", 30, on ? Green : White, new RectangleF(4, 6, 88, 44), StringAlignment.Center, false); TextC(g, on ? "Shuffle on" : "Shuffle", 11, on ? White : Muted, 56, 20, true); return 1000; }
+            case "repeat": { string r = SpotifyNative.Repeat; bool on = r != "off"; Glass(g, live, Green, on); Text(g, r == "track" ? "↻¹" : "↻", 30, on ? Green : White, new RectangleF(4, 6, 88, 44), StringAlignment.Center, false); TextC(g, r == "track" ? "Repeat one" : on ? "Repeat" : "Repeat off", 11, on ? White : Muted, 56, 20, true); return 1000; }
+            case "like": { bool on = SpotifyNative.Liked; Glass(g, live, Green, on); Text(g, on ? "♥" : "♡", 32, on ? Green : White, new RectangleF(4, 4, 88, 46), StringAlignment.Center, false); TextC(g, on ? "Liked" : "Like", 12, White, 56, 20, true); return 1000; }
+            case "bookmark": { Glass(g, live, ac, false); Text(g, "✚", 26, White, new RectangleF(4, 8, 88, 40), StringAlignment.Center, false); TextC(g, "Deck Picks", 11.5f, White, 52, 18, true); TextC(g, "save this track", 8.5f, Muted, 70, 14, false); return 0; }
+            case "device": { Glass(g, live, ac, false); Text(g, "⇆", 26, White, new RectangleF(4, 6, 88, 40), StringAlignment.Center, false); TextC(g, SpotifyNative.DeviceName == "" ? "No device" : SpotifyNative.DeviceName, 10.5f, White, 50, 20, true); TextC(g, "switch device", 8.5f, Muted, 70, 14, false); return 2000; }
+            case "artist": case "album": { Glass(g, live, ac, false); if (art != null) Clip(g, art, new RectangleF(22, 10, 52, 52), new RectangleF(0, 0, art.Width, art.Height), op == "artist" ? 26 : 6);
+                TextC(g, op == "artist" ? "Artist radio" : "Play album", 11, White, 62, 18, true); TextC(g, op == "artist" ? SpotifyNative.Artist : SpotifyNative.Album, 8.5f, Muted, 78, 14, false); return 2000; }
+            case "slot": case "br-playplaylist": {
+                SpotifyNative.Item it = op == "slot" ? SpotifyNative.Slot(Set(a, "list", "mine"), int.Parse(Set(a, "index", "0"))) : null;
+                string name = it != null ? it.Name : Title(a); Bitmap img = it != null ? SpotifyNative.Image(it.Image) : null;
+                if (op == "slot" && it == null) return 0;   // empty slot: canvas window
+                bool cur = it != null && it.Uri == SpotifyNative.ContextUri;
+                if (img != null) { Clip(g, img, new RectangleF(5, 5, 86, 86), new RectangleF(0, 0, img.Width, img.Height), 14); Shade(g, 46); }
+                else { Glass(g, live, ac, false); Text(g, "♫", 24, Color.FromArgb(255, acc), new RectangleF(4, 8, 88, 36), StringAlignment.Center, false); }
+                using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) using (Pen pen = new Pen(cur ? Color.FromArgb(230, Green) : Color.FromArgb(90, 255, 255, 255), cur ? 2.6f : 1f)) g.DrawPath(pen, p);
+                Text(g, name, 10.5f, White, new RectangleF(7, 54, 82, 34), StringAlignment.Center, true);
+                if (cur && SpotifyNative.Playing) { using (SolidBrush b = new SolidBrush(Green)) g.FillEllipse(b, 76, 12, 9, 9); }
+                return img == null && it != null && it.Image != "" ? 600 : 1500; }
+            case "page": case "pageinfo": { string l = Set(a, "list", "mine"); int per = int.Parse(Set(a, "per", "24")), n = SpotifyNative.ListOf(l).Count, off; SpotifyNative.Offset.TryGetValue(l, out off);
+                Glass(g, live, acc, false);
+                if (op == "page") { Glyph(g, Set(a, "dir", "1") == "1" ? "next" : "prev", 48, 32, 28, White); TextC(g, Set(a, "dir", "1") == "1" ? "More" : "Back", 11, Muted, 56, 18, true); }
+                else { TextC(g, Set(a, "label", "Playlists"), 11.5f, White, 14, 20, true); TextC(g, n == 0 ? "loading…" : (off / per + 1) + " / " + ((n + per - 1) / per), 15, Color.FromArgb(255, acc), 38, 24, true); TextC(g, n + " total", 9, Muted, 64, 16, false); }
+                return n == 0 ? 800 : 0; }
+            case "top": { Glass(g, live, ac, false); string rg = Set(a, "range", "short_term"); Text(g, "★", 24, Color.FromArgb(255, acc), new RectangleF(4, 6, 88, 38), StringAlignment.Center, false);
+                TextC(g, "Your top 50", 11, White, 46, 18, true); TextC(g, rg == "short_term" ? "last 4 weeks" : rg == "medium_term" ? "last 6 months" : "all time", 9, Muted, 64, 16, false); return 0; }
+            case "liked": { Glass(g, live, Green, false); Text(g, "♥", 26, Green, new RectangleF(4, 6, 88, 40), StringAlignment.Center, false); TextC(g, "Liked Songs", 11.5f, White, 48, 18, true); TextC(g, "shuffled", 9, Muted, 66, 16, false); return 0; }
+            case "vibe": {
+                string q = Set(a, "q", ""); string[] pal = HueNative.PaletteOf(Set(a, "hue", "neon")); List<SpotifyNative.Item> l = SpotifyNative.ListOf("search:" + q);
+                Bitmap img = l.Count > 0 ? SpotifyNative.Image(l[Math.Min(int.Parse(Set(a, "pick", "0")), l.Count - 1)].Image) : null;
+                using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) { Region old = g.Clip; g.SetClip(p);
+                    for (int i = 0; i < pal.Length; i++) { Color c = Hex(pal[i]); using (GraphicsPath gp = new GraphicsPath()) { float cx = 5 + 86f * ((i * 37) % 100) / 100f, cy = 5 + 86f * ((i * 61 + 20) % 100) / 100f; gp.AddEllipse(cx - 50, cy - 50, 100, 100);
+                        using (PathGradientBrush pb = new PathGradientBrush(gp)) { pb.CenterColor = Color.FromArgb(230, c); pb.SurroundColors = new[] { Color.FromArgb(0, c) }; g.FillPath(pb, gp); } } }
+                    if (img != null) { using (System.Drawing.Imaging.ImageAttributes ia = new System.Drawing.Imaging.ImageAttributes()) { System.Drawing.Imaging.ColorMatrix cm = new System.Drawing.Imaging.ColorMatrix(); cm.Matrix33 = 0.55f; ia.SetColorMatrix(cm);
+                        g.DrawImage(img, new Rectangle(5, 5, 86, 86), 0, 0, img.Width, img.Height, GraphicsUnit.Pixel, ia); } }
+                    using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 30, 96, 66), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(200, 0, 0, 0), 90f)) g.FillRectangle(lb, 0, 30, 96, 66);
+                    g.Clip = old; using (Pen pen = new Pen(Color.FromArgb(150, 255, 255, 255), 1.1f)) g.DrawPath(pen, p); }
+                string ic = Set(a, "icon", ""); if (ic != "") Text(g, ic, 22, White, new RectangleF(4, 6, 88, 34), StringAlignment.Center, false);
+                TextC(g, Set(a, "label", q), 11.5f, White, 50, 22, true); TextC(g, Set(a, "sub", ""), 8.5f, Color.FromArgb(230, Hex(pal[0])), 70, 14, false);
+                return img == null ? 900 : 0; }
+            case "albumlights": { bool on = SpotifyNative.AlbumLights; Glass(g, live, ac, on);
+                Color[] p = SpotifyNative.ArtPal; for (int i = 0; i < Math.Min(3, p.Length); i++) Orb(g, 30 + i * 18, 30, 8, p[i], on);
+                TextC(g, "Album → Room", 11, White, 50, 20, true); TextC(g, on ? "lights follow art" : "tap to match lights", 8.5f, on ? ac : Muted, 70, 14, false); return 1000; }
+            case "sleep": { int min = int.Parse(Set(a, "min", "30")); bool on = SpotifyNative.SleepAt != DateTime.MaxValue && Math.Abs((SpotifyNative.SleepAt - DateTime.Now).TotalMinutes - min) <= min; Glass(g, live, acc, on && SpotifyNative.SleepAt != DateTime.MaxValue);
+                Text(g, "☾", 24, White, new RectangleF(4, 6, 88, 38), StringAlignment.Center, false);
+                bool any = SpotifyNative.SleepAt != DateTime.MaxValue; TextC(g, min > 0 ? "Sleep " + min + "m" : "Sleep off", 11.5f, White, 46, 20, true);
+                TextC(g, any ? "pausing in " + Math.Ceiling((SpotifyNative.SleepAt - DateTime.Now).TotalMinutes) + "m" : Set(a, "lights", "0") == "1" ? "+ Hue wind-down" : "pause music", 8.5f, any ? acc : Muted, 66, 16, false); return any ? 5000 : 0; }
+            case "viz": { // 32-key visualizer: each key is one column slice of a scrolling level graph, coloured by the album
+                int idx = int.Parse(Set(a, "index", "0")), cols = 8, col = idx % cols, row = idx / cols, rows = int.Parse(Set(a, "rows", "4"));
+                float[] h; lock (viz) h = viz.ToArray(); if (h.Length == 0) return 100;
+                Color[] pal = SpotifyNative.ArtPal.Length >= 3 ? SpotifyNative.ArtPal : new[] { acc, Color.FromArgb(147, 75, 255), Color.FromArgb(43, 231, 223) };
+                for (int s = 0; s < 4; s++) { int hi = h.Length - 1 - ((cols - 1 - col) * 4 + (3 - s)); if (hi < 0) continue; float v = Math.Min(1, h[hi] * 1.4f);
+                    float barTop = (1 - v) * rows * 96 - row * 96; float x = s * 24 + 3;
+                    if (barTop < 96) { float y0 = Math.Max(0, barTop); Color c = pal[Math.Min(2, (int)((rows - 1 - row + (96 - y0) / 96f) / rows * 3))];
+                        using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(x, 0, 18, 97), Color.FromArgb(255, c), Color.FromArgb(160, c), 90f)) g.FillRectangle(lb, x, y0, 18, 96 - y0);
+                        if (barTop >= 0) using (SolidBrush b = new SolidBrush(Color.White)) g.FillRectangle(b, x, y0, 18, 3); } }
+                if (row == 0 && col == 0) Text(g, SpotifyNative.Track, 10, White, new RectangleF(4, 4, 260, 18), StringAlignment.Near, true);
+                return 60; }
+        }
+        Glass(g, live, ac, false); TextC(g, op, 11, White, 30, 30, true); return 0;
+    }
+    static string Fmt(int ms) { int s = Math.Max(0, ms / 1000); return (s / 60) + ":" + (s % 60).ToString("00"); }
+    public static void Glyph(Graphics g, string kind, float cx, float cy, float s, Color c) {
+        using (SolidBrush b = new SolidBrush(c)) using (Pen pen = new Pen(c, s * 0.16f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) {
+            if (kind == "play") g.FillPolygon(b, new[] { new PointF(cx - s * 0.35f, cy - s * 0.45f), new PointF(cx + s * 0.45f, cy), new PointF(cx - s * 0.35f, cy + s * 0.45f) });
+            else if (kind == "pause") { g.FillRectangle(b, cx - s * 0.38f, cy - s * 0.42f, s * 0.26f, s * 0.84f); g.FillRectangle(b, cx + s * 0.12f, cy - s * 0.42f, s * 0.26f, s * 0.84f); }
+            else if (kind == "next" || kind == "prev") { float d = kind == "next" ? 1 : -1;
+                g.FillPolygon(b, new[] { new PointF(cx - d * s * 0.45f, cy - s * 0.4f), new PointF(cx + d * s * 0.15f, cy), new PointF(cx - d * s * 0.45f, cy + s * 0.4f) });
+                g.FillRectangle(b, d > 0 ? cx + s * 0.18f : cx - s * 0.30f, cy - s * 0.4f, s * 0.12f, s * 0.8f); }
+            else if (kind == "volup" || kind == "voldown" || kind == "mute") {
+                g.FillPolygon(b, new[] { new PointF(cx - s * 0.5f, cy - s * 0.15f), new PointF(cx - s * 0.3f, cy - s * 0.15f), new PointF(cx - s * 0.05f, cy - s * 0.4f), new PointF(cx - s * 0.05f, cy + s * 0.4f), new PointF(cx - s * 0.3f, cy + s * 0.15f), new PointF(cx - s * 0.5f, cy + s * 0.15f) });
+                if (kind == "mute") { g.DrawLine(pen, cx + s * 0.12f, cy - s * 0.18f, cx + s * 0.45f, cy + s * 0.18f); g.DrawLine(pen, cx + s * 0.45f, cy - s * 0.18f, cx + s * 0.12f, cy + s * 0.18f); }
+                else { g.DrawLine(pen, cx + s * 0.12f, cy, cx + s * 0.48f, cy); if (kind == "volup") g.DrawLine(pen, cx + s * 0.3f, cy - s * 0.18f, cx + s * 0.3f, cy + s * 0.18f); } }
+        }
+    }
+}

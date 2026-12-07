@@ -39,15 +39,22 @@ static class DeckNative {
         return d;
     }
     static string G(Dictionary<string, string> d, string k, string def) { string v; return d.TryGetValue(k, out v) ? v : def; }
-    public static void Refresh() {
-        if ((DateTime.Now - dataAt).TotalMilliseconds < 200) return; dataAt = DateTime.Now;
-        light = Kv(St("light.txt")); status = Kv(St("status.txt")); tray = Kv(Ctl("tray-state.ini"));
-        try { presence = File.ReadAllText(Ctl(".presence.json")); } catch (Exception) { }
+    static DateTime auAt = DateTime.MinValue, liveAt = DateTime.MinValue;
+    static void RefreshAudio() {   // fast path: audio snapshot at ~20 Hz for meters + the visualizer; keeps the engine in fast mode
+        if ((DateTime.Now - auAt).TotalMilliseconds < 45) return; auAt = DateTime.Now;
+        if ((DateTime.Now - liveAt).TotalMilliseconds > 400) { liveAt = DateTime.Now; try { File.WriteAllText(Path.Combine(AudioDir, "state", "audio-live"), "1"); } catch (Exception) { } }
         try {
             List<string[]> ch = new List<string[]>(); Dictionary<string, string> kv = new Dictionary<string, string>();
             foreach (string l in File.ReadAllLines(Path.Combine(AudioDir, "state", "audio-channels.txt"))) { if (l.StartsWith("ch=")) ch.Add(l.Substring(3).Split('|')); else { int i = l.IndexOf('='); if (i > 0) kv[l.Substring(0, i)] = l.Substring(i + 1); } }
-            auCh = ch; au = kv;
+            auCh = ch; au = kv; string[] m = Chan("Media"); float pk = m != null ? (float)(D(m[4]) * D(m[2])) : 0; if (pk <= 0.001f) foreach (string[] c in ch) if (c.Length > 4) pk = Math.Max(pk, (float)D(c[4]));
+            DeckMedia.VizPush(pk);
         } catch (Exception) { }
+    }
+    public static void Refresh() {
+        RefreshAudio();
+        if ((DateTime.Now - dataAt).TotalMilliseconds < 200) return; dataAt = DateTime.Now;
+        light = Kv(St("light.txt")); status = Kv(St("status.txt")); tray = Kv(Ctl("tray-state.ini"));
+        try { presence = File.ReadAllText(Ctl(".presence.json")); } catch (Exception) { }
         if ((DateTime.Now - scenesAt).TotalSeconds > 30) { scenesAt = DateTime.Now;
             try { List<string[]> sc = new List<string[]>(); foreach (string l in File.ReadAllLines(Path.Combine(FanRoot, "config", "scenes.txt"))) { if (l.StartsWith("#")) continue; string[] f = l.Split('|'); if (f.Length > 5) sc.Add(new[] { f[0], f[1], f[2], f[3] }); } Scenes = sc; } catch (Exception) { } }
     }
@@ -80,6 +87,7 @@ static class DeckNative {
                 else if (op == "mix") { double m = D(G(au, "mix", "0")) + D(st); AudioCmd("mix " + Math.Max(-1, Math.Min(1, m)).ToString("0.00", IC)); }
                 else if (op == "mixreset") AudioCmd("mix 0");
                 else if (op == "mic") AudioCmd("micmute");
+                else if (op == "out") AudioCmd("out " + Set(a, "value", "toggle"));
                 else if (op == "mixer") Open(Path.Combine(AudioDir, "bin", "MooseNetAudio.exe"), "--show");
                 break; }
             case "net.moosenet.status": { string f = Set(a, "field", "water"); if (f == "tdarr") TrayCmd("tdarr"); else if (f == "build") TrayCmd("build"); else if (f == "battery") Open(Path.Combine(AudioDir, "bin", "MooseNetAudio.exe"), "--show"); break; }
@@ -152,7 +160,8 @@ static class DeckNative {
     public static int Paint(Graphics g, DAction a, bool live, string theme) {
         Refresh(); Color acc = Accent(theme, 3), acc2 = Accent(theme, 2); Color white = Color.FromArgb(245, 243, 255), muted = Color.FromArgb(190, 186, 210);
         RectangleF full = new RectangleF(4, 4, 88, 88);
-        if (SpotifyNative.Handles(a)) return PaintSpotify(g, a, live, theme, acc);
+        if (SpotifyNative.Handles(a)) return DeckMedia.PaintSpotify(g, a, live, acc, theme);
+        if (a.Uuid == "net.moosenet.hue") return DeckMedia.PaintHue(g, a, live, acc);
         switch (a.Uuid) {
             case "net.moosenet.label": {
                 Text(g, Set(a, "text", ""), 15, white, new RectangleF(4, 26, 88, 28), StringAlignment.Center, StringAlignment.Center, true);
@@ -291,6 +300,17 @@ static class DeckNative {
             Glass(g, live, red, m);
             using (Pen pen = new Pen(m ? red : white, 4f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) { using (GraphicsPath p = Round(new RectangleF(39, 14, 18, 30), 9)) g.DrawPath(pen, p); g.DrawArc(pen, 31, 26, 34, 28, 0, 180); g.DrawLine(pen, 48, 54, 48, 60); if (m) g.DrawLine(pen, 28, 14, 68, 58); }
             Text(g, m ? "Mic muted" : "Mic live", 12, m ? red : white, new RectangleF(4, 62, 88, 22), StringAlignment.Center, StringAlignment.Center, true); return 250; }
+        if (op == "out") { string want = Set(a, "value", "toggle"), cur = G(au, "out", "headset").Split('|')[0]; bool sel = want == cur;
+            Color oc = want == "speakers" ? Color.FromArgb(246, 199, 95) : want == "split" ? Color.FromArgb(240, 106, 207) : Color.FromArgb(43, 231, 223);
+            Glass(g, live, oc, sel || want == "toggle");
+            string nm = want == "toggle" ? (cur == "speakers" ? "Speakers" : cur == "split" ? "Split" : "Headset") : want == "speakers" ? "Speakers" : want == "split" ? "Split" : "Headset";
+            using (Pen pen = new Pen(sel || want == "toggle" ? oc : white, 3.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) {
+                if (nm == "Headset") { g.DrawArc(pen, 30, 14, 36, 34, 180, 180); g.FillRectangle(new SolidBrush(sel || want == "toggle" ? oc : white), 27, 30, 9, 16); g.FillRectangle(new SolidBrush(sel || want == "toggle" ? oc : white), 60, 30, 9, 16); }
+                else if (nm == "Speakers") { using (GraphicsPath p1 = Round(new RectangleF(24, 14, 20, 34), 4)) g.DrawPath(pen, p1); using (GraphicsPath p2 = Round(new RectangleF(52, 14, 20, 34), 4)) g.DrawPath(pen, p2); g.DrawEllipse(pen, 29, 32, 10, 10); g.DrawEllipse(pen, 57, 32, 10, 10); }
+                else { g.DrawArc(pen, 24, 16, 24, 24, 180, 180); using (GraphicsPath p2 = Round(new RectangleF(56, 16, 16, 28), 4)) g.DrawPath(pen, p2); g.DrawLine(pen, 48, 14, 48, 46); } }
+            Text(g, want == "toggle" ? "Output" : nm, 12, white, new RectangleF(4, 54, 88, 18), StringAlignment.Center, StringAlignment.Center, true);
+            Text(g, want == "toggle" ? nm : want == "split" ? "game spk · chat hs" : want == "speakers" ? "Extigy" : "Arctis", 9, sel || want == "toggle" ? oc : muted, new RectangleF(4, 72, 88, 14), StringAlignment.Center, StringAlignment.Center, false);
+            return 500; }
         if (op == "mixer") { Glass(g, live, acc, false); Bitmap mic0 = Icon("audio-mixer", theme) ?? Icon("media", theme); IconAt(g, mic0, new RectangleF(26, 10, 44, 44), false);
             Text(g, "Mixer", 13, white, new RectangleF(4, 58, 88, 22), StringAlignment.Center, StringAlignment.Center, true); return 0; }
         if (op == "mix" || op == "mixreset") {
