@@ -276,6 +276,6 @@ static class PadEngine {
         }
         for (int k = 1; k <= 20; k++) { if (on[k]) Out.Press(held[k], false); if (dualOn[k]) Out.Press(heldDual[k], false); }
         PadHook.Stop(); Thread.Sleep(100); GiveBack(); pad.Close(); try { File.WriteAllText(Status, "mode=stopped\r\nupdated=" + DateTime.Now.ToString("s") + "\r\n"); } catch (Exception) { }
-        Log("engine stop"); return 0;
+        Log("engine stop"); Environment.Exit(0); return 0;   // force exit: a stuck HID read thread must not keep the process alive
     }
 }
