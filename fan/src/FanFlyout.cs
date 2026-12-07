@@ -575,7 +575,8 @@ class Flyout : Form {
         hits.Add(new Hit { R = dd, Click = delegate { menuOpen = menuOpen == "deck" ? "" : "deck"; menuAnchor = dd; } });
         // SteelSeries
         ry += 32; Ico(g, "keyboard", R(Pad + 14, ry, 18, 18), Pink); Txt(g, "Keyboard · mouse · audio", fBody, Head, Pad + 40, ry);
-        TextR(g, "SteelSeries takeover in progress", fSmall, Muted, W - Pad - 14, ry + 2);
+        RectangleF amx = R(Pad + 210, ry - 3, W - Pad * 2 - 210 - 14 + Pad, 24); Chip(g, amx, "Audio mixer", false, Hover(amx));
+        hits.Add(new Hit { R = amx, Click = delegate { try { string au = Path.Combine(Path.GetDirectoryName(FanRoot), "audio", "bin", "MooseNetAudio.exe"); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(au, "--show") { UseShellExecute = false }); } catch (Exception) { } } });
         // Remote play host (on demand, not at boot): flag file read by the lighting engine's app sets
         ry += 32; Ico(g, "gamepad", R(Pad + 14, ry, 18, 18), Amber); Txt(g, "Remote play", fBody, Head, Pad + 40, ry);
         bool rp = File.Exists(St("remote-play-on")); string rps = G(Kv(St("appsets-status.txt")), "remote-play", "off"); cx = Pad + 130;

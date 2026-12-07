@@ -173,7 +173,7 @@ class Razer {
     string uri; DateTime lastBeat = DateTime.MinValue, lastTry = DateTime.MinValue; string lastColor = "";
     static int Bgr(Rgb c) { return c.R | (c.G << 8) | (c.B << 16); }
     bool Connect() {
-        if ((DateTime.Now - lastTry).TotalSeconds < 30) return false; lastTry = DateTime.Now;
+        if ((DateTime.Now - lastTry).TotalSeconds < 30) return false; lastTry = DateTime.Now; if (System.Diagnostics.Process.GetProcessesByName("SteelSeriesGG").Length == 0) return false;
         try {
             string body = "{\"title\":\"MooseNet Light\",\"description\":\"MooseNet lighting engine\",\"author\":{\"name\":\"MooseNet\",\"contact\":\"moosenet.online\"},\"device_supported\":[\"keyboard\",\"mouse\",\"keypad\",\"mousepad\",\"headset\",\"chromalink\"],\"category\":\"application\"}";
             string res = Http.Do("POST", "http://localhost:54235/razer/chromasdk", body, 5000);
@@ -277,6 +277,12 @@ class SteelSeries {
         List<string> l = new List<string>(); int depth = 0, st = 0;
         for (int i = 0; i < evs.Length; i++) { if (evs[i] == '{') { if (depth == 0) st = i; depth++; } else if (evs[i] == '}') { depth--; if (depth == 0) l.Add(evs.Substring(st, i - st + 1)); } }
         return l;
+    }
+    DateTime lastBeat = DateTime.MinValue;
+    public void KeepAlive(Rgb[] kb, Rgb[] mz, Rgb m) {   // GG present: one full frame every 10 s keeps our game active and GG quiet
+        if ((DateTime.Now - lastBeat).TotalSeconds < 10) return; lastBeat = DateTime.Now;
+        if (System.Diagnostics.Process.GetProcessesByName("SteelSeriesGG").Length == 0) return;
+        mouseZ = mz; last = ""; lastSend = DateTime.MinValue; Apply(kb, m);
     }
     public void Release() { if (!bound) return; try { Http.Do("POST", addr + "/stop_game", "{\"game\":\"" + Game + "\"}", 3000); Log.W("steelseries: released"); } catch (Exception) { } bound = false; }
 }
@@ -565,6 +571,10 @@ static class LightMain {
             string deck = Log.P("bin", "MooseNetDeckHost.exe");
             if (File.Exists(deck) && System.Diagnostics.Process.GetProcessesByName("MooseNetDeckHost").Length == 0 && System.Diagnostics.Process.GetProcessesByName("StreamDeck").Length == 0) { AppSets.StartAsUser(deck); Log.W("started deck host"); }
         } catch (Exception e) { Log.W("deck host start: " + e.Message); }
+        try {   // MooseNet Audio (channel mixer + headset) runs as the user
+            string au = Path.Combine(Path.GetDirectoryName(Log.Root), "audio", "bin", "MooseNetAudio.exe");
+            if (File.Exists(au) && System.Diagnostics.Process.GetProcessesByName("MooseNetAudio").Length == 0) { AppSets.StartAsUser(au); Log.W("started audio engine"); }
+        } catch (Exception e) { Log.W("audio start: " + e.Message); }
         Gigabyte gb = new Gigabyte(); gb.Open();
         Razer rz = new Razer(); SteelSeries ss = new SteelSeries();
         RamDev ram = new RamDev(); if (G(Kv(ctl), "ram", "1") == "1") ram.Open();
@@ -610,7 +620,12 @@ static class LightMain {
                 if (!gb.Ok && (DateTime.Now - lastOpen).TotalSeconds > 60) { lastOpen = DateTime.Now; gb.Open(); }
                 Frame ff = f; wGb.Post(delegate { gb.Apply(ff); }); lastKey = key;
             }
-SteelSeries.Direct = G(c, "ss_direct", "1") == "1"; double psp; if (double.TryParse(G(c, "pad_spread", "3"), NumberStyles.Float, CultureInfo.InvariantCulture, out psp)) Layout.PadSpread = psp; RazerPadHid.Test = G(c, "pad_test", "0") == "1"; RazerPadHid.Test2 = G(c, "pad_test", "0") == "2"; try { string pdd = G(c, "pad_dead", ""); RazerPadHid.Dead = pdd == "" ? new int[0] : pdd.Split(',').Select(x => int.Parse(x.Trim())).ToArray(); } catch (Exception) { } RazerPadHid.DeadWarm = G(c, "pad_dead_mode", "off") == "warm"; double rsp, bsp; if (double.TryParse(G(c, "ram_spread", "3"), NumberStyles.Float, CultureInfo.InvariantCulture, out rsp)) Layout.RamSpread = rsp; if (double.TryParse(G(c, "block_spread", "3"), NumberStyles.Float, CultureInfo.InvariantCulture, out bsp)) Layout.BlockSpread = bsp; try { Gigabyte.LiveLeds = G(c, "argb_live", "0,20,0").Split(',').Select(x => int.Parse(x.Trim())).ToArray(); } catch (Exception) { } if (SteelSeries.Direct) { Rgb[] kbf = f.KbGrid; wKb.Post(delegate { ApexDirect.Send(kbf); }); }             wRz.Post(delegate { rz.Apply(f.Razer, f.PadGrid); }); wSs.Post(delegate { ss.mouseZ = f.MouseZ; ss.Apply(f.KbGrid, f.Mouse); });
+SteelSeries.Direct = G(c, "ss_direct", "1") == "1"; double psp; if (double.TryParse(G(c, "pad_spread", "3"), NumberStyles.Float, CultureInfo.InvariantCulture, out psp)) Layout.PadSpread = psp; RazerPadHid.Test = G(c, "pad_test", "0") == "1"; RazerPadHid.Test2 = G(c, "pad_test", "0") == "2"; try { string pdd = G(c, "pad_dead", ""); RazerPadHid.Dead = pdd == "" ? new int[0] : pdd.Split(',').Select(x => int.Parse(x.Trim())).ToArray(); } catch (Exception) { } RazerPadHid.DeadWarm = G(c, "pad_dead_mode", "off") == "warm"; double rsp, bsp; if (double.TryParse(G(c, "ram_spread", "3"), NumberStyles.Float, CultureInfo.InvariantCulture, out rsp)) Layout.RamSpread = rsp; if (double.TryParse(G(c, "block_spread", "3"), NumberStyles.Float, CultureInfo.InvariantCulture, out bsp)) Layout.BlockSpread = bsp; try { Gigabyte.LiveLeds = G(c, "argb_live", "0,20,0").Split(',').Select(x => int.Parse(x.Trim())).ToArray(); } catch (Exception) { } if (SteelSeries.Direct) { Rgb[] kbf = f.KbGrid; wKb.Post(delegate { ApexDirect.Send(kbf); }); }             wRz.Post(delegate { rz.Apply(f.Razer, f.PadGrid); }); wSs.Post(delegate {
+                // direct mouse/mat when present (GG no longer needed for lighting); GameSense only as fallback, plus a cheap
+                // heartbeat while GG still runs so GG holds our last frame instead of playing its own effect over ours
+                SsDirect.Open();
+                if (SteelSeries.Direct && SsDirect.MouseOk) { SsDirect.Mouse(f.MouseZ); if (SsDirect.MatOk) SsDirect.Mat(f.MouseZ[10], f.MouseZ[11]); ss.KeepAlive(f.KbGrid, f.MouseZ, f.Mouse); }
+                else { ss.mouseZ = f.MouseZ; ss.Apply(f.KbGrid, f.Mouse); } });
             // RAM: full per-LED scene only when the bus is quiet (no game, no heavy load, not overnight); otherwise one
             // steady colour (ram_busy=static, default) or off (ram_busy=off). Animated frames are rate-limited to 4/s.
             if (G(c, "ram", "1") == "1" && ram.Ok) wRam.Post(delegate {

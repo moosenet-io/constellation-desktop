@@ -25,6 +25,7 @@ static class PadHook {
     [DllImport("user32.dll")] static extern bool PeekMessage(out MSG m, IntPtr h, uint a, uint b, uint remove);
     [DllImport("user32.dll")] static extern bool TranslateMessage(ref MSG m);
     [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern bool PostThreadMessage(uint tid, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern IntPtr SetTimer(IntPtr h, IntPtr id, uint ms, IntPtr f);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
@@ -48,8 +49,23 @@ static class PadHook {
     static string StickName(uint vk) { return vk == 0x26 ? "stick_up" : vk == 0x28 ? "stick_down" : vk == 0x25 ? "stick_left" : vk == 0x27 ? "stick_right" : vk == 0xA4 ? "thumb" : null; }
     static bool Wants(string name) { Profile p = Current(); if (p == null || p.AntiCheat) return false; return p.Extra(name, HyperLayer()) != null || p.Extra(name, false) != null; }
 
-    public static void Start() { Thread t = new Thread(Run); t.IsBackground = true; t.SetApartmentState(ApartmentState.STA); t.Start(); }
-    public static void Stop() { if (tid != 0) PostThreadMessage(tid, 0x0012, IntPtr.Zero, IntPtr.Zero); }
+    // Two threads: the low-level hooks run on their own Highest-priority thread and only ever hold or pass an event
+    // (Windows makes every mouse/keyboard event wait for LL hooks, so they must never wait on raw-input work);
+    // raw input (which device sent it) and the decisions run on a second thread with a 10 ms timer.
+    static uint hookTid; static readonly List<RawEv> recent = new List<RawEv>();
+    class RawEv { public int Kind; public uint Vk; public bool Up; public int Sign; public bool Pad; public DateTime At; }
+    public static void Start() {
+        Thread t = new Thread(Run); t.IsBackground = true; t.SetApartmentState(ApartmentState.STA); t.Priority = ThreadPriority.AboveNormal; t.Start();
+        Thread h = new Thread(RunHooks); h.IsBackground = true; h.Priority = ThreadPriority.Highest; h.Start();
+    }
+    public static void Stop() { if (hookTid != 0) PostThreadMessage(hookTid, 0x0012, IntPtr.Zero, IntPtr.Zero); if (tid != 0) PostThreadMessage(tid, 0x0012, IntPtr.Zero, IntPtr.Zero); }
+    static void RunHooks() {
+        hookTid = GetCurrentThreadId(); kbProc = KbHook; msProc = MsHook;
+        kbHook = SetWindowsHookEx(13, kbProc, GetModuleHandle(null), 0); msHook = SetWindowsHookEx(14, msProc, GetModuleHandle(null), 0);
+        Log("hook: started (kb " + (kbHook != IntPtr.Zero) + ", mouse " + (msHook != IntPtr.Zero) + ", own thread)");
+        MSG m; while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref m); DispatchMessage(ref m); }
+        UnhookWindowsHookEx(kbHook); UnhookWindowsHookEx(msHook);
+    }
 
     static void Run() {
         tid = GetCurrentThreadId(); wndProc = Wnd;
@@ -57,12 +73,9 @@ static class PadHook {
         hwnd = CreateWindowEx(0, "MooseNetPadHook", "MooseNetPadHook", 0, 0, 0, 0, 0, new IntPtr(-3), IntPtr.Zero, wc.inst, IntPtr.Zero);
         RID[] r = { new RID { page = 1, usage = 6, flags = 0x100, target = hwnd }, new RID { page = 1, usage = 2, flags = 0x100, target = hwnd } };
         if (!RegisterRawInputDevices(r, 2, (uint)Marshal.SizeOf(typeof(RID)))) Log("hook: raw input registration failed");
-        kbProc = KbHook; msProc = MsHook;
-        kbHook = SetWindowsHookEx(13, kbProc, GetModuleHandle(null), 0); msHook = SetWindowsHookEx(14, msProc, GetModuleHandle(null), 0);
         SetTimer(hwnd, (IntPtr)1, 10, IntPtr.Zero);
-        Log("hook: started (kb " + (kbHook != IntPtr.Zero) + ", mouse " + (msHook != IntPtr.Zero) + ")");
         MSG m; while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref m); DispatchMessage(ref m); }
-        UnhookWindowsHookEx(kbHook); UnhookWindowsHookEx(msHook); FlushAll(); Log("hook: stopped");
+        FlushAll(); Log("hook: stopped");
     }
 
     static IntPtr KbHook(int code, IntPtr w, IntPtr l) {
@@ -71,27 +84,28 @@ static class PadHook {
             bool injected = (k.flags & 0x10) != 0; string name = StickName(k.vk);
             if (!injected && name != null && Wants(name)) {
                 Held h = new Held { Kind = 0, Vk = k.vk, Up = (k.flags & 0x80) != 0, Scan = k.scan, KFlags = k.flags, At = DateTime.UtcNow };
-                lock (held) held.Add(h); DrainRaw(); return (IntPtr)1;   // hold it; Raw Input decides
+                lock (held) held.Add(h); PostMessage(hwnd, 0x8001, IntPtr.Zero, IntPtr.Zero); return (IntPtr)1;   // hold it; the raw-input thread decides within ~10 ms
             }
         }
         return CallNextHookEx(kbHook, code, w, l);
     }
     static IntPtr MsHook(int code, IntPtr w, IntPtr l) {
+        int mm = w.ToInt32();
+        if (mm != 0x020A && mm != 0x0207 && mm != 0x0208) return CallNextHookEx(msHook, code, w, l);   // movement/buttons: pass straight through
         if (code >= 0) {
             MSL s = (MSL)Marshal.PtrToStructure(l, typeof(MSL)); int msg = w.ToInt32(); bool injected = (s.flags & 1) != 0;
             if (!injected) {
                 if (msg == 0x020A) { int delta = (short)(s.data >> 16); string name = delta > 0 ? "wheel_up" : "wheel_down";
-                    if (Wants(name)) { lock (held) held.Add(new Held { Kind = 1, Delta = delta, At = DateTime.UtcNow }); DrainRaw(); return (IntPtr)1; } }
-                else if ((msg == 0x0207 || msg == 0x0208) && Wants("wheel_click")) { lock (held) held.Add(new Held { Kind = 2, Up = msg == 0x0208, At = DateTime.UtcNow }); DrainRaw(); return (IntPtr)1; }
+                    if (Wants(name)) { lock (held) held.Add(new Held { Kind = 1, Delta = delta, At = DateTime.UtcNow }); PostMessage(hwnd, 0x8001, IntPtr.Zero, IntPtr.Zero); return (IntPtr)1; } }
+                else if ((msg == 0x0207 || msg == 0x0208) && Wants("wheel_click")) { lock (held) held.Add(new Held { Kind = 2, Up = msg == 0x0208, At = DateTime.UtcNow }); PostMessage(hwnd, 0x8001, IntPtr.Zero, IntPtr.Zero); return (IntPtr)1; }
             }
         }
         return CallNextHookEx(msHook, code, w, l);
     }
-    static void DrainRaw() { MSG m; while (PeekMessage(out m, hwnd, 0x00FF, 0x00FF, 1)) Raw(m.l); }
 
     static IntPtr Wnd(IntPtr h, uint m, IntPtr w, IntPtr l) {
         if (m == 0x00FF) { Raw(l); return IntPtr.Zero; }
-        if (m == 0x0113) { Expire(); return IntPtr.Zero; }
+        if (m == 0x0113 || m == 0x8001) { Expire(); return IntPtr.Zero; }
         return DefWindowProc(h, m, w, l);
     }
     static bool PadDevice(IntPtr dev) {
@@ -101,23 +115,32 @@ static class PadHook {
     }
     static void Raw(IntPtr lp) {
         uint size = 0; int hs = IntPtr.Size == 8 ? 24 : 16; GetRawInputData(lp, 0x10000003, null, ref size, (uint)hs);
-        if (size == 0) return; byte[] b = new byte[size]; GetRawInputData(lp, 0x10000003, b, ref size, (uint)hs);
+        if (size == 0) return; if (rawBuf.Length < size) rawBuf = new byte[size]; byte[] b = rawBuf; GetRawInputData(lp, 0x10000003, b, ref size, (uint)hs);
+        uint ty = BitConverter.ToUInt32(b, 0); if (ty == 0 && BitConverter.ToUInt16(b, hs + 4) == 0) return;   // plain mouse movement: nothing to decide
         uint type = BitConverter.ToUInt32(b, 0); IntPtr dev = IntPtr.Size == 8 ? (IntPtr)BitConverter.ToInt64(b, 8) : (IntPtr)BitConverter.ToInt32(b, 8);
         bool pad = dev != IntPtr.Zero && PadDevice(dev);
         lock (held) {
             if (type == 1) {
                 ushort fl = BitConverter.ToUInt16(b, hs + 2), vk = BitConverter.ToUInt16(b, hs + 6); bool up = (fl & 1) != 0;
                 if (vk == 0x12) vk = 0xA4;   // raw input reports generic VK_MENU
-                foreach (Held h in held) if (!h.Done && h.Kind == 0 && h.Vk == vk && h.Up == up) { Decide(h, pad); break; }
+                bool hit = false; foreach (Held h in held) if (!h.Done && h.Kind == 0 && h.Vk == vk && h.Up == up) { Decide(h, pad); hit = true; break; }
+                if (!hit && StickName(vk) != null) recent.Add(new RawEv { Kind = 0, Vk = vk, Up = up, Pad = pad, At = DateTime.UtcNow });
             } else if (type == 0) {
                 ushort bf = BitConverter.ToUInt16(b, hs + 4); short wd = BitConverter.ToInt16(b, hs + 6);
-                if ((bf & 0x0400) != 0) { foreach (Held h in held) if (!h.Done && h.Kind == 1 && Math.Sign(h.Delta) == Math.Sign(wd)) { Decide(h, pad); break; } }
-                if ((bf & 0x0010) != 0 || (bf & 0x0020) != 0) { bool up = (bf & 0x0020) != 0; foreach (Held h in held) if (!h.Done && h.Kind == 2 && h.Up == up) { Decide(h, pad); break; } }
+                if ((bf & 0x0400) != 0) { bool hit = false; foreach (Held h in held) if (!h.Done && h.Kind == 1 && Math.Sign(h.Delta) == Math.Sign(wd)) { Decide(h, pad); hit = true; break; }
+                    if (!hit) recent.Add(new RawEv { Kind = 1, Sign = Math.Sign(wd), Pad = pad, At = DateTime.UtcNow }); }
+                if ((bf & 0x0010) != 0 || (bf & 0x0020) != 0) { bool up = (bf & 0x0020) != 0; bool hit = false; foreach (Held h in held) if (!h.Done && h.Kind == 2 && h.Up == up) { Decide(h, pad); hit = true; break; }
+                    if (!hit) recent.Add(new RawEv { Kind = 2, Up = up, Pad = pad, At = DateTime.UtcNow }); }
             }
             held.RemoveAll(x => x.Done);
         }
     }
-    static void Expire() { lock (held) { foreach (Held h in held) if (!h.Done && (DateTime.UtcNow - h.At).TotalMilliseconds > 40) Decide(h, false); held.RemoveAll(x => x.Done); } }
+    static byte[] rawBuf = new byte[64];
+    static void Expire() { lock (held) {
+        foreach (Held h in held) { if (h.Done) continue;
+            RawEv r = recent.Find(x => x.Kind == h.Kind && (h.Kind == 0 ? x.Vk == h.Vk && x.Up == h.Up : h.Kind == 1 ? x.Sign == Math.Sign(h.Delta) : x.Up == h.Up));
+            if (r != null) { recent.Remove(r); Decide(h, r.Pad); } else if ((DateTime.UtcNow - h.At).TotalMilliseconds > 40) Decide(h, false); }
+        held.RemoveAll(x => x.Done); recent.RemoveAll(x => (DateTime.UtcNow - x.At).TotalMilliseconds > 150); } }
     static void FlushAll() { lock (held) { foreach (Held h in held) if (!h.Done) Decide(h, false); held.Clear(); } }
 
     static void Decide(Held h, bool pad) {
