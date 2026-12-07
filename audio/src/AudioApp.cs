@@ -24,7 +24,7 @@ namespace MooseNetAudio {
     // ---- Arctis Nova Pro Wireless base station (HID interface 4; protocol from HeadsetControl + nova-chatmix-linux) ----
     static class Headset {
         static HidSharp.HidStream hs; static int outLen; static DateTime lastTry = DateTime.MinValue; static Thread reader;
-        public static string LastCmd = "";
+        public static string LastCmd = ""; public static volatile bool Fresh;
         public static int Game = 100, Chat = 100, Battery = -1; public static bool Charging, Online, DialSeen; public static string Status = "not connected";
         public static bool Open() {
             if (hs != null) return true; if ((DateTime.Now - lastTry).TotalSeconds < 10) return false; lastTry = DateTime.Now;
@@ -32,7 +32,7 @@ namespace MooseNetAudio {
                 foreach (int pid in new[] { 0x12E5, 0x12E0 }) foreach (HidSharp.HidDevice d in HidSharp.DeviceList.Local.GetHidDevices(0x1038, pid)) {
                     string p = d.DevicePath.ToLowerInvariant(); if (p.IndexOf("mi_04") < 0 || p.IndexOf("col01") < 0) continue;
                     HidSharp.HidStream s; if (!d.TryOpen(out s)) continue; hs = s; outLen = d.GetMaxOutputReportLength(); hs.ReadTimeout = Timeout.Infinite;
-                    reader = new Thread(Read) { IsBackground = true }; reader.Start(); Status = "connected"; return true;
+                    reader = new Thread(Read) { IsBackground = true }; reader.Start(); Status = "connected"; Fresh = true; return true;
                 }
             } catch (Exception e) { Status = "open: " + e.Message; }
             return false;
@@ -85,12 +85,21 @@ namespace MooseNetAudio {
                 int n = 0;
                 while (true) {
                     Action a; while (true) { lock (work) a = work.Count > 0 ? work.Dequeue() : null; if (a == null) break; try { a(); } catch (Exception e) { Log("cmd: " + e.Message); } }
-                    Commands(); Tick(); Meter(); Snapshot(); n++; if (n % 120 == 0 && Cfg.Active && Headset.Open()) Headset.PollBattery();
-                    Thread.Sleep(Visible ? 100 : 500);
+                    bool fast = Visible || TrayLive(); Commands();
+                    if (!fast || (DateTime.Now - tickAt).TotalMilliseconds > 400) { Tick(); tickAt = DateTime.Now; }
+                    Meter(); Snapshot(fast); n++;
+                    if (Headset.Fresh && Cfg.Active) { Headset.Fresh = false; ApplyHeadset(); Log("headset connected: applied saved EQ " + Cfg.EqPreset + ", sidetone, auto-off, lights"); }
+                    if (n % (fast ? 1800 : 120) == 0 && Cfg.Active && Headset.Open()) Headset.PollBattery();
+                    Thread.Sleep(fast ? 30 : 500);
                 }
             }) { IsBackground = true }; t.SetApartmentState(ApartmentState.MTA); t.Start();
         }
-        public static volatile bool Visible;
+        public static volatile bool Visible; static DateTime tickAt = DateTime.MinValue, trayChk = DateTime.MinValue; static bool trayLive;
+        static bool TrayLive() {   // the tray flyout touches state\audio-live every frame while open
+            if ((DateTime.Now - trayChk).TotalMilliseconds < 250) return trayLive; trayChk = DateTime.Now;
+            try { string f = Path.Combine(Root, "state", "audio-live"); trayLive = File.Exists(f) && (DateTime.Now - File.GetLastWriteTime(f)).TotalSeconds < 1.5; } catch (Exception) { trayLive = false; }
+            return trayLive;
+        }
         static void Meter() {
             Dictionary<string, float> pk = new Dictionary<string, float>(), ap = new Dictionary<string, float>(); Dictionary<string, uint> pid = new Dictionary<string, uint>(); List<string> apps = new List<string>();
             foreach (Session s in Live) { if (s.System) continue; if (!apps.Contains(s.Exe)) apps.Add(s.Exe); float v = 0; try { if (s.Meter != null) s.Meter.GetPeakValue(out v); } catch (Exception) { } float a0; ap.TryGetValue(s.Exe, out a0); ap[s.Exe] = Math.Max(a0, v); pid[s.Exe] = s.Pid;
@@ -171,8 +180,8 @@ namespace MooseNetAudio {
             Save();
         }
         static DateTime snapAt = DateTime.MinValue;
-        static void Snapshot() {
-            if ((DateTime.Now - snapAt).TotalMilliseconds < 400) return; snapAt = DateTime.Now;
+        static void Snapshot(bool fast) {
+            if ((DateTime.Now - snapAt).TotalMilliseconds < (fast ? 25 : 400)) return; snapAt = DateTime.Now;
             try {
                 System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture; Dictionary<string, float> pk = Peaks; List<string> l = new List<string>();
                 l.Add("active=" + (Cfg.Active ? 1 : 0)); l.Add("master=" + Cfg.Master.ToString("0.00", ci) + "|" + (Cfg.MasterMute ? 1 : 0)); l.Add("mix=" + (Cfg.UseDial && Headset.DialSeen ? (Headset.Chat - Headset.Game) / 100.0 : Cfg.Mix).ToString("0.00", ci)); l.Add("micmute=" + (Cfg.MicMute ? 1 : 0)); l.Add("battery=" + Headset.Battery); l.Add("eq=" + Cfg.EqPreset);
@@ -210,7 +219,7 @@ namespace MooseNetAudio {
             if (Engine.Cfg.Active) Engine.Post(delegate { if (Headset.Open()) { if (Engine.Cfg.UseDial) Headset.EnableChatMix(); Headset.PollBattery(); } });
             MixerForm form = null;
             Engine.StartThread();
-            System.Windows.Forms.Timer t = new System.Windows.Forms.Timer { Interval = 100 };
+            System.Windows.Forms.Timer t = new System.Windows.Forms.Timer { Interval = 33 };
             t.Tick += delegate {
                 Engine.Visible = form != null && !form.IsDisposed && form.Visible;
                 if (File.Exists(flag)) { try { File.Delete(flag); } catch (Exception) { } if (form == null || form.IsDisposed) form = new MixerForm(); form.Show(); form.Activate(); }

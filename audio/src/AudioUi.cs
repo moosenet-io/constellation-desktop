@@ -133,11 +133,12 @@ namespace MooseNetAudio {
             if (b != null || !Engine.AppPid.ContainsKey(exe)) appIcons[exe] = b; return b;
         }
         // channel glyphs: art from audio\art\ch-<name|role>.png when present (Codex art lane), drawn vector glyph otherwise
-        static Dictionary<string, Bitmap> art = new Dictionary<string, Bitmap>();
+        static Dictionary<string, Bitmap> art = new Dictionary<string, Bitmap>(); static Dictionary<string, DateTime> artMiss = new Dictionary<string, DateTime>();
         static Bitmap Art(string key) {
             Bitmap b; if (art.TryGetValue(key, out b)) return b; b = null;
+            DateTime m; if (artMiss.TryGetValue(key, out m) && (DateTime.Now - m).TotalSeconds < 5) return null;
             try { string f = Path.Combine(Engine.Root, "art", "ch-" + key + ".png"); if (File.Exists(f)) using (Bitmap t = new Bitmap(f)) b = new Bitmap(t); } catch (Exception) { }
-            art[key] = b; return b;
+            if (b != null) art[key] = b; else artMiss[key] = DateTime.Now; return b;
         }
         void ChannelIcon(Graphics g, string name, string role, RectangleF r, Color col) {
             using (GraphicsPath p = Round(r, 10)) { using (LinearGradientBrush b = new LinearGradientBrush(r, A(col, 90), A(col, 30), 45f)) g.FillPath(b, p); using (Pen pen = new Pen(A(col, 160), 1f)) g.DrawPath(pen, p); }
@@ -341,12 +342,23 @@ namespace MooseNetAudio {
             string[] pn = { "Flat", "Bass", "Focus", "Smiley", "Custom" }; float px = r.X + 104;
             for (int i = 0; i < 5; i++) { int p = i; RectangleF c = Chip(g, px, r.Y + 28, pn[i], cfg.EqPreset == i, Aqua); hits.Add(new Hit { R = c, Click = delegate { cfg.EqPreset = p; Engine.Save(); Headset.EqPreset(p); if (p == 4) Headset.EqBands(cfg.Eq); Say("EQ: " + pn[p] + (Headset.LastCmd != "" ? "" : "")); } }); px += c.Width + 6; }
             string[] bands = { "32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k" };
-            for (int i = 0; i < 10; i++) { int b = i; float bx = r.X + 20 + i * 36; RectangleF tr = new RectangleF(bx + 14, r.Y + 66, 4, 54);
-                using (SolidBrush br = new SolidBrush(Track)) g.FillRectangle(br, tr); using (Pen pen = new Pen(A(Muted, 80), 1f)) g.DrawLine(pen, bx + 6, tr.Y + tr.Height / 2, bx + 26, tr.Y + tr.Height / 2);
-                float yy = tr.Y + tr.Height / 2 - (float)(cfg.Eq[i] / 10.0) * tr.Height / 2;
-                using (SolidBrush kb = new SolidBrush(cfg.EqPreset == 4 ? Color.White : Muted)) g.FillEllipse(kb, tr.X - 6, yy - 6, 16, 12);
-                TxtC(g, bands[i], fCaps, Muted, new RectangleF(bx, r.Y + 124, 32, 16));
-                hits.Add(new Hit { R = new RectangleF(bx, tr.Y - 8, 32, tr.Height + 16), Drag = p => { cfg.EqPreset = 4; cfg.Eq[b] = Math.Round(Math.Max(-10, Math.Min(10, (tr.Y + tr.Height / 2 - p.Y) / (tr.Height / 2) * 10)) * 2) / 2; eqDirty = true; } }); }
+            // curve shown = the active preset's shape (approximate onboard curves) or the saved Custom bands
+            bool custom = cfg.EqPreset == 4; double[] curve = custom ? cfg.Eq : PresetCurves[Math.Max(0, Math.Min(3, cfg.EqPreset))];
+            float top = r.Y + 64, ht = 58, mid = top + ht / 2; PointF[] pts = new PointF[10];
+            for (int i = 0; i < 10; i++) pts[i] = new PointF(r.X + 20 + i * 36 + 16, mid - (float)(curve[i] / 10.0) * ht / 2);
+            using (Pen pen = new Pen(A(Muted, 70), 1f) { DashStyle = DashStyle.Dot }) g.DrawLine(pen, pts[0].X - 10, mid, pts[9].X + 10, mid);
+            using (GraphicsPath area = new GraphicsPath()) {
+                area.AddLine(pts[0].X, mid, pts[0].X, pts[0].Y); area.AddCurve(pts, 0.4f); area.AddLine(pts[9].X, pts[9].Y, pts[9].X, mid); area.CloseFigure();
+                using (LinearGradientBrush b0 = new LinearGradientBrush(new RectangleF(pts[0].X, top - 2, pts[9].X - pts[0].X + 1, ht + 4), A(Aqua, 90), A(Violet, 90), 0f)) g.FillPath(b0, area);
+            }
+            using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(pts[0].X, top, pts[9].X - pts[0].X + 1, ht), Aqua, Pink, 0f)) using (Pen pen = new Pen(lb, 2.5f)) g.DrawCurve(pen, pts, 0.4f);
+            for (int i = 0; i < 10; i++) { int b = i; float bx = r.X + 20 + i * 36; RectangleF tr = new RectangleF(bx + 14, top, 4, ht);
+                float yy = pts[i].Y;
+                using (SolidBrush kb = new SolidBrush(custom ? Color.White : A(Head, 150))) g.FillEllipse(kb, pts[i].X - 6, yy - 6, 12, 12);
+                if (custom || r.Contains(mouse) && new RectangleF(bx, top - 8, 32, ht + 16).Contains(mouse)) TxtC(g, (curve[i] > 0 ? "+" : "") + curve[i].ToString("0.#"), fCaps, custom ? Body : Muted, new RectangleF(bx - 2, top - 18, 36, 14));
+                TxtC(g, bands[i], fCaps, Muted, new RectangleF(bx, r.Y + 126, 32, 16));
+                hits.Add(new Hit { R = new RectangleF(bx, tr.Y - 8, 32, tr.Height + 16), Tip = custom ? "Drag to shape Custom" : "Drag to switch to Custom",
+                    Drag = p => { if (cfg.EqPreset != 4) { cfg.EqPreset = 4; Headset.EqPreset(4); } cfg.Eq[b] = Math.Round(Math.Max(-10, Math.Min(10, (tr.Y + tr.Height / 2 - p.Y) / (tr.Height / 2) * 10)) * 2) / 2; eqDirty = true; } }); }
             float cx = r.X + 420; Txt(g, "Sidetone", fBody, Body, cx, r.Y + 32); string[] st = { "Off", "Low", "Med", "High" }; float sx = cx + 92;
             for (int i = 0; i < 4; i++) { int v = i; RectangleF c = Chip(g, sx, r.Y + 28, st[i], cfg.Sidetone == i, Pink); hits.Add(new Hit { R = c, Click = delegate { cfg.Sidetone = v; Engine.Save(); Headset.Sidetone(v); } }); sx += c.Width + 6; }
             Txt(g, "Auto-off", fBody, Body, cx, r.Y + 70); int[] ao = { 0, 5, 15, 30, 60 }; sx = cx + 92;
@@ -363,9 +375,15 @@ namespace MooseNetAudio {
             Txt(g, ((int)(cfg.MicVolume * 100)) + "%", fLabel, Body, mt.Right + 14, mt.Y - 10);
             RectangleF mm = Chip(g, mx, r.Y + 100, cfg.MicMute ? "Mic muted" : "Mute mic", cfg.MicMute, Red); hits.Add(new Hit { R = mm, Click = delegate { cfg.MicMute = !cfg.MicMute; Engine.Save(); } });
             RectangleF sv = Chip(g, mm.Right + 8, r.Y + 100, "Save to headset", false, Aqua); hits.Add(new Hit { R = sv, Click = delegate { Engine.ApplyHeadset(); Headset.Save(); Say("Saved to the base station."); } });
-            if (eqDirty && dragFader == null) { eqDirty = false; Engine.Save(); Headset.EqBands(cfg.Eq); }
+            if (eqDirty && dragFader == null) { eqDirty = false; Engine.Save(); Headset.EqBands(cfg.Eq); Headset.Save(); }
             if (lightsDirty && dragFader == null) { lightsDirty = false; Engine.Save(); Headset.Lights(cfg.BaseLights); }
         }
+        // approximate shapes of the base station's onboard presets (Flat, Bass boost, Focus, Smiley); Custom uses Config.Eq
+        static readonly double[][] PresetCurves = {
+            new double[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+            new double[] { 6, 5.5, 4, 2, 0.5, 0, 0, 0, 0, 0 },
+            new double[] { -3, -2.5, -1.5, 0, 1, 2.5, 4, 3, 1.5, 0 },
+            new double[] { 5, 4, 2, 0, -2, -2.5, -1, 1.5, 4, 5 } };
         bool eqDirty, lightsDirty; Dictionary<string, int> appScroll = new Dictionary<string, int>();
         void AddMenu(RectangleF at) {
             ContextMenuStrip m = new ContextMenuStrip(); Config cfg = Engine.Cfg;

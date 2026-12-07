@@ -292,9 +292,10 @@ class Flyout : Form {
     // ================= audio quick controls (MooseNet Audio engine snapshot + command file) =================
     static string AudioDir { get { return Path.Combine(Path.GetDirectoryName(FanRoot), "audio"); } }
     List<string[]> auCh = new List<string[]>(); Dictionary<string, string> auKv = new Dictionary<string, string>();
-    DateTime auRead = DateTime.MinValue, auHold = DateTime.MinValue; Dictionary<string, double> auLocal = new Dictionary<string, double>();
+    DateTime auLiveAt = DateTime.MinValue, auRead = DateTime.MinValue, auHold = DateTime.MinValue; Dictionary<string, double> auLocal = new Dictionary<string, double>(), auPk = new Dictionary<string, double>();
     void AudioLoad() {
-        if ((DateTime.Now - auRead).TotalMilliseconds < 120) return; auRead = DateTime.Now;
+        if ((DateTime.Now - auLiveAt).TotalMilliseconds > 400) { auLiveAt = DateTime.Now; try { File.WriteAllText(Path.Combine(AudioDir, "state", "audio-live"), "1"); } catch (Exception) { } }
+        if ((DateTime.Now - auRead).TotalMilliseconds < 30) return; auRead = DateTime.Now;
         try {
             string[] ls = File.ReadAllLines(Path.Combine(AudioDir, "state", "audio-channels.txt"));
             List<string[]> ch = new List<string[]>(); Dictionary<string, string> kv = new Dictionary<string, string>();
@@ -324,14 +325,15 @@ class Flyout : Form {
         if (n == 0) { Txt(g, "Audio engine not running — open the mixer to start it.", fSmall, Muted, Pad + 14, ry + 6); }
         for (int i = 0; i < n; i++) {
             string[] c = auCh[i]; if (c.Length < 5) continue; string name = c[0]; Color col = Hex(c[1]);
-            double vol = auLocal.ContainsKey(name) ? auLocal[name] : PD(c[2]); bool mute = c[3] == "1"; double peak = PD(c[4]);
+            double vol = auLocal.ContainsKey(name) ? auLocal[name] : PD(c[2]); bool mute = c[3] == "1"; double raw = PD(c[4]), held;
+            auPk.TryGetValue(name, out held); double peak = raw >= held ? raw : Math.Max(raw, held * 0.88); auPk[name] = peak;
             float cy = ry + i * rowH;
             using (SolidBrush b0 = new SolidBrush(mute ? A(col, 70) : col)) g.FillEllipse(b0, (Pad + 16) * S + Shadow * S, (cy + 10) * S + Shadow * S, 9 * S, 9 * S);
             Txt(g, name, fBody, mute ? Muted : Head, Pad + 32, cy + 5);
             RectangleF sl = R(Pad + 104, cy + 5, W - Pad * 2 - 104 - 108, 20);
             Slider(g, sl, mute ? 0 : vol, A(col, 200), col);
             // peak meter under the track
-            RectangleF pm = R(Pad + 104, cy + 24, (float)((W - Pad * 2 - 104 - 108) * Math.Min(1, peak * (mute ? 0 : vol))), 2);
+            RectangleF pm = R(Pad + 104, cy + 24, (float)((W - Pad * 2 - 104 - 108) * Math.Min(1, peak * (mute ? 0 : vol))), 3);
             using (SolidBrush pb = new SolidBrush(A(col, 170))) g.FillRectangle(pb, pm);
             TextR(g, mute ? "muted" : ((int)Math.Round(vol * 100)) + "%", fSmall, mute ? Muted : Body, W - Pad - 14 - 52, cy + 7);
             RectangleF mt = R(W - Pad - 14 - 44, cy + 4, 44, 22); Chip(g, mt, mute ? "Unmute" : "Mute", mute, Hover(mt));
