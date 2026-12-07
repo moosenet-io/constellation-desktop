@@ -152,14 +152,16 @@ static class RazerPadHid {
         if (!HidD_SetFeature(h, p, 91)) { h.Dispose(); h = null; return; }
         if (readBack) { byte[] r = new byte[91]; HidD_GetFeature(h, r, 91); }
     }
-    public static bool Test;
+    public static bool Test, Test2, DeadWarm; public static int[] Dead = new int[0]; static DateTime dumpAt = DateTime.MinValue;
     public static bool Apply(Rgb[] pad, Rgb accent) {
         if (!Open()) return false;
         StringBuilder k = new StringBuilder(); foreach (Rgb q in pad) k.Append(q); k.Append(accent); string key = k.ToString();
         if (key == last && (DateTime.Now - lastSend).TotalSeconds < 5) return true;
         if ((DateTime.Now - lastSend).TotalMilliseconds < 16) return true;
+        if ((DateTime.Now - dumpAt).TotalSeconds >= 2) { dumpAt = DateTime.Now; try { StringBuilder d = new StringBuilder(); for (int i = 0; i < pad.Length; i++) d.Append((i + 1).ToString("00") + "=" + pad[i] + " "); d.Append("accent=" + accent); File.WriteAllText(Log.P("state", "pad-frame.txt"), d.ToString()); } catch (Exception) { } }
         byte[] a = new byte[5 + 66]; a[4] = 0x14;
-        for (int i = 0; i < 22; i++) { Rgb c = i < 20 ? pad[i] : accent; if (Test) { double h = i / 22.0 * 6; int sx = (int)h; double fr = h - sx; byte up = (byte)(255 * fr), dn = (byte)(255 * (1 - fr)); c = sx == 0 ? new Rgb(255, up, 0) : sx == 1 ? new Rgb(dn, 255, 0) : sx == 2 ? new Rgb(0, 255, up) : sx == 3 ? new Rgb(0, dn, 255) : sx == 4 ? new Rgb(up, 0, 255) : new Rgb(255, 0, dn); }
+        int ph = (int)(DateTime.Now.TimeOfDay.TotalSeconds / 2) % 3; for (int i = 0; i < 22; i++) { Rgb c = i < 20 ? pad[i] : accent; if (Test2) c = ph == 0 ? new Rgb(255, 0, 0) : ph == 1 ? new Rgb(0, 255, 0) : new Rgb(0, 0, 255); else if (Test) { double h = i / 22.0 * 6; int sx = (int)h; double fr = h - sx; byte up = (byte)(255 * fr), dn = (byte)(255 * (1 - fr)); c = sx == 0 ? new Rgb(255, up, 0) : sx == 1 ? new Rgb(dn, 255, 0) : sx == 2 ? new Rgb(0, 255, up) : sx == 3 ? new Rgb(0, dn, 255) : sx == 4 ? new Rgb(up, 0, 255) : new Rgb(255, 0, dn); }
+            if (!Test && !Test2 && i < 20 && Array.IndexOf(Dead, i + 1) >= 0) c = DeadWarm ? new Rgb(Math.Max(c.R, c.B) / 2, c.G / 2, 0) : new Rgb(0, 0, 0);   // keys with a failed blue LED
             a[5 + i * 3] = c.R; a[6 + i * 3] = c.G; a[7 + i * 3] = c.B; }
         bool got = false; try { got = mx.WaitOne(50); } catch (AbandonedMutexException) { got = true; }
         try { Cmd(0x0F, 0x03, 0x47, a, false); if (h != null) Cmd(0x0F, 0x02, 0x0C, new byte[] { 0x00, 0x00, 0x08 }); } finally { if (got) mx.ReleaseMutex(); }
@@ -449,7 +451,9 @@ class Layout {
     public double[] Ram(int st, int l) { double[] q = RamCol[st]; double y0 = q[2], y1 = q[1], mid = (y0 + y1) / 2, half = (y1 - y0) / 2 * RamSpread;
         return new double[] { q[0], Math.Max(0, Math.Min(199, mid - half + 2 * half * l / 9.0)) }; }
     public double[] Key(int r, int c) { return new double[] { Kb[0] + (Kb[2] - Kb[0]) * c / 21.0, Kb[1] + (Kb[3] - Kb[1]) * r / 5.0 }; }
-    public double[] Pad(int r, int c) { return new double[] { PadR[0] + (PadR[2] - PadR[0]) * c / 4.0, PadR[1] + (PadR[3] - PadR[1]) * r / 3.0 }; }
+    public static double PadSpread = 3.0;   // light.txt pad_spread: the pad is small on the canvas; widen its sampling about its centre
+    public double[] Pad(int r, int c) { double cx = (PadR[0] + PadR[2]) / 2, cy = (PadR[1] + PadR[3]) / 2, hw = (PadR[2] - PadR[0]) / 2 * PadSpread, hh = (PadR[3] - PadR[1]) / 2 * PadSpread;
+        return new double[] { Math.Max(0, Math.Min(319, cx - hw + 2 * hw * c / 4.0)), Math.Max(0, Math.Min(199, cy - hh + 2 * hh * r / 3.0)) }; }
     public static void Load() {
         string f = Log.P("config", "layout.txt");
         try {
@@ -606,7 +610,7 @@ static class LightMain {
                 if (!gb.Ok && (DateTime.Now - lastOpen).TotalSeconds > 60) { lastOpen = DateTime.Now; gb.Open(); }
                 Frame ff = f; wGb.Post(delegate { gb.Apply(ff); }); lastKey = key;
             }
-SteelSeries.Direct = G(c, "ss_direct", "1") == "1"; RazerPadHid.Test = G(c, "pad_test", "0") == "1"; double rsp, bsp; if (double.TryParse(G(c, "ram_spread", "3"), NumberStyles.Float, CultureInfo.InvariantCulture, out rsp)) Layout.RamSpread = rsp; if (double.TryParse(G(c, "block_spread", "3"), NumberStyles.Float, CultureInfo.InvariantCulture, out bsp)) Layout.BlockSpread = bsp; try { Gigabyte.LiveLeds = G(c, "argb_live", "0,20,0").Split(',').Select(x => int.Parse(x.Trim())).ToArray(); } catch (Exception) { } if (SteelSeries.Direct) { Rgb[] kbf = f.KbGrid; wKb.Post(delegate { ApexDirect.Send(kbf); }); }             wRz.Post(delegate { rz.Apply(f.Razer, f.PadGrid); }); wSs.Post(delegate { ss.mouseZ = f.MouseZ; ss.Apply(f.KbGrid, f.Mouse); });
+SteelSeries.Direct = G(c, "ss_direct", "1") == "1"; double psp; if (double.TryParse(G(c, "pad_spread", "3"), NumberStyles.Float, CultureInfo.InvariantCulture, out psp)) Layout.PadSpread = psp; RazerPadHid.Test = G(c, "pad_test", "0") == "1"; RazerPadHid.Test2 = G(c, "pad_test", "0") == "2"; try { string pdd = G(c, "pad_dead", ""); RazerPadHid.Dead = pdd == "" ? new int[0] : pdd.Split(',').Select(x => int.Parse(x.Trim())).ToArray(); } catch (Exception) { } RazerPadHid.DeadWarm = G(c, "pad_dead_mode", "off") == "warm"; double rsp, bsp; if (double.TryParse(G(c, "ram_spread", "3"), NumberStyles.Float, CultureInfo.InvariantCulture, out rsp)) Layout.RamSpread = rsp; if (double.TryParse(G(c, "block_spread", "3"), NumberStyles.Float, CultureInfo.InvariantCulture, out bsp)) Layout.BlockSpread = bsp; try { Gigabyte.LiveLeds = G(c, "argb_live", "0,20,0").Split(',').Select(x => int.Parse(x.Trim())).ToArray(); } catch (Exception) { } if (SteelSeries.Direct) { Rgb[] kbf = f.KbGrid; wKb.Post(delegate { ApexDirect.Send(kbf); }); }             wRz.Post(delegate { rz.Apply(f.Razer, f.PadGrid); }); wSs.Post(delegate { ss.mouseZ = f.MouseZ; ss.Apply(f.KbGrid, f.Mouse); });
             // RAM: full per-LED scene only when the bus is quiet (no game, no heavy load, not overnight); otherwise one
             // steady colour (ram_busy=static, default) or off (ram_busy=off). Animated frames are rate-limited to 4/s.
             if (G(c, "ram", "1") == "1" && ram.Ok) wRam.Post(delegate {
