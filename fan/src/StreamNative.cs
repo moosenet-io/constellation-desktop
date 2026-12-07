@@ -43,6 +43,7 @@ static partial class StreamNative {
                 ns.ReadTimeout = 4000; byte[] buf = new byte[65536]; int n = ns.Read(buf, 0, buf.Length); if (n <= 0) return;
                 string req = Encoding.UTF8.GetString(buf, 0, n); string line = req.Split('\n')[0]; string[] p = line.Split(' '); if (p.Length < 2) return;
                 string method = p[0], path = Uri.UnescapeDataString(p[1].Split('?')[0]);
+                { int bi0 = req.IndexOf("\r\n\r\n"); if (ConstServe(ns, method, path, p[1].Contains("?") ? p[1].Substring(p[1].IndexOf('?') + 1) : "", bi0 >= 0 ? req.Substring(bi0 + 4) : "", req)) return; }
                 if (FlightServe(ns, path, p[1].Contains("?") ? p[1].Substring(p[1].IndexOf('?') + 1) : "")) return;
                 if (path == "/live.json") { Reply(ns, 200, "application/json", Encoding.UTF8.GetBytes(LiveJson())); return; }
                 if (path == "/streamlabs") {
