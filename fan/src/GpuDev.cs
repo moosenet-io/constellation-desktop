@@ -37,7 +37,7 @@ static class Nv {
 
 
 class GpuDev {
-    const byte Addr = 0x64; public bool Ok; bool supported; int fails; DateTime retryAt = DateTime.MinValue; string last = ""; DateTime lastWrite = DateTime.MinValue;
+    const byte Addr = 0x64; public bool Ok; bool supported, dbg; int fails; DateTime retryAt = DateTime.MinValue; string last = ""; DateTime lastWrite = DateTime.MinValue;
     public bool Open() {
         try {
             uint dev, sub; Nv.Init(out dev, out sub);
@@ -55,8 +55,14 @@ class GpuDev {
     public void Apply(Rgb c, double minIntervalS) { Apply(c, 0x01, 0, 1.0, minIntervalS); }
     void Fail(string why) { Ok = false; fails++; double wait = Math.Min(300, 15 * Math.Pow(2, Math.Min(5, fails - 1))); retryAt = DateTime.Now.AddSeconds(wait); Log.W("gpu: " + why + "; retry in " + wait + " s"); }
     public void Apply(Rgb c, byte mode, double speed, double bright, double minIntervalS) {
+        if (!dbg) { dbg = true; Log.W("gpu: first apply mode " + mode + " rgb " + c.R + "," + c.G + "," + c.B + " ok=" + Ok); }
         if (!Ok) { if (!supported || DateTime.Now < retryAt) return; if (Open()) { lastMode = ""; last = ""; fails = 0; Log.W("gpu: reopened"); } else { Fail("reopen failed"); return; } }
         try {
+            if (c.R == 0 && c.G == 0 && c.B == 0) {   // off: this card keeps glowing on a black colour, so drop the bar's brightness to 0 instead
+                if (lastMode == "off") return;
+                int ro = Nv.Write8(Addr, 0x88, 0x01, 0x06, 0x00, 0x08, 0x02); if (ro != 0) { Fail("off rc " + ro); return; }
+                Nv.Write8(Addr, 0x40, 0, 0, 0, 0x01); lastMode = "off"; last = ""; Log.W("gpu: off (brightness 0)"); return;
+            }
             byte sp = SpeedByte(speed), br = (byte)Math.Max(8, Math.Min(0x63, Math.Round(0x63 * bright)));
             string mk = mode + "/" + sp + "/" + (mode == 0x01 ? "" : br.ToString());
             if (mk != lastMode) {
