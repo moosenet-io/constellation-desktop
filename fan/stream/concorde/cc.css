@@ -15,3 +15,24 @@ h1{font-size:64px;font-weight:300;letter-spacing:.06em}h2{font-size:28px;font-we
 .bar .cell{flex:1;padding:0 22px;border-right:1px solid var(--line)}.bar .cell:last-child{border:0}
 svg text{font-family:Bahnschrift,'Segoe UI'}
 .ready .fade{animation:none}
+/* split-flap board */
+.sf{background:#0b0b0d;position:absolute;inset:0;padding:56px 80px;font-family:Bahnschrift,'Segoe UI'}
+.sf .hd{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:26px}
+.sf .ttl{font-size:68px;color:#f6e7b0;letter-spacing:.12em}.sf .clk{font-size:40px;color:#f6e7b0;font-family:Consolas,monospace}
+.sf .cols{display:flex;gap:22px;color:#8a8160;font-size:18px;letter-spacing:.2em;margin:0 0 10px 6px}
+.sf .row{display:flex;gap:22px;margin:7px 0;padding:4px 6px;border-radius:8px}.sf .row.mine{background:rgba(255,179,71,.12);box-shadow:0 0 28px rgba(255,179,71,.25)}
+.sf .grp{display:flex;gap:3px}
+.cell{width:34px;height:52px;perspective:220px;position:relative;font:600 36px Consolas,monospace;color:#f6e7b0}
+.cell .h{position:absolute;left:0;right:0;height:50%;overflow:hidden;background:#161617;display:flex;justify-content:center}
+.cell .t{top:0;border-radius:4px 4px 0 0;align-items:flex-end;border-bottom:1px solid #000}.cell .t span{transform:translateY(50%)}
+.cell .b{bottom:0;border-radius:0 0 4px 4px;align-items:flex-start;background:#121213}.cell .b span{transform:translateY(-50%)}
+.cell .f{position:absolute;left:0;right:0;top:0;height:50%;overflow:hidden;background:#1a1a1b;display:flex;justify-content:center;align-items:flex-end;border-radius:4px 4px 0 0;transform-origin:bottom;backface-visibility:hidden;z-index:2}
+.cell .f span{transform:translateY(50%)}
+.cell .f.go{animation:fold var(--d,70ms) ease-in forwards}@keyframes fold{to{transform:rotateX(-90deg);filter:brightness(.4)}}
+.st-Boarding,.st-Approach{animation:blink 1.4s steps(2) infinite}@keyframes blink{50%{opacity:.35}}
+.sf .src{position:absolute;left:86px;bottom:40px;color:#6f6750;font-size:18px;letter-spacing:.12em}
+/* life */
+.full{animation:drift 60s ease-in-out infinite alternate}@keyframes drift{from{background-position:0 0}to{background-position:-120px 40px}}
+.card{position:relative;overflow:hidden}.card:before{content:'';position:absolute;top:0;bottom:0;width:120px;left:-160px;background:linear-gradient(100deg,transparent,rgba(255,255,255,.07),transparent);animation:sweep 18s linear infinite}
+@keyframes sweep{0%,80%{left:-160px}100%{left:110%}}
+.xf{position:absolute;inset:0;border:0;width:1920px;height:1080px;transition:opacity 1.1s ease}

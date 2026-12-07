@@ -265,6 +265,15 @@ static class DeckMedia {
             case "concorde": { Glass(g, live, acc, false); Text(g, "⚒", 22, White, new RectangleF(4, 8, 88, 34), StringAlignment.Center, false); TextC(g, "Build show", 11.5f, White, 48, 20, true); TextC(g, "Concorde scenes", 8.5f, Muted, 68, 14, false); return 0; }
             case "simbrief": { Glass(g, live, acc, false); Text(g, "⟳", 22, White, new RectangleF(4, 8, 88, 34), StringAlignment.Center, false); TextC(g, "SimBrief", 12, White, 48, 20, true); TextC(g, "reload plan", 8.5f, Muted, 68, 14, false); return 0; }
             case "cabin": { Color am = Color.FromArgb(255, 179, 71); Glass(g, live, am, StreamNative.ActiveScene == "Concorde Cabin"); Text(g, "🥂", 22, am, new RectangleF(4, 8, 88, 34), StringAlignment.Center, false); TextC(g, "Cabin cut", 12, White, 48, 20, true); TextC(g, "interlude now", 8.5f, Muted, 68, 14, false); return 1000; }
+            case "sim": { Dictionary<string, object> f = StreamNative.Flight(); Color am = Color.FromArgb(255, 179, 71); string stp = Set(a, "state", ""); string sv = "";
+                object cur = f; foreach (string part in stp.Split('.')) { Dictionary<string, object> dd = cur as Dictionary<string, object>; cur = dd != null && part != "" && dd.ContainsKey(part) ? dd[part] : null; }
+                if (stp != "" && cur != null) sv = Convert.ToString(cur, CultureInfo.InvariantCulture);
+                bool on = sv == "True"; string sub = Set(a, "sub", "");
+                if (stp.StartsWith("gsx.") && sv != "") { string[] gs = { "—", "available", "not avail.", "bypassed", "requested", "in progress", "complete" }; int gi; int.TryParse(sv, out gi); sub = gi >= 0 && gi < gs.Length ? gs[gi] : sv; on = gi == 5; }
+                else if (stp == "flaps_index") sub = "position " + sv;
+                Glass(g, live, am, on); Text(g, Set(a, "glyph", "●"), 22, on ? am : White, new RectangleF(4, 6, 88, 34), StringAlignment.Center, false);
+                Text(g, Set(a, "label", "Sim"), 10.5f, White, new RectangleF(4, 42, 88, 30), StringAlignment.Center, true);
+                TextC(g, sub != "" ? sub : (stp == "" ? "" : on ? "ON" : "off"), 8.5f, on ? am : Muted, 78, 14, on); return 700; }
             case "connect": { Glass(g, live, purple, false); TextC(g, "Streamlabs", 12, White, 30, 20, true); TextC(g, StreamNative.Connected ? "connected" : "connect", 9, StreamNative.Connected ? acc : Muted, 52, 16, false); return 2000; }
         }
         Glass(g, live, acc, false); TextC(g, op, 11, White, 30, 30, true); return 0;

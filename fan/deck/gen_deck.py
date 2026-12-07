@@ -395,6 +395,29 @@ page('concorde', 'Concorde show', {
 pages['stream-msfs'][1]['5,1'] = folder('concorde', 'Concorde show', 'game')
 pages['stream'][1]['1,2'] = folder('concorde', 'Concorde show', 'game')
 
+
+# ================= v6: Concorde flight deck + GSX =================
+def sim(label, glyph, ev=None, state='', sub='', lvar=None, value=None, lvar2=None, value2=None):
+    kw = {'label': label, 'glyph': glyph, 'state': state, 'sub': sub}
+    if ev: kw['ev'] = ev
+    if lvar: kw['lvar'] = lvar; kw['value'] = str(value if value is not None else 1)
+    if lvar2: kw['lvar2'] = lvar2; kw['value2'] = str(value2 if value2 is not None else 0)
+    return st('sim', **kw)
+page('flightdeck', 'Flight deck', {
+    '0,0': back(), '1,0': st('phase'), '2,0': sim('Parking brake', 'Ⓟ', 'PARKING_BRAKES', 'parking_brake'), '3,0': sim('Gear', '⚙', 'GEAR_TOGGLE', 'gear_down'),
+    '4,0': sim('Nose / visor ▲', '△', 'FLAPS_DECR', 'flaps_index'), '5,0': sim('Nose / visor ▼', '▽', 'FLAPS_INCR', 'flaps_index'), '6,0': sim('Autopilot', 'A', 'AP_MASTER', 'ap_master'), '7,0': home(),
+    '0,1': sim('Landing lights', '☀', 'LANDING_LIGHTS_TOGGLE', 'lights.landing'), '1,1': sim('Taxi lights', '◐', 'TOGGLE_TAXI_LIGHTS', 'lights.taxi'), '2,1': sim('Beacon', '✶', 'TOGGLE_BEACON_LIGHTS', 'lights.beacon'),
+    '3,1': sim('Strobes', '✷', 'STROBES_TOGGLE', 'lights.strobe'), '4,1': sim('Nav lights', '◆', 'TOGGLE_NAV_LIGHTS', 'lights.nav'), '5,1': sim('Seatbelts', '⚿', 'CABIN_SEATBELTS_ALERT_SWITCH_TOGGLE', 'seatbelts'),
+    '6,1': sim('Main door', '▯', 'TOGGLE_AIRCRAFT_EXIT', 'door_pct', sub='door'), '7,1': sim('Jetway', '⊏', 'TOGGLE_JETWAY'),
+    '0,2': sim('GSX menu', '☰', lvar='FSDT_GSX_MENU_OPEN', value=1, state='gsx.menu_open'), '1,2': sim('GSX 1', '1', lvar='FSDT_GSX_MENU_CHOICE', value=0), '2,2': sim('GSX 2', '2', lvar='FSDT_GSX_MENU_CHOICE', value=1),
+    '3,2': sim('GSX 3', '3', lvar='FSDT_GSX_MENU_CHOICE', value=2), '4,2': sim('GSX 4', '4', lvar='FSDT_GSX_MENU_CHOICE', value=3), '5,2': sim('GSX 5', '5', lvar='FSDT_GSX_MENU_CHOICE', value=4),
+    '6,2': sim('GSX 6', '6', lvar='FSDT_GSX_MENU_CHOICE', value=5), '7,2': sim('GSX 7', '7', lvar='FSDT_GSX_MENU_CHOICE', value=6),
+    '0,3': sim('Boarding', '⇡', state='gsx.boarding'), '1,3': sim('Refuel', '⛽', state='gsx.refuel'), '2,3': sim('Catering', '🍽', state='gsx.catering'), '3,3': sim('Pushback', '⇠', state='gsx.departure'),
+    '4,3': sim('Deboarding', '⇣', state='gsx.deboarding'), '5,3': sim('AP alt hold', 'ALT', 'AP_ALT_HOLD'), '6,3': sim('AP heading', 'HDG', 'AP_HDG_HOLD'), '7,3': sim('AP nav', 'NAV', 'AP_NAV1_HOLD'),
+}, [home_dir])
+pages['concorde'][1]['4,2'] = folder('flightdeck', 'Flight deck', 'game')
+pages['stream-msfs'][1]['7,2'] = folder('flightdeck', 'Flight deck', 'game')
+
 # ---------------- write ----------------
 root = os.path.join(OUT, PROFILE + '.sdProfile')
 if os.path.exists(root):   # previous build -> archive (no deletes on the PC)
