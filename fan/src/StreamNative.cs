@@ -133,7 +133,7 @@ static class StreamNative {
                 if (!Ensure()) return;
                 object st = CallRaw("getModel", "StreamingService", null);
                 string ss = S(st, "streamingStatus"), rs = S(st, "recordingStatus"), rb = S(st, "replayBufferStatus");
-                bool live = ss == "live" || ss == "starting" || ss == "reconnecting"; if (live && !Live) { DateTime t; LiveSince = DateTime.TryParse(S(st, "streamingStatusTime"), out t) ? t.ToLocalTime() : DateTime.Now; } Live = live;
+                bool live = ss == "live" || ss == "starting" || ss == "reconnecting"; if (live && !Live && SpotifyNative.SafeMode) SpotifyNative.PlaySafe("StreamBeats lofi"); if (live && !Live) { DateTime t; LiveSince = DateTime.TryParse(S(st, "streamingStatusTime"), out t) ? t.ToLocalTime() : DateTime.Now; } Live = live;
                 bool rec = rs == "recording"; if (rec && !Recording) RecSince = DateTime.Now; Recording = rec; ReplayOn = rb == "running";
                 object sc = CallRaw("getScenes", "ScenesService", null); System.Collections.ArrayList al = sc as System.Collections.ArrayList;
                 if (al != null) SceneList = al.Cast<object>().Select(o => new[] { S(o, "id"), S(o, "name") }).ToList();
@@ -195,6 +195,37 @@ static class StreamNative {
         try { if (!Ensure()) return; System.Collections.ArrayList src = CallRaw("getSources", "SourcesService", null) as System.Collections.ArrayList; if (src == null) return;
             foreach (object o in src) if (S(o, "type") == "dshow_input") { CallRaw("updateSettings", "Source[\"" + S(o, "sourceId") + "\"]", new object[] { new Dictionary<string, object> { { "deactivate_when_not_showing", true } } }); Note("camera released when hidden: " + S(o, "name")); }
         } catch (Exception e) { Note("fixcam: " + e.Message); }
+    }
+    // Twitch VOD track (track 2) without Spotify: Desktop Audio -> track 1 only (live mix), mic -> tracks 1+2,
+    // per-app captures of the games + Discord -> track 2 only. Spotify reaches viewers live but never the VOD.
+    static readonly string[][] VodApps = { new[] { "VOD: Discord", "Discord.exe", "" }, new[] { "VOD: MSFS 2024", "FlightSimulator2024.exe", "MSFS" }, new[] { "VOD: MSFS 2020", "FlightSimulator.exe", "MSFS" },
+        new[] { "VOD: Factorio", "factorio.exe", "Factorio" }, new[] { "VOD: RimWorld", "RimWorldWin64.exe", "RimWorld" } };
+    public static void SetupVodTrack() {
+        try {
+            if (!Ensure()) { Note("vod: not connected"); return; }
+            System.Collections.ArrayList au = CallRaw("getSources", "AudioService", null) as System.Collections.ArrayList ?? new System.Collections.ArrayList();
+            foreach (object o in au) { string id = S(o, "sourceId"); object m = CallRaw("getModel", "AudioSource[\"" + id + "\"]", null); string name = S(m, "name");
+                bool mic = name.IndexOf("mic", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("aux", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool desk = name.IndexOf("desktop", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (mic || desk) { CallRaw("setSettings", "AudioSource[\"" + id + "\"]", new object[] { new Dictionary<string, object> { { "audioMixers", mic ? 3 : 1 } } }); Note("vod: " + name + " -> " + (mic ? "tracks 1+2" : "track 1 only")); } }
+            System.Collections.ArrayList scenes = CallRaw("getScenes", "ScenesService", null) as System.Collections.ArrayList ?? new System.Collections.ArrayList();
+            foreach (object sc in scenes) {
+                string sid = S(sc, "id"), sname = S(sc, "name");
+                System.Collections.ArrayList items = CallRaw("getItems", "Scene[\"" + sid + "\"]", null) as System.Collections.ArrayList ?? new System.Collections.ArrayList();
+                foreach (string[] app in VodApps) {
+                    if (app[2] != "" && !sname.StartsWith(app[2])) continue;
+                    if (items.Cast<object>().Any(x => S(x, "name") == app[0])) continue;
+                    object src = null; System.Collections.ArrayList all = CallRaw("getSources", "SourcesService", null) as System.Collections.ArrayList;
+                    if (all != null) src = all.Cast<object>().FirstOrDefault(x => S(x, "name") == app[0]);
+                    object it;
+                    if (src != null) it = CallRaw("addSource", "Scene[\"" + sid + "\"]", new object[] { S(src, "sourceId") });
+                    else it = CallRaw("createAndAddSource", "Scene[\"" + sid + "\"]", new object[] { app[0], "wasapi_process_output_capture", new Dictionary<string, object> { { "window", app[0].Replace("VOD: ", "") + ":" + ":" + app[1] }, { "priority", 2 } } });
+                    string srcId = S(it, "sourceId"); if (srcId != "") CallRaw("setSettings", "AudioSource[\"" + srcId + "\"]", new object[] { new Dictionary<string, object> { { "audioMixers", 2 } } });
+                    Note("vod: " + sname + " + " + app[0] + " (track 2 only)");
+                }
+            }
+            Note("VOD TRACK OK");
+        } catch (Exception e) { Note("vod failed: " + e.Message); }
     }
     public static void Build() {
         try {

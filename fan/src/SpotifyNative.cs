@@ -153,12 +153,13 @@ static class SpotifyNative {
             } catch (Exception e) { Status = "library: " + e.Message; } finally { libBusy = false; }
         });
     }
+    static void SLog(string m) { try { File.AppendAllText(Path.Combine(FanRoot, "logs", "spotify.log"), DateTime.Now.ToString("s") + " " + m + "\r\n"); } catch (Exception) { } }
     public static List<Item> Search(string q) {
         List<Item> l; DateTime at; if (searchCache.TryGetValue(q, out l) && searchAt.TryGetValue(q, out at) && (DateTime.Now - at).TotalHours < 24) return l;
         if (searchAt.TryGetValue(q, out at) && (DateTime.Now - at).TotalSeconds < 60) return l ?? new List<Item>(); searchAt[q] = DateTime.Now;
         ThreadPool.QueueUserWorkItem(delegate {
-            try { Dictionary<string, object> d = J(Api("GET", "search?type=playlist&limit=24&q=" + Uri.EscapeDataString(q), null)); if (d == null) return;
-                searchCache[q] = Arr(d, "playlists", "items").Cast<object>().Where(o => o != null).Select(o => new Item { Name = Str(o, "name"), Uri = Str(o, "uri"), Owner = Str(o, "owner", "display_name"), Image = ImgOf(o), Sub = Str(o, "owner", "display_name") }).ToList(); searchAt[q] = DateTime.Now; } catch (Exception) { }
+            try { string raw = Api("GET", "search?type=playlist&limit=10&q=" + Uri.EscapeDataString(q), null); Dictionary<string, object> d = J(raw); if (d == null) { SLog("search \"" + q + "\" -> " + (raw == null ? "null" : raw.Length > 160 ? raw.Substring(0, 160) : raw)); return; }
+                searchCache[q] = Arr(d, "playlists", "items").Cast<object>().Where(o => o != null).Select(o => new Item { Name = Str(o, "name"), Uri = Str(o, "uri"), Owner = Str(o, "owner", "display_name"), Image = ImgOf(o), Sub = Str(o, "owner", "display_name") }).ToList(); searchAt[q] = DateTime.Now; SLog("search \"" + q + "\" -> " + searchCache[q].Count); } catch (Exception e) { SLog("search \"" + q + "\" error " + e.Message); }
         });
         return l ?? new List<Item>();
     }
@@ -216,6 +217,10 @@ static class SpotifyNative {
                 case "sleep": { int min = int.Parse(Set(a, "min", "30")); if (min <= 0 || SleepAt != DateTime.MaxValue && Set(a, "toggle", "1") == "1" && Math.Abs((SleepAt - DateTime.Now).TotalMinutes - min) < 1) { SleepAt = DateTime.MaxValue; Status = "sleep timer off"; }
                     else { SleepAt = DateTime.Now.AddMinutes(min); SleepLights = Set(a, "lights", "0") == "1"; if (SleepLights) HueNative.RunRoutine("winddown"); Status = "sleep in " + min + " min"; } r = "200"; break; }
                 case "relink": StartLink(); return;
+                case "safe": SafeMode = !SafeMode; r = "200"; break;
+                case "safeplay": { List<Item> l = ListOf("search:" + Set(a, "q", "StreamBeats lofi")); if (l.Count == 0) { Thread.Sleep(1500); l = ListOf("search:" + Set(a, "q", "StreamBeats lofi")); }
+                    Item pick = l.FirstOrDefault(x => (x.Name + " " + x.Owner).ToLowerInvariant().Contains("streambeats")) ?? l.FirstOrDefault(); if (pick != null) { r = PlayContext(pick.Uri); Playing = true; }
+                    string sc = Set(a, "scene", ""); if (sc != "") SetLight("scene", sc); break; }
                 case "br-playplaylist": { string uri = Set(a, "playlistsSelected", ""); if (uri != "") { r = PlayContext(uri); Playing = true; } break; }
                 default: Status = "unsupported: " + op; break;
             }
@@ -282,6 +287,15 @@ static class SpotifyNative {
                 }
             } catch (Exception) { } finally { polling = false; }
         });
+    }
+    // ---------------- stream-safe music (StreamBeats: free, cleared for Twitch) ----------------
+    static string SafeFile { get { return Path.Combine(FanRoot, "state", "stream-safe.txt"); } }
+    public static bool SafeMode { get { try { return !File.Exists(SafeFile) || File.ReadAllText(SafeFile).Trim() != "0"; } catch (Exception) { return true; } } set { try { File.WriteAllText(SafeFile, value ? "1" : "0"); } catch (Exception) { } } }
+    public static bool IsSafeNow { get { string a = (Artist ?? "").ToLowerInvariant(); return a.Contains("streambeats") || a.Contains("harris heller"); } }
+    public static void PlaySafe(string q) {
+        if (!Linked) return; if (Playing && IsSafeNow) return;
+        ThreadPool.QueueUserWorkItem(delegate { try { List<Item> l = ListOf("search:" + q); for (int i = 0; i < 10 && l.Count == 0; i++) { Thread.Sleep(500); l = ListOf("search:" + q); }
+            Item pick = l.FirstOrDefault(x => (x.Name + " " + x.Owner).ToLowerInvariant().Contains("streambeats")) ?? l.FirstOrDefault(); if (pick != null) { PlayContext(pick.Uri); Playing = true; Status = "stream-safe: " + pick.Name; } } catch (Exception) { } });
     }
     public static void SetClient(string id) { Load(); clientId = id.Trim(); Save(); }
 }
