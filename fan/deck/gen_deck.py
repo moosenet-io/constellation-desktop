@@ -467,6 +467,27 @@ page('c-seats', 'Seats', sk2)
 pages['work'][1]['1,0'] = folder('constellation', 'Constellation', 'dashboard')
 pages['system'][1]['0,2'] = folder('constellation', 'Constellation', 'dashboard')
 
+
+# ================= v8: Star Wars Galactic Racer =================
+page('racer', 'Galactic Racer', {
+    '0,0': back(), '1,0': opener('Galactic Racer', 'steam://rungameid/4078430', 'game'), '2,0': copy_of(HOME, '6,1'), '3,0': copy_of(HOME, '5,2'), '4,0': copy_of(HOME, '5,1'),
+    '5,0': mode('game'), '6,0': st('local', op2='fanmax', state='fan_max', label='Fans max', glyph='❄'), '7,0': home(),
+    '0,1': scene('racer-action', 'Racer lights'), '1,1': scene('space-voyage', 'Hyperspace'), '2,1': hue('mood', 'all', 'neon', 'Room neon'),
+    '3,1': sp('vibe', label='Star Wars', q='Star Wars soundtrack', scene='racer-action', icon='✦', sub='playlist'), '4,1': sp('vibe', label='Race beats', q='synthwave racing', scene='racer-action', icon='⚡', sub='playlist'),
+    '5,1': sp('safeplay', label='Safe music', q='StreamBeats synthwave', scene='racer-action'), '6,1': sp('now'), '7,1': sp('next'),
+    '0,2': st('status'), '1,2': st('live'), '2,2': st('record'), '3,2': st('replay'), '4,2': scn('Starting Soon'), '5,2': scn('Racer Gameplay', 'Gameplay'), '6,2': scn('Racer Cam Off', 'Cam off'), '7,2': scn('Be Right Back'),
+    '0,3': scn('Ending'), '1,3': st('mute', source='Mic/Aux', label='Stream mic'), '2,3': audio('mic'), '3,3': audio('channel', 'Game'), '4,3': audio('channel', 'Chat'), '5,3': audio('mix', step=0.25),
+    '6,3': status('water'), '7,3': status('cpu'),
+}, [home_dir])
+pages['games'][1]['3,0'] = folder('racer', 'Galactic Racer', 'game')
+pages['stream'][1]['2,2'] = folder('racer', 'Racer show', 'game') if False else pages['stream'][1]['2,2']
+
+
+# v8b: ultrawide fit + HDR toggle
+pages['racer'][1]['5,3'] = st('fit', mode='fit'); pages['racer'][1]['7,3'] = st('hdr')
+pages['stream-setup'][1]['6,3'] = st('fit', mode='fit'); pages['stream-setup'][1]['7,3'] = st('fit', mode='fill'); pages['stream-setup'][1]['5,3'] = st('hdr')
+pages['stream-msfs'][1]['7,1'] = st('hdr')
+
 # ---------------- write ----------------
 root = os.path.join(OUT, PROFILE + '.sdProfile')
 if os.path.exists(root):   # previous build -> archive (no deletes on the PC)
