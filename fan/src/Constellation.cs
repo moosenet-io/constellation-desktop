@@ -86,6 +86,23 @@ static partial class StreamNative {
         File.AppendAllText(StatePath("desk-log.jsonl"), Js.Serialize(new Dictionary<string, object> { { "nonce", nonce }, { "action", DS(req, "action") }, { "args", req["args"] }, { "ts", DS(req, "ts") }, { "state", state } }) + "\n");
         return Js.Serialize(new Dictionary<string, object> { { "ok", true }, { "nonce", nonce }, { "state", state } });
     }
+    // ---- deck access ----
+    public static Dictionary<string, object> Const() { try { return Js.Deserialize<Dictionary<string, object>>(ConstJson()); } catch (Exception) { return new Dictionary<string, object>(); } }
+    public static object ConstPath(Dictionary<string, object> root, string path) {   // "sections.harmony.lanes.0.busy"
+        object cur = root; foreach (string part in path.Split('.')) { if (cur == null || part == "") return null; int idx; System.Collections.ArrayList al = cur as System.Collections.ArrayList;
+            if (al != null) { if (!int.TryParse(part, out idx) || idx < 0 || idx >= al.Count) return null; cur = al[idx]; continue; }
+            Dictionary<string, object> d = cur as Dictionary<string, object>; if (d == null || !d.ContainsKey(part)) return null; cur = d[part]; } return cur;
+    }
+    public static string DeskPress(string action, string seat) {   // first press arms (returns "arm"), second press within 4 s signs + sends
+        string key = action + "|" + seat; DateTime at;
+        if (!armed.TryGetValue(key, out at) || (DateTime.Now - at).TotalSeconds > 4) { armed[key] = DateTime.Now; return "arm"; }
+        armed.Remove(key);
+        Dictionary<string, object> r = Js.Deserialize<Dictionary<string, object>>(NewRequest(Js.Serialize(new Dictionary<string, object> { { "action", action }, { "args", seat == "" ? new Dictionary<string, object>() : new Dictionary<string, object> { { "seat", seat } } } })));
+        if (DS(r, "ok") != "True") return DS(r, "error");
+        Dictionary<string, object> c = Js.Deserialize<Dictionary<string, object>>(ConfirmRequest(DS(r, "token"))); return DS(c, "ok") == "True" ? DS(c, "state") : DS(c, "error");
+    }
+    public static Dictionary<string, DateTime> armed = new Dictionary<string, DateTime>(); public static Dictionary<string, string> deskResult = new Dictionary<string, string>();
+    public static string LocalOp(string op) { return LocalAction(op); }
     static string DeskJson() {
         List<object> log = new List<object>(); try { foreach (string l in File.ReadAllLines(StatePath("desk-log.jsonl")).Reverse().Take(20)) log.Add(Js.Deserialize<Dictionary<string, object>>(l)); } catch (Exception) { }
         object results = null; try { results = Js.Deserialize<object>(Get(JobBase() + "/desk-results.json")); } catch (Exception) { }

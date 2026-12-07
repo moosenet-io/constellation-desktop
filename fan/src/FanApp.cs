@@ -1,4 +1,4 @@
-// MooseNet Fan - desktop window (dashboard, graphs, overrides, profiles, settings) and floating widget.
+﻿// MooseNet Fan - desktop window (dashboard, graphs, overrides, profiles, settings) and floating widget.
 // Reads ..\state\status.txt and ..\logs\fanctl-*.csv written by the MooseNetFan service; writes ..\state\override.txt,
 // ..\config\profiles.ini and ..\config\fanctl.ini (the service re-reads them). Style: STYLE.md (Terminus family).
 // Usage: FanApp.exe            main window
@@ -396,7 +396,9 @@ static class FanApp {
         if (args.Length > 0 && args[0] == "--flyout") { Flyout.Run(args.Length > 1 ? args[1] : "left"); return; }
         if (args.Length > 1 && args[0] == "--flyout-shot") { int sk = -1; if (args.Length > 3) int.TryParse(args[3], out sk); Flyout.Shot(args[1], args.Length > 2 ? args[2] : "left", sk); return; }
         if (args.Length > 0 && args[0] == "--widget") {
-            bool first; System.Threading.Mutex mx = new System.Threading.Mutex(true, "MooseNetFanWidget", out first); if (!first) return;
+            bool first; System.Threading.Mutex mx = new System.Threading.Mutex(true, "MooseNetFanWidget", out first);
+            if (!first && args.Length > 1 && args[1] == "--wait") { for (int i = 0; i < 40 && !first; i++) { try { first = mx.WaitOne(250); } catch (System.Threading.AbandonedMutexException) { first = true; } } }   // restart hand-over
+            if (!first) return;
             Application.Run(new BubbleWidget()); GC.KeepAlive(mx); return;
         }
         bool f2; System.Threading.Mutex m2 = new System.Threading.Mutex(true, "MooseNetFanApp", out f2); if (!f2) return;

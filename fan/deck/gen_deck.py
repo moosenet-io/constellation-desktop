@@ -418,6 +418,55 @@ page('flightdeck', 'Flight deck', {
 pages['concorde'][1]['4,2'] = folder('flightdeck', 'Flight deck', 'game')
 pages['stream-msfs'][1]['7,2'] = folder('flightdeck', 'Flight deck', 'game')
 
+
+# ================= v7: Constellation (Terminus telemetry) =================
+def cv(sec, path, label, kind='num', unit='', sub='', **kw): return st('const', sec=sec, path=('sections.%s.%s' % (sec, path)) if path else '', label=label, kind=kind, unit=unit, sub=sub, **kw)
+def desk(action, label, glyph='✉', seat=''): return st('desk', action=action, label=label, glyph=glyph, seat=seat)
+def loc(op, state, label, glyph): return st('local', op2=op, state=state, label=label, glyph=glyph)
+SEATS = ['claude-primary', 'claude-ptrboose', 'codex-ptrboose', 'codex-pboose', 'agy-pboose', 'or-review', 't2-cheap', 't0-local']
+page('constellation', 'Constellation', {
+    '0,0': back(), '1,0': st('peek'), '2,0': cv('terminus', 'door.queued', 'Door queue', path2='sections.terminus.door.running', pre2='running '), '3,0': cv('harmony', 'done_6h', 'Done 6h', path2='sections.harmony.failed_6h', pre2='failed '),
+    '4,0': cv('harmony', 'inbox', 'Relay inbox', path2='sections.harmony.inbox_oldest_min', pre2='oldest ', unit2=' min'), '5,0': cv('harmony', 'relay_alive', 'Relay', 'lamp'), '6,0': cv('chord', 'openrouter_usd', 'OR credit', unit='$'), '7,0': home(),
+    '0,1': folder('c-harmony', 'Harmony', 'queue'), '1,1': folder('c-terminus', 'Terminus', 'dashboard'), '2,1': folder('c-chord', 'Chord', 'widget'), '3,1': folder('c-mint', 'MINT', 'build'),
+    '4,1': folder('c-lumina', 'Lumina', 'palette'), '5,1': folder('c-muse', 'Muse', 'media'), '6,1': folder('c-seats', 'Seats', 'sys'), '7,1': cv('terminus', 'checks.0.state', 'Check', 'lamp', namepath='sections.terminus.checks.0.name'),
+    '0,2': cv('chord', 'gpu.util', 'pvf1 GPU', 'pct', path2='sections.chord.gpu.temp_c', unit2=' °C'), '1,2': cv('mint', 'runs.0.progress', 'MINT run', 'num', namepath='sections.mint.runs.0.state'), '2,2': cv('lumina', 'services.0.state', 'Service', 'lamp', namepath='sections.lumina.services.0.name'),
+    '3,2': cv('muse', 'pipeline.library', 'Library', path2='sections.muse.pipeline.transcode', pre2='transcode '), '4,2': loc('build', 'builder', 'Builds', '⚒'), '5,2': loc('tdarr', 'tdarr', 'Tdarr', '▶'), '6,2': loc('full', 'full_power', 'Full power', '⚡'), '7,2': loc('overnight', 'overnight', 'Overnight', '☾'),
+    '0,3': desk('relay-nudge', 'Nudge relay', '➹'), '1,3': desk('planner-refill', 'Refill planner', '⟳'), '2,3': desk('integrate-round', 'Integrate', '⇉'), '3,3': desk('alert-ack', 'Ack alerts', '✓'),
+    '4,3': cv('seats', '', 'Seats'), '5,3': st('phase'), '6,3': status('build'), '7,3': status('state'),
+})
+hk = {'0,0': back(), '1,0': cv('harmony', 'done_6h', 'Done 6h'), '2,0': cv('harmony', 'failed_6h', 'Failed 6h'), '3,0': cv('harmony', 'inbox', 'Inbox'), '4,0': cv('harmony', 'inbox_oldest_min', 'Oldest', unit=' m'),
+      '5,0': cv('harmony', 'planner_yield', 'Planner'), '6,0': cv('harmony', 'relay_alive', 'Relay', 'lamp'), '7,0': home()}
+for i in range(8):
+    hk['%d,1' % i] = cv('harmony', 'lanes.%d.busy' % i, 'Lane', namepath='sections.harmony.lanes.%d.seat' % i, path2='sections.harmony.lanes.%d.cap' % i, pre2='of ')
+for i, sname in enumerate(SEATS):
+    hk['%d,2' % i] = desk('seat-pause', 'Pause ' + sname.split('-')[0], '⏸', sname)
+    hk['%d,3' % i] = desk('seat-resume', 'Resume ' + sname.split('-')[0], '▶', sname)
+page('c-harmony', 'Harmony', hk)
+tk = {'0,0': back(), '1,0': cv('terminus', 'door.queued', 'Queued'), '2,0': cv('terminus', 'door.offloadable', 'Offloadable'), '3,0': cv('terminus', 'door.running', 'Running'), '4,0': cv('terminus', 'door.avg_10m', '10m avg'),
+      '5,0': cv('terminus', 'door.pressure_on', 'Valve on at'), '6,0': cv('terminus', 'last_deploy.module', 'Last deploy', path2='sections.terminus.last_deploy.at'), '7,0': home()}
+for i in range(8): tk['%d,1' % i] = cv('terminus', 'modules.%d.state' % i, 'Module', 'lamp', namepath='sections.terminus.modules.%d.name' % i, path2='sections.terminus.modules.%d.host' % i)
+for i in range(8): tk['%d,2' % i] = cv('terminus', 'modules.%d.state' % (i + 8), 'Module', 'lamp', namepath='sections.terminus.modules.%d.name' % (i + 8), path2='sections.terminus.modules.%d.host' % (i + 8))
+for i in range(8): tk['%d,3' % i] = cv('terminus', 'checks.%d.state' % i, 'Check', 'lamp', namepath='sections.terminus.checks.%d.name' % i)
+page('c-terminus', 'Terminus', tk)
+ck = {'0,0': back(), '1,0': cv('chord', 'gpu.util', 'GPU', 'pct'), '2,0': cv('chord', 'gpu.temp_c', 'GPU temp', unit='°'), '3,0': cv('chord', 'gpu.vram_used_gb', 'VRAM', unit='G', path2='sections.chord.gpu.vram_total_gb', pre2='of ', unit2=' G'),
+      '4,0': cv('chord', 'openrouter_usd', 'OR credit', unit='$'), '7,0': home()}
+for i in range(8): ck['%d,1' % i] = cv('chord', 'tiers.%d.rps' % i, 'Tier', namepath='sections.chord.tiers.%d.name' % i, unit='/s', path2='sections.chord.tiers.%d.p95_ms' % i, pre2='p95 ', unit2=' ms')
+for i in range(8): ck['%d,2' % i] = cv('chord', 'models_loaded.%d.vram_gb' % i, 'Model', namepath='sections.chord.models_loaded.%d.name' % i, unit='G')
+page('c-chord', 'Chord', ck)
+mk3 = {'0,0': back(), '1,0': cv('mint', 'adapters', 'Adapters'), '2,0': cv('mint', 'gpu.util', 'GPU', 'pct'), '3,0': cv('mint', 'gpu.temp_c', 'GPU temp', unit='°'), '7,0': home()}
+for i in range(8): mk3['%d,1' % i] = cv('mint', 'runs.%d.progress' % i, 'Run', namepath='sections.mint.runs.%d.id' % i, path2='sections.mint.runs.%d.state' % i)
+page('c-mint', 'MINT', mk3)
+lk3 = {'0,0': back(), '7,0': home()}
+for i in range(24): lk3['%d,%d' % (i % 8, 1 + i // 8)] = cv('lumina', 'services.%d.state' % i, 'Service', 'lamp', namepath='sections.lumina.services.%d.name' % i, path2='sections.lumina.services.%d.ms' % i, unit2=' ms')
+page('c-lumina', 'Lumina', lk3)
+page('c-muse', 'Muse', {'0,0': back(), '1,0': cv('muse', 'pipeline.intake', 'Intake'), '2,0': cv('muse', 'pipeline.transcode', 'Transcode'), '3,0': cv('muse', 'pipeline.library', 'Library'),
+    '4,0': cv('muse', 'pipeline.failed', 'Failed'), '5,0': cv('muse', 'merges_blocked', 'Merges blocked', 'lamp'), '6,0': loc('tdarr', 'tdarr', 'Tdarr node', '▶'), '7,0': home()})
+sk2 = {'0,0': back(), '7,0': home()}
+for i in range(12): sk2['%d,%d' % (i % 6 + 1 if i < 6 else (i - 6) % 8, 0 if i < 6 else 1)] = st('const', sec='', path='sections.seats.%d.weekly_pct' % i, label='Seat', kind='pct', namepath='sections.seats.%d.seat' % i, path2='sections.seats.%d.reset' % i)
+page('c-seats', 'Seats', sk2)
+pages['work'][1]['1,0'] = folder('constellation', 'Constellation', 'dashboard')
+pages['system'][1]['0,2'] = folder('constellation', 'Constellation', 'dashboard')
+
 # ---------------- write ----------------
 root = os.path.join(OUT, PROFILE + '.sdProfile')
 if os.path.exists(root):   # previous build -> archive (no deletes on the PC)

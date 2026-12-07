@@ -274,9 +274,40 @@ static class DeckMedia {
                 Glass(g, live, am, on); Text(g, Set(a, "glyph", "●"), 22, on ? am : White, new RectangleF(4, 6, 88, 34), StringAlignment.Center, false);
                 Text(g, Set(a, "label", "Sim"), 10.5f, White, new RectangleF(4, 42, 88, 30), StringAlignment.Center, true);
                 TextC(g, sub != "" ? sub : (stp == "" ? "" : on ? "ON" : "off"), 8.5f, on ? am : Muted, 78, 14, on); return 700; }
+            case "const": {   // a constellation readout: path into /constellation.json, optional name path, kind num|pct|lamp|bar|age
+                Dictionary<string, object> cd = StreamNative.Const(); string path = Set(a, "path", ""), kind = Set(a, "kind", "num"), unit = Set(a, "unit", "");
+                Color mc = ModColor(Set(a, "sec", "")); string sec = Set(a, "sec", "");
+                object secObj = sec == "" ? null : StreamNative.ConstPath(cd, "sections." + sec); object v = path == "" ? null : StreamNative.ConstPath(cd, path);
+                string label = Set(a, "label", ""); if (Set(a, "namepath", "") != "") { object nm = StreamNative.ConstPath(cd, Set(a, "namepath", "")); if (nm != null) label = Convert.ToString(nm, CultureInfo.InvariantCulture); }
+                bool stale = false; object ts = secObj == null ? null : StreamNative.ConstPath(cd, "sections." + sec + ".ts"); DateTime tsd;
+                if (ts != null && DateTime.TryParse(Convert.ToString(ts, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out tsd)) stale = (DateTime.UtcNow - tsd).TotalSeconds > 120;
+                bool lampOn = false; string big = "—", sub = Set(a, "sub", "");
+                if (v != null) { string sv = Convert.ToString(v, CultureInfo.InvariantCulture); double dv;
+                    if (kind == "lamp") { lampOn = sv == "True" || sv == "up" || sv == "OK" || sv == "up_to_date"; big = sv == "True" ? "ON" : sv == "False" ? "off" : sv; }
+                    else if (double.TryParse(sv, NumberStyles.Float, CultureInfo.InvariantCulture, out dv)) big = kind == "pct" ? Math.Round(dv) + "%" : dv >= 1000 ? (dv / 1000).ToString("0.#") + "k" : dv % 1 == 0 ? dv.ToString("0") : dv.ToString("0.0#", CultureInfo.InvariantCulture);
+                    else big = sv.Length > 8 ? sv.Substring(0, 8) : sv; }
+                Color edge = kind == "lamp" ? (v == null ? Muted : lampOn ? Green : Color.FromArgb(255, 90, 106)) : mc;
+                Glass(g, live, edge, kind == "lamp" && lampOn);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(stale || v == null ? 90 : 230, mc))) g.FillRectangle(b, 16, 12, 64, 3);
+                TextC(g, label, 9, stale ? Muted : White, 24, 14, true);
+                TextC(g, v == null ? (secObj == null ? "awaiting" : "—") : big + (unit != "" && kind != "pct" ? unit : ""), v == null ? 10 : big.Length > 5 ? 15 : 20, v == null ? Muted : kind == "lamp" ? edge : White, 50, 28, true);
+                if (kind == "pct" && v != null) { double dv; double.TryParse(Convert.ToString(v, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out dv);
+                    using (SolidBrush bg = new SolidBrush(Color.FromArgb(50, 255, 255, 255))) g.FillRectangle(bg, 16, 72, 64, 5); using (SolidBrush fb = new SolidBrush(dv > 90 ? Color.FromArgb(255, 90, 106) : dv > 70 ? Color.FromArgb(255, 179, 71) : mc)) g.FillRectangle(fb, 16, 72, (float)(64 * Math.Min(1, dv / 100)), 5); }
+                if (Set(a, "path2", "") != "") { object v2 = StreamNative.ConstPath(cd, Set(a, "path2", "")); if (v2 != null) sub = Set(a, "pre2", "") + Convert.ToString(v2, CultureInfo.InvariantCulture) + Set(a, "unit2", ""); }
+                TextC(g, stale ? "stale" : sub, 8, stale ? Color.FromArgb(255, 179, 71) : Muted, 82, 12, false); return 2000; }
+            case "peek": { Glass(g, live, Color.FromArgb(147, 75, 255), false); Text(g, "✦", 24, Color.FromArgb(43, 231, 223), new RectangleF(4, 6, 88, 36), StringAlignment.Center, false); TextC(g, "Show strip", 11, White, 52, 20, true); TextC(g, "constellation", 8.5f, Muted, 72, 14, false); return 0; }
+            case "desk": { string act = Set(a, "action", ""), seat = Set(a, "seat", ""); DateTime at; bool armedNow = StreamNative.armed.TryGetValue(act + "|" + seat, out at) && (DateTime.Now - at).TotalSeconds <= 4;
+                string res; StreamNative.deskResult.TryGetValue(act + "|" + seat, out res); Color am = Color.FromArgb(255, 179, 71);
+                Glass(g, live, armedNow ? am : purple, armedNow); Text(g, Set(a, "glyph", "✉"), 20, armedNow ? am : White, new RectangleF(4, 6, 88, 32), StringAlignment.Center, false);
+                Text(g, Set(a, "label", act), 10, White, new RectangleF(4, 40, 88, 30), StringAlignment.Center, true);
+                TextC(g, armedNow ? "press again to send" : res == null || res == "arm" ? "signed request" : res, 7.5f, armedNow ? am : Muted, 80, 12, armedNow); return armedNow ? 250 : 1500; }
+            case "local": { Dictionary<string, object> cd = StreamNative.Const(); object v = StreamNative.ConstPath(cd, "local.tray." + Set(a, "state", "")); bool on = v != null && Convert.ToString(v) == "1";
+                Glass(g, live, acc, on); Text(g, Set(a, "glyph", "●"), 20, on ? acc : White, new RectangleF(4, 6, 88, 32), StringAlignment.Center, false); TextC(g, Set(a, "label", ""), 11, White, 52, 20, true); TextC(g, on ? "ON" : "off", 8.5f, on ? acc : Muted, 74, 14, on); return 1500; }
             case "connect": { Glass(g, live, purple, false); TextC(g, "Streamlabs", 12, White, 30, 20, true); TextC(g, StreamNative.Connected ? "connected" : "connect", 9, StreamNative.Connected ? acc : Muted, 52, 16, false); return 2000; }
         }
         Glass(g, live, acc, false); TextC(g, op, 11, White, 30, 30, true); return 0;
     }
+    static Color ModColor(string sec) { switch (sec) { case "harmony": return Color.FromArgb(147, 75, 255); case "terminus": return Color.FromArgb(43, 231, 223); case "chord": return Color.FromArgb(255, 179, 71);
+            case "mint": return Color.FromArgb(61, 220, 151); case "lumina": return Color.FromArgb(120, 170, 255); case "muse": return Color.FromArgb(255, 105, 180); } return Color.FromArgb(180, 180, 200); }
     static string Up(TimeSpan t) { if (t.TotalSeconds < 0) t = TimeSpan.Zero; return t.TotalHours >= 1 ? ((int)t.TotalHours) + ":" + t.Minutes.ToString("00") + ":" + t.Seconds.ToString("00") : t.Minutes + ":" + t.Seconds.ToString("00"); }
 }
