@@ -382,6 +382,19 @@ for pg, q, sc in (('stream-msfs', 'StreamBeats ambient', 'sim-flight-calm'), ('s
     pages[pg][1]['4,2'] = sp('safeplay', label='Safe music', q=q, scene=sc); pages[pg][1]['7,2'] = folder('safe-music', 'Safe music', 'play')
 pages['music'][1]['7,3'] = folder('safe-music', 'Safe music', 'play')
 
+
+# ================= v5: Concorde flight show =================
+page('concorde', 'Concorde show', {
+    '0,0': back(), '1,0': st('status'), '2,0': st('live'), '3,0': st('director'), '4,0': st('phase'), '5,0': st('simbrief'), '6,0': st('cabin'), '7,0': home(),
+    '0,1': scn('Concorde Pre-Show', 'Pre-show'), '1,1': scn('Concorde Briefing', 'Briefing'), '2,1': scn('Concorde Board', 'Board'), '3,1': scn('Concorde Gate', 'Gate'),
+    '4,1': scn('Concorde History', 'Flight log'), '5,1': scn('Concorde Aircraft', 'Aircraft'), '6,1': scn('Concorde Prep', 'Prep'), '7,1': scn('Concorde Departure', 'Departure'),
+    '0,2': scn('Concorde Cruise', 'Cruise'), '1,2': scn('Concorde Cabin', 'Cabin'), '2,2': scn('Concorde Arrival', 'Arrival'), '3,2': scn('Concorde Sign-off', 'Sign-off'),
+    '4,2': scn('Be Right Back'), '5,2': sp('safeplay', label='Safe music', q='StreamBeats ambient', scene='sim-flight-calm'), '6,2': st('mute', source='Mic/Aux', label='Stream mic'), '7,2': st('concorde'),
+    '0,3': audio('mic'), '1,3': audio('channel', 'Game'), '2,3': audio('up', 'Game'), '3,3': audio('down', 'Game'), '4,3': audio('channel', 'Chat'), '5,3': sp('now'), '6,3': st('overlay', page='concorde/preshow.html?sample=1', label='Preview'), '7,3': out('toggle'),
+}, [home_dir])
+pages['stream-msfs'][1]['5,1'] = folder('concorde', 'Concorde show', 'game')
+pages['stream'][1]['1,2'] = folder('concorde', 'Concorde show', 'game')
+
 # ---------------- write ----------------
 root = os.path.join(OUT, PROFILE + '.sdProfile')
 if os.path.exists(root):   # previous build -> archive (no deletes on the PC)

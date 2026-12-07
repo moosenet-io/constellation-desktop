@@ -14,7 +14,7 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 
-static class StreamNative {
+static partial class StreamNative {
     public static string FanRoot = "";
     static JavaScriptSerializer Js = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
     static string TokenFile { get { return Path.Combine(FanRoot, "state", "streamlabs.txt"); } }
@@ -43,6 +43,7 @@ static class StreamNative {
                 ns.ReadTimeout = 4000; byte[] buf = new byte[65536]; int n = ns.Read(buf, 0, buf.Length); if (n <= 0) return;
                 string req = Encoding.UTF8.GetString(buf, 0, n); string line = req.Split('\n')[0]; string[] p = line.Split(' '); if (p.Length < 2) return;
                 string method = p[0], path = Uri.UnescapeDataString(p[1].Split('?')[0]);
+                if (FlightServe(ns, path, p[1].Contains("?") ? p[1].Substring(p[1].IndexOf('?') + 1) : "")) return;
                 if (path == "/live.json") { Reply(ns, 200, "application/json", Encoding.UTF8.GetBytes(LiveJson())); return; }
                 if (path == "/streamlabs") {
                     if (method == "POST") {
@@ -143,6 +144,7 @@ static class StreamNative {
                 try { object au = CallRaw("getSourcesForCurrentScene", "AudioService", null); System.Collections.ArrayList aa = au as System.Collections.ArrayList;
                     if (aa != null) { Dictionary<string, bool> m = new Dictionary<string, bool>(); foreach (object o in aa) { object model = CallRaw("getModel", "AudioSource[\"" + S(o, "sourceId") + "\"]", null); m[S(model, "name")] = S(model, "muted") == "True"; } Muted = m; } } catch (Exception) { }
             } catch (Exception e) { Status = e.Message; Disconnect(); } finally { polling = false; }
+            try { Direct(); } catch (Exception e) { DirLog("director: " + e.Message); }
         });
     }
 
@@ -171,9 +173,13 @@ static class StreamNative {
                 case "collection": { string name = Set(a, "name", "MooseNet Live"); System.Collections.ArrayList ca = Call("collections", "SceneCollectionsService") as System.Collections.ArrayList;
                     object c = ca == null ? null : ca.Cast<object>().FirstOrDefault(x => S(x, "name") == name); if (c != null) Call("load", "SceneCollectionsService", S(c, "id")); else { Status = "no collection " + name; ok = false; } break; }
                 case "build": ThreadPool.QueueUserWorkItem(delegate { Build(); }); return;
+                case "director": DirectorOn = !DirectorOn; break;
+                case "concorde": ThreadPool.QueueUserWorkItem(delegate { BuildConcorde(); }); return;
+                case "simbrief": simbriefAt = DateTime.MinValue; FetchSimBrief(); break;
+                case "cabin": cabinNow = true; break;
                 case "overlay": try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://127.0.0.1:4220/stream/" + Set(a, "page", "")) { UseShellExecute = true }); } catch (Exception) { } return;
             }
-            if (r == null && op != "scene" && op != "mute" && op != "visible" && op != "collection") ok = Connected;
+            if (r == null && op != "scene" && op != "mute" && op != "visible" && op != "collection" && op != "director" && op != "simbrief" && op != "cabin") ok = Connected;
         } catch (Exception e) { Status = e.Message; ok = false; }
         a.Flash = DateTime.Now; a.FlashOk = ok; pollAt = DateTime.MinValue;
     }
@@ -213,7 +219,7 @@ static class StreamNative {
                 string sid = S(sc, "id"), sname = S(sc, "name");
                 System.Collections.ArrayList items = CallRaw("getItems", "Scene[\"" + sid + "\"]", null) as System.Collections.ArrayList ?? new System.Collections.ArrayList();
                 foreach (string[] app in VodApps) {
-                    if (app[2] != "" && !sname.StartsWith(app[2])) continue;
+                    if (app[2] != "" && !sname.StartsWith(app[2]) && !(app[2] == "MSFS" && sname.StartsWith("Concorde") && !ConcordeNoGame.Contains(sname))) continue;
                     if (items.Cast<object>().Any(x => S(x, "name") == app[0])) continue;
                     object src = null; System.Collections.ArrayList all = CallRaw("getSources", "SourcesService", null) as System.Collections.ArrayList;
                     if (all != null) src = all.Cast<object>().FirstOrDefault(x => S(x, "name") == app[0]);

@@ -743,6 +743,7 @@ static class DeckHost {
         try { File.WriteAllLines(Path.Combine(Root, "state", "deck-profiles.txt"), profiles.Values.Select(pr => pr.Name).OrderBy(n => n).ToArray()); } catch (Exception) { }
         string lastPick = File.Exists(Path.Combine(Root, "state", "deck-profile.txt")) ? File.ReadAllText(Path.Combine(Root, "state", "deck-profile.txt")).Trim() : "";
         int lastBri = -1; DateTime lastState = DateTime.MinValue; byte[] input = new byte[dev.GetMaxInputReportLength()]; string lastFg = "";
+        DateTime flightCheck = DateTime.MinValue;
         string quit = Path.Combine(Root, "state", "deck-quit");
         while (true) {
             if (File.Exists(quit)) { try { File.Delete(quit); } catch (Exception) { } break; }
@@ -764,6 +765,9 @@ static class DeckHost {
                 // profile picked in the tray panel
                 try { string wantProf = File.Exists(Path.Combine(Root, "state", "deck-profile.txt")) ? File.ReadAllText(Path.Combine(Root, "state", "deck-profile.txt")).Trim() : "";
                       if (wantProf != "" && wantProf != lastPick) { lastPick = wantProf; DProfile wp = profiles.Values.FirstOrDefault(pr => string.Equals(pr.Name, wantProf, StringComparison.OrdinalIgnoreCase)); if (wp != null) { folderStack.Clear(); Show(wp, First(wp)); } } } catch (Exception) { }
+                try { string ct = Path.Combine(Root, "state", "stream-concorde"); if (File.Exists(ct)) { File.Delete(ct); ThreadPool.QueueUserWorkItem(delegate { StreamNative.BuildConcorde(); }); } } catch (Exception) { }
+                try { if ((DateTime.Now - flightCheck).TotalSeconds > 15) { flightCheck = DateTime.Now; string fx = Path.Combine(Root, "bin", "simconnect", "MooseNetFlight.exe");
+                        if (File.Exists(fx) && !File.Exists(Path.Combine(Root, "state", "flight-off")) && Process.GetProcessesByName("MooseNetFlight").Length == 0) { Process.Start(new ProcessStartInfo(fx) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(fx) }); Log("started MooseNetFlight"); } } } catch (Exception e) { Log("flight link: " + e.Message); }
                 try { string vt = Path.Combine(Root, "state", "stream-vod"); if (File.Exists(vt)) { File.Delete(vt); ThreadPool.QueueUserWorkItem(delegate { StreamNative.SetupVodTrack(); }); } } catch (Exception) { }
                 try { string fc = Path.Combine(Root, "state", "stream-fixcam"); if (File.Exists(fc)) { File.Delete(fc); ThreadPool.QueueUserWorkItem(delegate { StreamNative.FixCameras(); }); } } catch (Exception) { }
                 try { string sb = Path.Combine(Root, "state", "stream-build"); if (File.Exists(sb)) { File.Delete(sb); ThreadPool.QueueUserWorkItem(delegate { StreamNative.Build(); }); } } catch (Exception) { }
