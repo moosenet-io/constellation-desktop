@@ -26,7 +26,7 @@ class ConstellationApp : Form {
     static string Root = @"B:\MooseNet\fan";
     WebView2 wv; System.Windows.Forms.Timer tick; double op = 0, target = 0; DateTime lastHot = DateTime.MinValue; bool clickThrough;
     Rectangle lastBounds = Rectangle.Empty; DateTime cfgAt = DateTime.MinValue, peekAt = DateTime.MinValue;
-    int H = 260, Gap = 8; double Semi = 0.45; double HoldS = 4, SemiS = 180; bool Topmost = true;
+    int H = 260, Gap = 8; double SemiSet = -1; double Semi { get { return SemiSet > 0 ? SemiSet : wiOpacity; } } double HoldS = 4, SemiS = 180; bool Topmost = true;
 
     [STAThread] static void Main() {
         bool mine; using (Mutex mx = new Mutex(true, @"Local\MooseNetConstellation", out mine)) { if (!mine) return;
@@ -56,18 +56,32 @@ class ConstellationApp : Form {
     }
     void Navigate() { if (wv.CoreWebView2 != null) wv.CoreWebView2.Navigate("http://127.0.0.1:4220/stream/constellation/strip.html?w=" + Width + "&h=" + Height); }
     void ReadCfg() {
-        cfgAt = DateTime.Now; string f = Path.Combine(Root, "state", "constellation.ini"); if (!File.Exists(f)) File.WriteAllText(f, "height=0\r\ngap=8\r\nsemi_opacity=0.45\r\nhold_s=4\r\nsemi_s=180\r\ntopmost=1\r\n");
+        cfgAt = DateTime.Now; string f = Path.Combine(Root, "state", "constellation.ini"); if (!File.Exists(f)) File.WriteAllText(f, "height=0\r\ngap=8\r\nhold_s=4\r\nsemi_s=180\r\ntopmost=1\r\n");
         foreach (string l in File.ReadAllLines(f)) { int i = l.IndexOf('='); if (i < 0) continue; string k = l.Substring(0, i).Trim(), v = l.Substring(i + 1).Trim(); double d; if (!double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d)) continue;
-            if (k == "height") H = (int)d; else if (k == "gap") Gap = (int)d; else if (k == "semi_opacity") Semi = d; else if (k == "hold_s") HoldS = d; else if (k == "semi_s") SemiS = d; else if (k == "topmost") Topmost = d > 0; }
+            if (k == "height") H = (int)d; else if (k == "gap") Gap = (int)d; else if (k == "semi_opacity") SemiSet = d; else if (k == "hold_s") HoldS = d; else if (k == "semi_s") SemiS = d; else if (k == "topmost") Topmost = d > 0; }
         if (File.Exists(Path.Combine(Root, "state", "constellation-quit"))) { try { File.Delete(Path.Combine(Root, "state", "constellation-quit")); } catch (Exception) { } Log("quit"); Application.Exit(); }
     }
-    // the system widget: FanApp's small layered top-level window
+    // the system widget = FanApp's layered window sitting at the position saved in widget.ini (its pop-up menus are
+    // also FanApp layered windows, so match by position, cache the handle, and never follow a menu)
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    IntPtr widgetH = IntPtr.Zero; Rectangle lastWidget = Rectangle.Empty; DateTime wiAt = DateTime.MinValue; int wiX = int.MinValue, wiY = int.MinValue; double wiOpacity = 0.15;
+    void ReadWidgetIni() {
+        wiAt = DateTime.Now; try { foreach (string l in File.ReadAllLines(Path.Combine(Root, "state", "widget.ini"))) { int i = l.IndexOf('='); if (i < 0) continue; string k = l.Substring(0, i), v = l.Substring(i + 1).Trim(); int n;
+            if (!int.TryParse(v, out n)) continue; if (k == "x") wiX = n; else if (k == "y") wiY = n; else if (k == "opacity") wiOpacity = Math.Max(0.05, Math.Min(1, n / 100.0)); } } catch (Exception) { }
+    }
     Rectangle FindWidget() {
-        Rectangle best = Rectangle.Empty; uint[] pids = Process.GetProcessesByName("FanApp").Select(p => (uint)p.Id).ToArray(); if (pids.Length == 0) return best;
-        EnumWindows(delegate (IntPtr h, IntPtr l) { uint pid; GetWindowThreadProcessId(h, out pid); if (!pids.Contains(pid) || !IsWindowVisible(h)) return true;
-            if ((GetWindowLong(h, GWL_EXSTYLE) & WS_EX_LAYERED) == 0) return true; RECT r; GetWindowRect(h, out r); int w = r.R - r.L, hh = r.B - r.T;
-            if (w > 60 && w < 600 && hh > 40) { best = Rectangle.FromLTRB(r.L, r.T, r.R, r.B); return false; } return true; }, IntPtr.Zero);
-        return best;
+        if ((DateTime.Now - wiAt).TotalSeconds > 5) ReadWidgetIni();
+        RECT r;
+        if (widgetH != IntPtr.Zero && IsWindow(widgetH) && IsWindowVisible(widgetH) && GetWindowRect(widgetH, out r)) {
+            Rectangle cur = Rectangle.FromLTRB(r.L, r.T, r.R, r.B);
+            if (wiX == int.MinValue || (Math.Abs(cur.Left - wiX) <= 8 && Math.Abs(cur.Top - wiY) <= 8)) { lastWidget = cur; return cur; }
+        }
+        widgetH = IntPtr.Zero; uint[] pids = Process.GetProcessesByName("FanApp").Select(p => (uint)p.Id).ToArray();
+        if (pids.Length > 0) EnumWindows(delegate (IntPtr h, IntPtr l) { uint pid; GetWindowThreadProcessId(h, out pid); if (!pids.Contains(pid) || !IsWindowVisible(h)) return true;
+            if ((GetWindowLong(h, GWL_EXSTYLE) & WS_EX_LAYERED) == 0) return true; RECT rr; GetWindowRect(h, out rr);
+            bool atPos = wiX != int.MinValue && Math.Abs(rr.L - wiX) <= 8 && Math.Abs(rr.T - wiY) <= 8;
+            if (atPos) { widgetH = h; lastWidget = Rectangle.FromLTRB(rr.L, rr.T, rr.R, rr.B); return false; } return true; }, IntPtr.Zero);
+        return lastWidget;   // menu open / widget briefly gone: stay where we were
     }
     void Step() {
         if ((DateTime.Now - cfgAt).TotalSeconds > 10) ReadCfg();

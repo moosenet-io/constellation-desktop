@@ -177,16 +177,20 @@ static partial class StreamNative {
                 case "sim": { string cmd = Set(a, "lvar", "") != "" ? "lvar " + Set(a, "lvar", "") + " " + Set(a, "value", "1") : "event " + Set(a, "ev", "") + " " + Set(a, "value", "0");
                     if (Set(a, "lvar2", "") != "") cmd += "\n" + "lvar " + Set(a, "lvar2", "") + " " + Set(a, "value2", "0");
                     try { File.AppendAllText(Path.Combine(FanRoot, "state", "flight-cmd.txt"), cmd + "\n"); } catch (Exception) { ok = false; } a.Flash = DateTime.Now; a.FlashOk = ok; return; }
+                case "desk": { string act = Set(a, "action", ""), seat = Set(a, "seat", ""); string res = DeskPress(act, seat); deskResult[act + "|" + seat] = res; ok = res != "" && !res.Contains("not") && !res.Contains("fail") && !res.Contains("error"); a.Flash = DateTime.Now; a.FlashOk = ok; return; }
+                case "local": { LocalOp(Set(a, "op2", "")); a.Flash = DateTime.Now; a.FlashOk = true; return; }
+                case "peek": OpenConstPeek(); return;
                 case "director": DirectorOn = !DirectorOn; break;
                 case "concorde": ThreadPool.QueueUserWorkItem(delegate { BuildConcorde(); }); return;
                 case "simbrief": simbriefAt = DateTime.MinValue; FetchSimBrief(); break;
                 case "cabin": cabinNow = true; break;
                 case "overlay": try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://127.0.0.1:4220/stream/" + Set(a, "page", "")) { UseShellExecute = true }); } catch (Exception) { } return;
             }
-            if (r == null && op != "scene" && op != "mute" && op != "visible" && op != "collection" && op != "director" && op != "simbrief" && op != "cabin") ok = Connected;
+            if (r == null && op != "scene" && op != "mute" && op != "visible" && op != "collection" && op != "director" && op != "simbrief" && op != "cabin" && op != "peek") ok = Connected;
         } catch (Exception e) { Status = e.Message; ok = false; }
         a.Flash = DateTime.Now; a.FlashOk = ok; pollAt = DateTime.MinValue;
     }
+    static void OpenConstPeek() { try { File.WriteAllText(Path.Combine(FanRoot, "state", "constellation-peek"), "1"); } catch (Exception) { } }
     public static void OpenTokenPage() { StartServer(); try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://127.0.0.1:4220/streamlabs") { UseShellExecute = true }); } catch (Exception) { } }
 
     // ================= "MooseNet Live" collection builder =================

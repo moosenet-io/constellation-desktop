@@ -1,4 +1,4 @@
-// MooseNet floating widget ("bubble"): a per-pixel-alpha layered window with soft rounded edges and dense,
+﻿// MooseNet floating widget ("bubble"): a per-pixel-alpha layered window with soft rounded edges and dense,
 // Argus-style rows grouped by category (cooling, build + door queue, Tdarr, system). C# 5 (in-box csc).
 // Reads: ..\state\status.txt (fan service), ..\..\node\ops\control\.presence.json + POWER_TARGET (tray),
 //        <job_server>/queue.json (door, every 15 s, background), local CPU/RAM/disk.
@@ -130,8 +130,8 @@ class BubbleWidget : Form {
         saveT.Interval = 800; saveT.Tick += delegate { saveT.Stop(); SaveSettings(); };
         LocationChanged += delegate { saveT.Stop(); saveT.Start(); };
         FormClosing += delegate { SaveSettings(); };
-        System.Windows.Forms.Timer data = new System.Windows.Forms.Timer(); data.Interval = 1500; data.Tick += delegate { Refresh2(); }; data.Start();
-        System.Windows.Forms.Timer hv = new System.Windows.Forms.Timer(); hv.Interval = 150; hv.Tick += delegate { HoverTick(); }; hv.Start();
+        System.Windows.Forms.Timer data = new System.Windows.Forms.Timer(); data.Interval = 1500; data.Tick += delegate { Refresh2(); string rs = Data.PathOf("state", "widget-restart"); if (File.Exists(rs)) { try { File.Delete(rs); } catch (Exception) { } SaveSettings(); Process.Start(Application.ExecutablePath, "--widget --wait"); Close(); } }; data.Start();
+        System.Windows.Forms.Timer hv = new System.Windows.Forms.Timer(); hv.Interval = 40; hv.Tick += delegate { HoverTick(); }; hv.Start();
         ThreadPool.QueueUserWorkItem(delegate { QueueLoop(); });
         Refresh2();
     }
@@ -323,7 +323,7 @@ class BubbleWidget : Form {
     }
     void Apply() {
         if (last == null) return;
-        byte alpha = (byte)Math.Round(255 * ((hovering && hoverFull) ? 1.0 : baseOp));
+        byte alpha = (byte)Math.Round(255 * curOp);
         IntPtr screenDc = GetDC(IntPtr.Zero), memDc = CreateCompatibleDC(screenDc), hBmp = IntPtr.Zero, old = IntPtr.Zero;
         try {
             // Copy premultiplied pixels into a top-down 32-bpp DIB (UpdateLayeredWindow needs premultiplied alpha).
@@ -345,9 +345,25 @@ class BubbleWidget : Form {
         }
     }
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Refresh2(); }
+    // Hover + fade. When the Constellation strip is docked, both windows share one "hot" state (cursor on either) and the
+    // same hold (constellation.ini hold_s) and easing, so they fade together; otherwise the classic instant hover.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECTW r);
+    [StructLayout(LayoutKind.Sequential)] struct RECTW { public int L, T, R, B; }
+    double curOp = -1; DateTime lastHot = DateTime.MinValue, lastTick = DateTime.Now, holdAt = DateTime.MinValue; double holdS = 4;
     void HoverTick() {
+        DateTime now = DateTime.Now; double dt = Math.Min(0.5, (now - lastTick).TotalSeconds); lastTick = now;
         bool inside = Bounds.Contains(Control.MousePosition) || (ContextMenuStrip != null && ContextMenuStrip.Visible);
-        if (inside == hovering) return; hovering = inside; Apply();
+        IntPtr strip = FindWindow(null, "MooseNet Constellation"); RECTW r; bool docked = strip != IntPtr.Zero && GetWindowRect(strip, out r) && Math.Abs(r.L - Right) < 40 && Math.Abs(r.T - Top) < 40;
+        if (docked && GetWindowRect(strip, out r) && Rectangle.FromLTRB(r.L, r.T, r.R, r.B).Contains(Control.MousePosition) && (now - lastHot).TotalSeconds < holdS + 200) inside = true;
+        if ((now - holdAt).TotalSeconds > 10) { holdAt = now; try { foreach (string l in File.ReadAllLines(Data.PathOf("state", "constellation.ini"))) if (l.StartsWith("hold_s=")) double.TryParse(l.Substring(7), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out holdS); } catch (Exception) { } }
+        if (inside) lastHot = now; hovering = inside;
+        double target = !hoverFull ? baseOp : docked ? ((now - lastHot).TotalSeconds < holdS ? 1.0 : baseOp) : (inside ? 1.0 : baseOp);
+        if (curOp < 0) curOp = target;
+        double k = target > curOp ? 1 - Math.Exp(-dt / 0.14) : 1 - Math.Exp(-dt / 1.0);   // same easing as the strip (quick in, slow out)
+        double next = curOp + (target - curOp) * k; if (Math.Abs(target - next) < 0.01) next = target;
+        if ((int)Math.Round(next * 255) != (int)Math.Round(curOp * 255)) { curOp = next; Apply(); } else curOp = next;
     }
 
     // ================= menu + settings =================
