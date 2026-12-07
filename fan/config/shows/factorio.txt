@@ -1,0 +1,15 @@
+title Factorio
+snapshot
+light lane-packets
+hue mood all ember
+mode game
+streamlabs launch
+streamlabs collection MooseNet Live
+twitch title factorio
+scene Starting Soon
+music safe StreamBeats electronic
+launch steam://rungameid/427520
+live start
+wait process factorio 180
+wait 30
+scene Factorio Gameplay

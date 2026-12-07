@@ -488,6 +488,23 @@ pages['racer'][1]['5,3'] = st('fit', mode='fit'); pages['racer'][1]['7,3'] = st(
 pages['stream-setup'][1]['6,3'] = st('fit', mode='fit'); pages['stream-setup'][1]['7,3'] = st('fit', mode='fill'); pages['stream-setup'][1]['5,3'] = st('hdr')
 pages['stream-msfs'][1]['7,1'] = st('hdr')
 
+
+# ================= v9: one-press shows + Twitch titles =================
+def show(id, label=None): return st('show', show=id, **({'label': label} if label else {}))
+def title(k): return st('title', key=k)
+pages['racer'][1]['6,0'] = show('racer', 'Race night'); pages['racer'][1]['6,3'] = title('racer')
+pages['racer'][1]['5,3'] = show('_return')
+pages['concorde'][1]['7,2'] = show('concorde', 'Concorde show'); pages['concorde'][1]['6,3'] = title('concorde')
+pages['stream-factorio'][1]['5,0'] = show('factorio', 'Factory night'); pages['stream-factorio'][1]['6,0'] = title('factorio')
+pages['stream-rimworld'][1]['5,0'] = show('rimworld', 'Colony night'); pages['stream-rimworld'][1]['6,0'] = title('rimworld')
+pages['stream-msfs'][1]['5,0'] = title('msfs')
+page('shows', 'Shows', {
+    '0,0': back(), '1,0': show('racer', 'Race night'), '2,0': show('concorde', 'Concorde show'), '3,0': show('factorio', 'Factory night'), '4,0': show('rimworld', 'Colony night'), '5,0': st('twitchlink'), '6,0': show('_return'), '7,0': home(),
+    '0,1': title('racer'), '1,1': title('concorde'), '2,1': title('factorio'), '3,1': title('rimworld'), '4,1': title('chatting'), '5,1': st('status'), '6,1': st('live'), '7,1': st('hdr'),
+})
+pages['stream'][1]['0,2'] = folder('shows', 'Shows', 'play')
+pages['games'][1]['4,0'] = folder('shows', 'Shows', 'play')
+
 # ---------------- write ----------------
 root = os.path.join(OUT, PROFILE + '.sdProfile')
 if os.path.exists(root):   # previous build -> archive (no deletes on the PC)

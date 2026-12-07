@@ -1,0 +1,14 @@
+title Concorde show
+snapshot
+light sim-flight-calm
+hue mood all ocean
+mode game
+audio out headset
+streamlabs launch
+streamlabs collection MooseNet Live
+twitch title concorde
+director on
+scene Concorde Pre-Show
+music safe StreamBeats ambient
+live start
+# the sim itself: start MSFS yourself (or add: launch <shortcut>); the director takes over from pre-show

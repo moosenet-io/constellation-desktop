@@ -1,0 +1,15 @@
+title RimWorld
+snapshot
+light strategy-colony
+hue mood all colony
+mode game
+streamlabs launch
+streamlabs collection MooseNet Live
+twitch title rimworld
+scene Starting Soon
+music safe StreamBeats acoustic
+launch steam://rungameid/294100
+live start
+wait process RimWorldWin64 180
+wait 30
+scene RimWorld Gameplay

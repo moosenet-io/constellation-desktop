@@ -68,6 +68,8 @@ static class DeckNative {
         try { List<string> o = new List<string>(); bool done = false; if (File.Exists(path)) foreach (string l in File.ReadAllLines(path)) { if (l.StartsWith(k + "=")) { o.Add(k + "=" + v); done = true; } else o.Add(l); }
               if (!done) o.Add(k + "=" + v); File.WriteAllLines(path, o.ToArray()); light[k] = v; } catch (Exception) { }
     }
+    public static string AudioOut() { return G(au, "out", "headset").Split('|')[0]; }
+    public static void TrayCmdPublic(string c) { TrayCmd(c); }
     static void TrayCmd(string c) { try { File.AppendAllText(Ctl("TRAY_CMD"), c + "\r\n"); } catch (Exception) { } }
     static void AudioCmd(string c) { try { File.AppendAllText(Path.Combine(AudioDir, "state", "audio-cmd"), c + "\r\n"); } catch (Exception) { } }
     static double D(string s) { double v; return double.TryParse(s, NumberStyles.Float, IC, out v) ? v : 0; }
