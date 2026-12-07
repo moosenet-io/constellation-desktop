@@ -591,7 +591,7 @@ static class LightMain {
         DateTime t0 = DateTime.Now, lastOpen = DateTime.Now, lastLoad = DateTime.Now, lastGameCheck = DateTime.MinValue, eventUntil = DateTime.MinValue;
         string pjCache = ""; DateTime pjAt = DateTime.MinValue, frameAt = DateTime.Now;
         Worker wGb = new Worker("mobo", 25), wRz = new Worker("razer", 16), wSs = new Worker("steelseries", 33), wRam = new Worker("ram", 50), wGpu = new Worker("gpu", 50), wKb = new Worker("apex", 16), wDeck = new Worker("deck", 40);
-        string lastKey = "", lastMode = "", eventScene = "", lastState = "", gameScene = ""; bool released = false, wasGame = false, deckDark = false; DateTime deckAt = DateTime.MinValue;
+        string lastKey = "", lastMode = "", eventScene = "", lastState = "", gameScene = ""; bool released = false, wasGame = false, deckDark = false, gpuNight = false; DateTime deckAt = DateTime.MinValue;
         while (true) {
             Dictionary<string, string> c = Kv(ctl);
             if (G(c, "quit", "0") == "1") break;
@@ -617,6 +617,7 @@ static class LightMain {
             if (events && G(c, "build_scene", "0") == "1" && st == "building" && mode == "scene") { scene = "build-running"; mode = "event"; }
             if (File.Exists(NodeCtl("OVERNIGHT")) || File.Exists(Log.P("state", "override.txt.pre-overnight"))) { scene = "off"; mode = "overnight"; }
             if (G(Kv(Log.P("state", "status.txt")), "mode", "") == "EMERGENCY") { scene = Scenes.Lib.ContainsKey("fan-emergency") ? "fan-emergency" : "off"; mode = "fan-emergency"; }
+            if (mode == "overnight") { if (!gpuNight && gpu.Ok) { try { gpu.Apply(new Rgb(0, 0, 0), 0); } catch (Exception) { } gpuNight = true; Log.W("overnight: gpu off sent"); } } else gpuNight = false;   // direct, not via the frame worker
             int bri; if (!int.TryParse(G(c, "brightness", "60"), out bri)) bri = 60;
             Scene sc = Scenes.Get(scene, G(c, "color", "#00E5FF"));
             Rgb[] pal = sc.Source == "runtime-wallpaper" ? Wallpaper.Palette(sc.Pal) : sc.Source == "runtime-album" ? Scenes.AlbumPalette(sc.Pal) : sc.Pal;
