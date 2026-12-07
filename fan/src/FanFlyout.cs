@@ -1,4 +1,4 @@
-// MooseNet tray flyout (FanApp.exe --flyout left|right): the rich panel the tray icon opens instead of a Windows menu.
+﻿// MooseNet tray flyout (FanApp.exe --flyout left|right): the rich panel the tray icon opens instead of a Windows menu.
 // Constellation design system (design-system.md): canvas #0D0B1A, panel #15132A, border #432566, violet #934BFF,
 // aqua #2BE7DF, pink #F06ACF, amber #F6C75F. Art-lane assets in assets\flyout\ override the procedural drawing
 // (header.png, glow.png, icons\<name>-48.png, scenes\<id>.png) when they exist.
@@ -214,6 +214,7 @@ class Flyout : Form {
         else {
             y = DrawModes(g, y);
             y = DrawLighting(g, y + 10);
+            y = DrawAudio(g, y + 10);
             y = DrawDevices(g, y + 10);
             y = DrawCooling(g, y + 10);
             y = DrawFooter(g, y + 12);
@@ -286,6 +287,64 @@ class Flyout : Form {
             } });
         }
         return y + 64;
+    }
+
+    // ================= audio quick controls (MooseNet Audio engine snapshot + command file) =================
+    static string AudioDir { get { return Path.Combine(Path.GetDirectoryName(FanRoot), "audio"); } }
+    List<string[]> auCh = new List<string[]>(); Dictionary<string, string> auKv = new Dictionary<string, string>();
+    DateTime auRead = DateTime.MinValue, auHold = DateTime.MinValue; Dictionary<string, double> auLocal = new Dictionary<string, double>();
+    void AudioLoad() {
+        if ((DateTime.Now - auRead).TotalMilliseconds < 120) return; auRead = DateTime.Now;
+        try {
+            string[] ls = File.ReadAllLines(Path.Combine(AudioDir, "state", "audio-channels.txt"));
+            List<string[]> ch = new List<string[]>(); Dictionary<string, string> kv = new Dictionary<string, string>();
+            foreach (string l in ls) { if (l.StartsWith("ch=")) ch.Add(l.Substring(3).Split('|')); else { int i = l.IndexOf('='); if (i > 0) kv[l.Substring(0, i)] = l.Substring(i + 1); } }
+            string ms; if (kv.TryGetValue("master", out ms)) { string[] mp = ms.Split('|'); double mx = 0; foreach (string[] c in ch) if (c.Length > 4) mx = Math.Max(mx, PD(c[4]));
+                ch.Insert(0, new[] { "Master", "#934BFF", mp[0], mp.Length > 1 ? mp[1] : "0", FD(mx), "" }); }
+            auCh = ch; auKv = kv;
+        } catch (Exception) { }
+        if (DateTime.Now > auHold) auLocal.Clear();
+    }
+    static void AudioCmd(string c) { try { File.AppendAllText(Path.Combine(AudioDir, "state", "audio-cmd"), c + "\r\n"); } catch (Exception) { } }
+    static double PD(string s) { double v; return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : 0; }
+    static string FD(double v) { return v.ToString("0.00", CultureInfo.InvariantCulture); }
+    float DrawAudio(Graphics g, float y) {
+        AudioLoad();
+        int n = Math.Min(11, auCh.Count); float rowH = 30, h = 58 + n * rowH + 44;
+        RectangleF card = R(Pad, y, W - Pad * 2, h); Card(g, card, Hover(card));
+        Ico(g, "media", R(Pad + 14, y + 14, 22, 22), Aqua);
+        Txt(g, "Audio", fLabel, Head, Pad + 44, y + 12);
+        bool live = G(auKv, "active", "0") == "1"; int bat = (int)PD(G(auKv, "battery", "-1"));
+        Txt(g, (live ? "MooseNet mixer live" : "engine idle") + (bat >= 0 ? "  ·  headset " + bat + "%" : ""), fSmall, Body, Pad + 44, y + 30);
+        RectangleF mb = R(W - Pad - 14 - 64, y + 15, 64, 24); Chip(g, mb, "Mixer ›", false, Hover(mb));
+        hits.Add(new Hit { R = mb, Tip = "Open the full mixer", Click = delegate { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(AudioDir, "bin", "MooseNetAudio.exe"), "--show") { UseShellExecute = false }); } catch (Exception) { } } });
+        bool mic = G(auKv, "micmute", "0") == "1"; RectangleF mc = R(W - Pad - 14 - 64 - 8 - 70, y + 15, 70, 24); Chip(g, mc, mic ? "Mic off" : "Mic on", !mic, Hover(mc));
+        hits.Add(new Hit { R = mc, Tip = "Toggle microphone mute", Click = delegate { AudioCmd("micmute " + (mic ? "0" : "1")); auKv["micmute"] = mic ? "0" : "1"; } });
+        float ry = y + 54;
+        if (n == 0) { Txt(g, "Audio engine not running — open the mixer to start it.", fSmall, Muted, Pad + 14, ry + 6); }
+        for (int i = 0; i < n; i++) {
+            string[] c = auCh[i]; if (c.Length < 5) continue; string name = c[0]; Color col = Hex(c[1]);
+            double vol = auLocal.ContainsKey(name) ? auLocal[name] : PD(c[2]); bool mute = c[3] == "1"; double peak = PD(c[4]);
+            float cy = ry + i * rowH;
+            using (SolidBrush b0 = new SolidBrush(mute ? A(col, 70) : col)) g.FillEllipse(b0, (Pad + 16) * S + Shadow * S, (cy + 10) * S + Shadow * S, 9 * S, 9 * S);
+            Txt(g, name, fBody, mute ? Muted : Head, Pad + 32, cy + 5);
+            RectangleF sl = R(Pad + 104, cy + 5, W - Pad * 2 - 104 - 108, 20);
+            Slider(g, sl, mute ? 0 : vol, A(col, 200), col);
+            // peak meter under the track
+            RectangleF pm = R(Pad + 104, cy + 24, (float)((W - Pad * 2 - 104 - 108) * Math.Min(1, peak * (mute ? 0 : vol))), 2);
+            using (SolidBrush pb = new SolidBrush(A(col, 170))) g.FillRectangle(pb, pm);
+            TextR(g, mute ? "muted" : ((int)Math.Round(vol * 100)) + "%", fSmall, mute ? Muted : Body, W - Pad - 14 - 52, cy + 7);
+            RectangleF mt = R(W - Pad - 14 - 44, cy + 4, 44, 22); Chip(g, mt, mute ? "Unmute" : "Mute", mute, Hover(mt));
+            string nm = name; bool mu = mute;
+            hits.Add(new Hit { R = mt, Click = delegate { AudioCmd("mute " + (nm == "Master" ? "master" : nm) + " " + (mu ? "0" : "1")); } });
+            hits.Add(new Hit { R = RectangleF.Inflate(sl, 0, 4 * S), Drag = delegate (float f) { double v = Math.Round(Math.Max(0, Math.Min(1, f)) * 50) / 50; auLocal[nm] = v; auHold = DateTime.Now.AddSeconds(1.5); AudioCmd("vol " + (nm == "Master" ? "master" : nm) + " " + FD(v)); } });
+        }
+        // game <-> chat balance
+        float by = ry + n * rowH + 10; double mix = auLocal.ContainsKey("#mix") ? auLocal["#mix"] : PD(G(auKv, "mix", "0"));
+        Txt(g, "Game", fSmall, Body, Pad + 14, by + 2); TextR(g, "Chat", fSmall, Body, W - Pad - 14, by + 2);
+        RectangleF bs = R(Pad + 60, by, W - Pad * 2 - 120, 20); Slider(g, bs, (mix + 1) / 2, Aqua, Pink);
+        hits.Add(new Hit { R = RectangleF.Inflate(bs, 0, 6 * S), Tip = "Game / chat balance", Drag = delegate (float f) { double v = Math.Round((Math.Max(0, Math.Min(1, f)) * 2 - 1) * 20) / 20; if (Math.Abs(v) < 0.06) v = 0; auLocal["#mix"] = v; auHold = DateTime.Now.AddSeconds(1.5); AudioCmd("mix " + FD(v)); } });
+        return y + h;
     }
 
     float DrawLighting(Graphics g, float y) {
