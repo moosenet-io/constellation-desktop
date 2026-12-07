@@ -433,6 +433,7 @@ static class DeckHost {
             { "devices", new object[] { new Dictionary<string, object> { { "id", DeviceId }, { "name", "Stream Deck XL" }, { "size", new Dictionary<string, object> { { "columns", 8 }, { "rows", 4 } } }, { "type", 2 } } } } });
     }
     static Plugin EnsurePlugin(string uuid) {
+        if (uuid != null && (uuid.StartsWith("com.elgato.philips-hue") || uuid.StartsWith("com.barraider.spotify"))) return null;   // Hue + Spotify run natively   // Hue runs natively (HueNative.cs)
         Plugin p; if (plugins.TryGetValue(uuid, out p)) return p;
         p = new Plugin { Uuid = uuid }; plugins[uuid] = p;
         string dir; if (!PluginDirs().TryGetValue(uuid, out dir)) { Log("plugin not installed: " + uuid); return p; }
@@ -588,6 +589,8 @@ static class DeckHost {
         }
     }
     static void Run(DAction a, bool down, bool inRoutine) {
+        if (SpotifyNative.Handles(a)) { if (down) { SpotifyNative.Run(a); lock (pageLock) for (int k = 0; k < 32; k++) dirty[k] = true; } return; }
+        if (HueNative.Handles(a)) { if (down) { HueNative.Run(a); Dirty(a); lock (pageLock) for (int k = 0; k < 32; k++) dirty[k] = true; } return; }
         if (a.Uuid == "net.moosenet.folder") { if (down) { DPage pg; string pid = S(a.Settings, "page") ?? ""; if (curProf.Pages.TryGetValue(pid, out pg)) { folderStack.Push(cur); Show(curProf, pg); } } return; }
         if (a.Uuid == "net.moosenet.back") { if (down) { if (folderStack.Count > 0) Show(curProf, folderStack.Pop()); else Show(curProf, First(curProf)); } return; }
         if (a.Uuid == "net.moosenet.home") { if (down) { folderStack.Clear(); Show(curProf, First(curProf)); } return; }
@@ -720,7 +723,7 @@ static class DeckHost {
     }
     static Mutex singleLock;
     static int Main(string[] args) {
-        DeckNative.FanRoot = Root; DeckNative.NodeRoot = Node;
+        DeckNative.FanRoot = Root; DeckNative.NodeRoot = Node; HueNative.FanRoot = Root; SpotifyNative.FanRoot = Root;
         bool mine; singleLock = new Mutex(true, @"Local\MooseNetDeckHost", out mine); if (!mine) return 3;   // one deck host per session
         bool force = Array.IndexOf(args, "--force") >= 0;
         bool first; Mutex single = new Mutex(true, "Global\\MooseNetDeck", out first); if (!first) return 3; GC.KeepAlive(single);
@@ -760,6 +763,10 @@ static class DeckHost {
                 // profile picked in the tray panel
                 try { string wantProf = File.Exists(Path.Combine(Root, "state", "deck-profile.txt")) ? File.ReadAllText(Path.Combine(Root, "state", "deck-profile.txt")).Trim() : "";
                       if (wantProf != "" && wantProf != lastPick) { lastPick = wantProf; DProfile wp = profiles.Values.FirstOrDefault(pr => string.Equals(pr.Name, wantProf, StringComparison.OrdinalIgnoreCase)); if (wp != null) { folderStack.Clear(); Show(wp, First(wp)); } } } catch (Exception) { }
+                try { string sl = Path.Combine(Root, "state", "spotify-link"); if (File.Exists(sl)) { File.Delete(sl); SpotifyNative.StartLink(); } } catch (Exception) { }
+                // page picked by name (state\deck-page.txt, one-shot): tray / tooling jump to e.g. "Music"
+                try { string pf = Path.Combine(Root, "state", "deck-page.txt"); if (File.Exists(pf)) { string wantPg = File.ReadAllText(pf).Trim(); File.Delete(pf);
+                      DPage pg = curProf.Pages.Values.FirstOrDefault(x => string.Equals(x.Name, wantPg, StringComparison.OrdinalIgnoreCase)); if (pg != null) { folderStack.Clear(); if (pg != First(curProf)) folderStack.Push(First(curProf)); Show(curProf, pg); } } } catch (Exception) { }
                 bool night = File.Exists(Path.Combine(Node, "ops", "control", "OVERNIGHT"));
                 int bri = 80; try { foreach (string l in File.ReadAllLines(Path.Combine(Root, "state", "light.txt"))) { if (l.StartsWith("deck_brightness=")) int.TryParse(l.Substring(16), out bri); if (l.StartsWith("deck_canvas=")) canvasOn = l.Substring(12).Trim() != "0"; if (l.StartsWith("deck_fps=")) { int fp; if (int.TryParse(l.Substring(9).Trim(), out fp)) deckFps = Math.Max(1, Math.Min(30, fp)); } if (l.StartsWith("deck_shine=")) Shine = l.Substring(11).Trim() != "0"; } } catch (Exception) { }
                 int want = night ? 0 : (bri <= 0 ? 80 : bri); if (want != lastBri) { Brightness(want); lastBri = want; }
@@ -773,7 +780,7 @@ static class DeckHost {
                 }
             }
             // render dirty + animated keys
-            PullCanvas(); DateTime rs = DateTime.Now; int sentN = 0;
+            PullCanvas(); SpotifyNative.Poll(); DateTime rs = DateTime.Now; int sentN = 0;
             DPage page; lock (pageLock) page = cur;
             for (int k = 0; k < 32; k++) {
                 DAction a = page.Keys[k];

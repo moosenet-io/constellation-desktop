@@ -75,7 +75,7 @@ page('home', 'Home', {
     # row 1 - play
     '0,1': folder('flight', 'Flight', 'game', ''), '1,1': folder('rimworld', 'RimWorld', 'gamepad'), '2,1': folder('factorio', 'Factorio', 'build'),
     '3,1': copy_of(HOME, '1,2'), '4,1': copy_of(HOME, '1,3'), '5,1': copy_of(HOME, '0,3'),
-    '6,1': folder('games', 'Games', 'stream-deck'), '7,1': scene('space-voyage'),
+    '6,1': folder('games', 'Games', 'stream-deck'), '7,1': N('net.moosenet.spotify.now'),
     # row 2 - work / create / room
     '0,2': folder('work', 'Work', 'dashboard', 'state'), '1,2': folder('comms', 'Comms', 'media'), '2,2': folder('music', 'Music', 'play'),
     '3,2': folder('stream', 'Stream', 'widget'), '4,2': folder('room', 'Room', 'lighting'), '5,2': copy_of(HOME, '6,0'),
@@ -134,7 +134,7 @@ page('comms', 'Comms', {
 }, [home_dir])
 
 # ---------------- MUSIC ----------------
-mk = {'0,0': back(), '1,0': label('Music', 'Spotify', 'play'), '2,0': copy_of(HOME, '7,2'), '3,0': copy_of(HOME, '7,3'), '4,0': copy_of(HOME, '6,2'),
+mk = {'0,0': back(), '1,0': N('net.moosenet.spotify.now'), '2,0': copy_of(HOME, '7,2'), '3,0': copy_of(HOME, '7,3'), '4,0': copy_of(HOME, '6,2'),
       '5,0': copy_of(HOME, '6,3'), '6,0': copy_of(HOME, '5,3'), '7,0': home(),
       '0,1': audio('channel', 'Media'), '1,1': audio('up', 'Media'), '2,1': audio('down', 'Media')}
 pl = [k for k in sorted(PLAY, key=lambda p: (int(p.split(',')[1]), int(p.split(',')[0]))) if PLAY[k].get('UUID') == 'com.barraider.spotifyplayplaylist']
@@ -152,7 +152,7 @@ page('stream', 'Stream', {
 
 # ---------------- ROOM (Hue) ----------------
 page('room', 'Room', {
-    '0,0': back(), '1,0': label('Room', 'Philips Hue', 'lighting'), '7,0': home(),
+    '0,0': back(), '1,0': label('Room', 'Philips Hue', 'lighting'), '3,0': N('net.moosenet.hue.pair'), '7,0': home(),
     '0,1': copy_of(HOME, '4,1'), '1,1': copy_of(HOME, '3,1'), '2,1': copy_of(HOME, '3,2'), '3,1': copy_of(HOME, '3,0'),
     '0,2': copy_of(HOME, '4,0'), '1,2': copy_of(HOME, '5,0'), '2,2': copy_of(HOME, '4,2'),
     '0,3': folder('lighting', 'PC lights', 'palette', 'scene'), '1,3': N('net.moosenet.bright', step=-10), '2,3': N('net.moosenet.bright', step=10),
@@ -196,7 +196,9 @@ page('factorio', 'Factorio', {
 
 # ---------------- write ----------------
 root = os.path.join(OUT, PROFILE + '.sdProfile')
-if os.path.exists(root): shutil.rmtree(root)
+if os.path.exists(root):   # previous build -> archive (no deletes on the PC)
+    import time; arc = os.path.join(os.path.dirname(OUT.rstrip('/')) or '.', '..', 'archive', 'profile-src-' + time.strftime('%m%d-%H%M%S'))
+    os.makedirs(arc, exist_ok=True); shutil.move(root, os.path.join(arc, os.path.basename(root)))
 os.makedirs(os.path.join(root, 'Profiles'))
 home_id = pid('home')
 json.dump({"Device": DEVICE, "Name": "Home", "Pages": {"Current": home_id.lower(), "Default": home_id.lower(), "Pages": [home_id.lower()]}, "Version": "3.0"},
