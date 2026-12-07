@@ -63,6 +63,8 @@ class RzPad {
     public int ReadDepth(byte[] depth) {   // returns 1 if a frame was read
         byte[] r = new byte[24];
         try { int n = analog.Read(r); if (n > 21 && r[0] == 0x06) { Array.Copy(r, 1, depth, 1, 20); return 1; } } catch (TimeoutException) { }
+        catch (IOException e) { return e.InnerException is System.ComponentModel.Win32Exception ? -1 : 0; }   // Win32 error (e.g. "device is not connected") = device gone
+        catch (ObjectDisposedException) { return -1; }
         return 0;
     }
     public void Close() { try { if (analog != null) analog.Dispose(); } catch (Exception) { } try { if (ctl != null) ctl.Dispose(); } catch (Exception) { } }
@@ -236,14 +238,25 @@ static class PadEngine {
                 curShared = cur;
                 if (cur.AntiCheat != acMode) { acMode = cur.AntiCheat; pad.SetMode(acMode ? (byte)0x00 : (byte)0x03); Log(acMode ? "anti-cheat profile: pad in hardware mode (types its default keys, nothing injected)" : "pad back in driver mode"); }
                 if (File.Exists(quitFile)) { try { File.Delete(quitFile); } catch (Exception) { } break; }
-                if ((DateTime.Now - lastMode).TotalSeconds > 10) { lastMode = DateTime.Now; if (!acMode && pad.Mode() != 0x03) { pad.SetMode(0x03); Log("re-asserted driver mode"); } }
+                if ((DateTime.Now - lastMode).TotalSeconds > 10) { lastMode = DateTime.Now; try { if (!acMode && pad.Mode() != 0x03) { pad.SetMode(0x03); Log("re-asserted driver mode"); } } catch (Exception) { } }
             }
             if ((DateTime.Now - lastStatus).TotalSeconds > 2) {
                 lastStatus = DateTime.Now;
                 try { File.WriteAllText(Status, "mode=active\r\nprofile=" + cur.Name + "\r\nforeground=" + fg + "\r\nhypershift=" + (hyper || PadHook.HyperHeld ? 1 : 0) + "\r\nanticheat=" + (acMode ? 1 : 0) + "\r\nupdated=" + DateTime.Now.ToString("s") + "\r\n"); } catch (Exception) { }
             }
             hyperShared = hyper;
-            if (pad.ReadDepth(depth) == 0 || acMode) continue;
+            int rd = pad.ReadDepth(depth);
+            if (rd < 0) {   // USB reset / unplug: release everything held, then wait for the pad to come back
+                Log("pad disconnected - released held keys, waiting to reopen");
+                for (int k = 1; k <= 20; k++) {
+                    if (on[k]) { Act a = held[k]; if (a != null && a.Special == null && a.Macro == null) try { Out.Press(a, false); } catch (Exception) { } on[k] = false; }
+                    if (dualOn[k]) { try { Out.Press(heldDual[k], false); } catch (Exception) { } dualOn[k] = false; }
+                }
+                hyper = false; pad.Close();
+                while (!File.Exists(quitFile)) { Thread.Sleep(1000); try { if (pad.Open()) { if (!acMode) pad.SetMode(0x03); Log("pad reconnected, driver mode restored"); break; } } catch (Exception) { } }
+                continue;
+            }
+            if (rd == 0 || acMode) continue;
             for (int k = 1; k <= 20; k++) {
                 PadKey pk = cur.K[k]; int act = pk.Actuate >= 0 ? pk.Actuate : cur.Actuate, rel = pk.Release >= 0 ? pk.Release : Math.Min(act - 10, cur.Release);
                 int d = depth[k];

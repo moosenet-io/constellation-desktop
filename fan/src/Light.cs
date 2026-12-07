@@ -39,7 +39,7 @@ class Frame {
     public string Key() {
         StringBuilder sb = new StringBuilder();
         foreach (Rgb c in Zones) sb.Append(c);
-        foreach (Rgb[] ch in Argb) { sb.Append(ch[0]); sb.Append(ch[60]); sb.Append(ch[119]); }
+        foreach (Rgb[] ch in Argb) foreach (Rgb c in ch) sb.Append(c);   // every LED (the CPU block is LEDs 12-19 on argb1)
         sb.Append(Razer); sb.Append(Keyboard); sb.Append(Mouse); sb.Append(Gpu); sb.Append(KbGrid[0]); sb.Append(KbGrid[66]); sb.Append(PadGrid[10]);
         foreach (Rgb[] st in Ram) sb.Append(st[5]); return sb.ToString();
     }
@@ -73,7 +73,8 @@ class Gigabyte {
         byte[] buf = new byte[len]; for (int i = 0; i < b.Length && i < len; i++) buf[i] = (byte)b[i];
         s.SetFeature(buf); Thread.Sleep(2);
     }
-    void SendBytes(byte[] b) { byte[] buf = new byte[len]; Array.Copy(b, buf, Math.Min(b.Length, len)); s.SetFeature(buf); Thread.Sleep(2); }
+    void SendFast(byte[] b) { byte[] buf = new byte[len]; Array.Copy(b, buf, Math.Min(b.Length, len)); s.SetFeature(buf); }
+        void SendBytes(byte[] b) { byte[] buf = new byte[len]; Array.Copy(b, buf, Math.Min(b.Length, len)); s.SetFeature(buf); Thread.Sleep(2); }
     void Commit() { Send(0xCC, 0x28, 0xFF, 0x07); }
     void Init() {
         for (int i = 0x20; i <= 0x27; i++) Send(0xCC, i);
@@ -86,7 +87,7 @@ class Gigabyte {
         if (!Ok) return;
         try {
             string zk = string.Join(",", f.Zones.Select(z => z.ToString()).ToArray());
-            if (zk != lastZones) {
+            if (zk != lastZones && (DateTime.Now - lastZoneWrite).TotalMilliseconds >= 250) { lastZoneWrite = DateTime.Now;
                 for (int i = 0; i < ZoneIds.Length; i++) {
                     int z = ZoneIds[i]; Rgb c = f.Zones[i];
                     byte[] p = new byte[64]; p[0] = 0xCC; p[1] = (byte)z;
@@ -98,20 +99,25 @@ class Gigabyte {
                 }
                 lastZones = zk;
             }
+            bool slowAll = (DateTime.Now - lastFull).TotalMilliseconds >= 250; if (slowAll) lastFull = DateTime.Now;
             for (int ch = 0; ch < 3; ch++) {
-                Rgb[] leds = f.Argb[ch]; int sent = 0, left = leds.Length;
+                // live chain (argb1: fan ring + CPU block, LEDs 0-19) every frame; headers with nothing visible 4x/s
+                int live = ch < LiveLeds.Length ? LiveLeds[ch] : 120; if (live <= 0 && !slowAll) continue;
+                Rgb[] leds = f.Argb[ch]; int sent = 0, left = live > 0 ? Math.Min(live, leds.Length) : leds.Length;
                 while (left > 0) {
                     int n = Math.Min(19, left); byte[] p = new byte[64];
                     p[0] = 0xCC; p[1] = (byte)Headers[ch]; int start = sent * 3; p[2] = (byte)(start & 0xFF); p[3] = (byte)(start >> 8); p[4] = (byte)(n * 3);
                     for (int k = 0; k < n; k++) { Rgb c = leds[sent + k]; p[5 + k * 3] = c.G; p[6 + k * 3] = c.R; p[7 + k * 3] = c.B; }   // GRB
-                    SendBytes(p); sent += n; left -= n;
+                    SendFast(p); sent += n; left -= n;
                 }
             }
         } catch (Exception e) { Log.W("gigabyte apply: " + e.Message); Ok = false; try { s.Dispose(); } catch (Exception) { } }
     }
+    DateTime lastFull = DateTime.MinValue, lastZoneWrite = DateTime.MinValue; public static int[] LiveLeds = { 0, 20, 0 };   // light.txt argb_live=0,20,0 (0 = slow refresh only)
     public void Close() { try { if (s != null) s.Dispose(); } catch (Exception) { } }
 }
 
+static class TimerRes { [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms); }
 static class Http {
     public static string Do(string method, string url, string json, int timeoutMs) {
         HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url); r.Method = method; r.Timeout = timeoutMs; r.ReadWriteTimeout = timeoutMs; r.Proxy = null;
@@ -146,13 +152,15 @@ static class RazerPadHid {
         if (!HidD_SetFeature(h, p, 91)) { h.Dispose(); h = null; return; }
         if (readBack) { byte[] r = new byte[91]; HidD_GetFeature(h, r, 91); }
     }
+    public static bool Test;
     public static bool Apply(Rgb[] pad, Rgb accent) {
         if (!Open()) return false;
         StringBuilder k = new StringBuilder(); foreach (Rgb q in pad) k.Append(q); k.Append(accent); string key = k.ToString();
         if (key == last && (DateTime.Now - lastSend).TotalSeconds < 5) return true;
         if ((DateTime.Now - lastSend).TotalMilliseconds < 16) return true;
         byte[] a = new byte[5 + 66]; a[4] = 0x14;
-        for (int i = 0; i < 22; i++) { Rgb c = i < 20 ? pad[i] : accent; a[5 + i * 3] = c.R; a[6 + i * 3] = c.G; a[7 + i * 3] = c.B; }
+        for (int i = 0; i < 22; i++) { Rgb c = i < 20 ? pad[i] : accent; if (Test) { double h = i / 22.0 * 6; int sx = (int)h; double fr = h - sx; byte up = (byte)(255 * fr), dn = (byte)(255 * (1 - fr)); c = sx == 0 ? new Rgb(255, up, 0) : sx == 1 ? new Rgb(dn, 255, 0) : sx == 2 ? new Rgb(0, 255, up) : sx == 3 ? new Rgb(0, dn, 255) : sx == 4 ? new Rgb(up, 0, 255) : new Rgb(255, 0, dn); }
+            a[5 + i * 3] = c.R; a[6 + i * 3] = c.G; a[7 + i * 3] = c.B; }
         bool got = false; try { got = mx.WaitOne(50); } catch (AbandonedMutexException) { got = true; }
         try { Cmd(0x0F, 0x03, 0x47, a, false); if (h != null) Cmd(0x0F, 0x02, 0x0C, new byte[] { 0x00, 0x00, 0x08 }); } finally { if (got) mx.ReleaseMutex(); }
         last = key; lastSend = DateTime.Now; return h != null;
@@ -233,28 +241,40 @@ class SteelSeries {
         if (!bound && !Setup()) return;
         StringBuilder kk = new StringBuilder(); foreach (Rgb c0 in kbGrid) kk.Append(c0); foreach (Rgb c1 in mouseZ) kk.Append(c1); string key = kk.ToString() + mouse;
         if (key == last && (DateTime.Now - lastSend).TotalSeconds < 10) return;
-        if (key != last && (DateTime.Now - lastSend).TotalMilliseconds < 45) return;   // animated: up to ~20 frames/s through GG
+        if (key != last && (DateTime.Now - lastSend).TotalMilliseconds < 30) return;   // animated: up to ~30 frames/s through GG
         try {
             counter = (counter % 99) + 1;
+            // one batched request per frame (GG's multiple_game_events) instead of seven sequential POSTs
+            StringBuilder ev = new StringBuilder();
+            bool direct = Direct && ApexDirect.Open();   // keyboard goes straight to the Apex on its own worker; GG keeps mouse/mat zones
+            if (direct && !kbParked) { kbParked = true; }      // first direct frame: stop streaming bitmaps through GG
+            if (!direct) kbParked = false;
+            StringBuilder bm = new StringBuilder("["); for (int i = 0; i < kbGrid.Length; i++) { if (i > 0) bm.Append(','); bm.Append('[').Append(kbGrid[i].R).Append(',').Append(kbGrid[i].G).Append(',').Append(kbGrid[i].B).Append(']'); } bm.Append(']');
+            if (!direct || !kbSentOnce) { ev.Append("{\"event\":\"KBMAP\",\"data\":{\"value\":" + counter + ",\"frame\":{\"bitmap\":" + bm + "}}},"); if (direct) kbSentOnce = true; }
+            StringBuilder mz = new StringBuilder();
+            for (int z = 0; z < 12; z++) { if (z > 0) mz.Append(','); mz.Append("\"z" + (z + 1) + "\":{\"red\":" + mouseZ[z].R + ",\"green\":" + mouseZ[z].G + ",\"blue\":" + mouseZ[z].B + "}"); }
+            ev.Append("{\"event\":\"MZ\",\"data\":{\"value\":" + counter + ",\"frame\":{" + mz + "}}}");
             foreach (string[] h in Handlers) {
-                string b;
-                if (h[0] == "KBMAP") {
-                    StringBuilder bm = new StringBuilder("["); for (int i = 0; i < kbGrid.Length; i++) { if (i > 0) bm.Append(','); bm.Append('[').Append(kbGrid[i].R).Append(',').Append(kbGrid[i].G).Append(',').Append(kbGrid[i].B).Append(']'); } bm.Append(']');
-                    b = "{\"game\":\"" + Game + "\",\"event\":\"KBMAP\",\"data\":{\"value\":" + counter + ",\"frame\":{\"bitmap\":" + bm + "}}}";
-                    try { Http.Do("POST", addr + "/game_event", b, 3000); } catch (Exception) { }
-                    continue;
-                }
-                Rgb c = mouse;
-                if (h[0] == "Z1") {   // piggy-back: send the multi-zone frame once per round
-                    StringBuilder mz = new StringBuilder();
-                    for (int z = 0; z < 12; z++) { if (z > 0) mz.Append(','); mz.Append("\"z" + (z + 1) + "\":{\"red\":" + mouseZ[z].R + ",\"green\":" + mouseZ[z].G + ",\"blue\":" + mouseZ[z].B + "}"); }
-                    try { Http.Do("POST", addr + "/game_event", "{\"game\":\"" + Game + "\",\"event\":\"MZ\",\"data\":{\"value\":" + counter + ",\"frame\":{" + mz + "}}}", 3000); } catch (Exception) { }
-                }
-                b = "{\"game\":\"" + Game + "\",\"event\":\"" + h[0] + "\",\"data\":{\"value\":" + counter + ",\"frame\":{\"zone-color\":{\"red\":" + c.R + ",\"green\":" + c.G + ",\"blue\":" + c.B + "}}}}";
-                try { Http.Do("POST", addr + "/game_event", b, 3000); } catch (Exception) { }
+                if (h[0] == "KBMAP") continue; Rgb c = mouse;
+                ev.Append(",{\"event\":\"" + h[0] + "\",\"data\":{\"value\":" + counter + ",\"frame\":{\"zone-color\":{\"red\":" + c.R + ",\"green\":" + c.G + ",\"blue\":" + c.B + "}}}}");
             }
+            System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+            if (batch) {
+                try { Http.Do("POST", addr + "/multiple_game_events", "{\"game\":\"" + Game + "\",\"events\":[" + ev + "]}", 3000); }
+                catch (WebException we) { HttpWebResponse hr = we.Response as HttpWebResponse; if (hr != null && (int)hr.StatusCode == 404) { batch = false; Log.W("steelseries: batch endpoint missing - per-event fallback"); } else throw; }
+            }
+            if (!batch) foreach (string one in SplitEvents(ev.ToString())) { try { Http.Do("POST", addr + "/game_event", "{\"game\":\"" + Game + "\"," + one.Substring(1), 3000); } catch (Exception) { } }
+            postMs += sw.Elapsed.TotalMilliseconds; posts++;
+            if ((DateTime.Now - statAt).TotalSeconds >= 30) { Log.W(string.Format(CultureInfo.InvariantCulture, "steelseries: {0} frames/30s, avg send {1:0.0} ms ({2})", posts, posts > 0 ? postMs / posts : 0, batch ? "batched" : "per-event")); posts = 0; postMs = 0; statAt = DateTime.Now; }
             last = key; lastSend = DateTime.Now;
         } catch (Exception e) { Log.W("steelseries: " + e.Message); bound = false; }
+    }
+    bool batch = true, kbParked, kbSentOnce; double postMs; int posts; DateTime statAt = DateTime.Now;
+    public static bool Direct = true;   // light.txt ss_direct=0 sends the keyboard through GG instead
+    static List<string> SplitEvents(string evs) {   // top-level {...} objects of the event list
+        List<string> l = new List<string>(); int depth = 0, st = 0;
+        for (int i = 0; i < evs.Length; i++) { if (evs[i] == '{') { if (depth == 0) st = i; depth++; } else if (evs[i] == '}') { depth--; if (depth == 0) l.Add(evs.Substring(st, i - st + 1)); } }
+        return l;
     }
     public void Release() { if (!bound) return; try { Http.Do("POST", addr + "/stop_game", "{\"game\":\"" + Game + "\"}", 3000); Log.W("steelseries: released"); } catch (Exception) { } bound = false; }
 }
@@ -411,8 +431,23 @@ class Layout {
     public double GpuX = 105, GpuY = 125, ZoneX = 125, ZoneY = 105, MouseX = 312, MouseY = 178;
     public double[] Kb = { 180, 150, 300, 190 }, PadR = { 150, 150, 175, 190 };
     public double[][] ArgbPts = new double[3][];   // optional explicit per-LED points (from camera calibration)
-    public double[] Argb(int ch, int l) { double[] pp = ArgbPts[ch]; if (pp != null && l * 2 + 1 < pp.Length) return new double[] { pp[l * 2], pp[l * 2 + 1] }; double[] q = ArgbLine[ch]; double f = l / 119.0; return new double[] { q[0] + (q[2] - q[0]) * f, q[1] + (q[3] - q[1]) * f }; }
-    public double[] Ram(int st, int l) { double[] q = RamCol[st]; return new double[] { q[0], q[2] - (q[2] - q[1]) * l / 9.0 }; }
+    // calibrated LED rings (fan ring, CPU block) are small on the canvas; spread each ring about its own centre so the
+    // LEDs sample different parts of the motion. Rings = runs of consecutive LEDs less than 9 units apart.
+    Dictionary<int, double[]> ringCentre = new Dictionary<int, double[]>();
+    double[] RingCentre(int ch, int l) {
+        double[] pp = ArgbPts[ch]; int n = pp.Length / 2; int key = ch * 1000 + l; double[] c; if (ringCentre.TryGetValue(key, out c)) return c;
+        int a = l, b = l;
+        while (a > 0 && Math.Abs(pp[a * 2] - pp[a * 2 - 2]) + Math.Abs(pp[a * 2 + 1] - pp[a * 2 - 1]) < 9) a--;
+        while (b < n - 1 && Math.Abs(pp[b * 2 + 2] - pp[b * 2]) + Math.Abs(pp[b * 2 + 3] - pp[b * 2 + 1]) < 9) b++;
+        double sx = 0, sy = 0; for (int i = a; i <= b; i++) { sx += pp[i * 2]; sy += pp[i * 2 + 1]; }
+        c = new double[] { sx / (b - a + 1), sy / (b - a + 1) }; ringCentre[key] = c; return c;
+    }
+    public double[] Argb(int ch, int l) { double[] pp = ArgbPts[ch];
+        if (pp != null && l * 2 + 1 < pp.Length) { double[] c = RingCentre(ch, l); double k = BlockSpread;
+            return new double[] { Math.Max(0, Math.Min(319, c[0] + (pp[l * 2] - c[0]) * k)), Math.Max(0, Math.Min(199, c[1] + (pp[l * 2 + 1] - c[1]) * k)) }; } double[] q = ArgbLine[ch]; double f = l / 119.0; return new double[] { q[0] + (q[2] - q[0]) * f, q[1] + (q[3] - q[1]) * f }; }
+    public static double RamSpread = 3.0, BlockSpread = 3.0;   // light.txt ram_spread / block_spread: sample a wider canvas area so each LED shows its own part of the motion
+    public double[] Ram(int st, int l) { double[] q = RamCol[st]; double y0 = q[2], y1 = q[1], mid = (y0 + y1) / 2, half = (y1 - y0) / 2 * RamSpread;
+        return new double[] { q[0], Math.Max(0, Math.Min(199, mid - half + 2 * half * l / 9.0)) }; }
     public double[] Key(int r, int c) { return new double[] { Kb[0] + (Kb[2] - Kb[0]) * c / 21.0, Kb[1] + (Kb[3] - Kb[1]) * r / 5.0 }; }
     public double[] Pad(int r, int c) { return new double[] { PadR[0] + (PadR[2] - PadR[0]) * c / 4.0, PadR[1] + (PadR[3] - PadR[1]) * r / 3.0 }; }
     public static void Load() {
@@ -509,14 +544,22 @@ static class LightMain {
                 outl.Add(string.Format(CultureInfo.InvariantCulture, "{0,-16} avg {1:0.00} ms  worst {2:0.00} ms", n, sw.Elapsed.TotalMilliseconds / 300, worst)); }
             File.WriteAllLines(Log.P("state", "fx-bench.txt"), outl.ToArray()); return;
         }
-        bool first; Mutex mx = new Mutex(true, "MooseNetLight", out first); if (!first) return;
+        // RAM lighting needs admin (PawnIO SMBus). If started without it and the elevated logon task exists, hand off to it.
+        bool admin = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        if (!admin && Array.IndexOf(args, "--no-elevate") < 0) {
+            try { System.Diagnostics.Process p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", "/run /tn \"MooseNet\\Light\"") { UseShellExecute = false, CreateNoWindow = true });
+                  p.WaitForExit(5000); if (p.ExitCode == 0) return; } catch (Exception) { }
+        }
+        bool first; Mutex mx; try { mx = new Mutex(true, "MooseNetLight", out first); } catch (Exception) { return; } if (!first) return;
+        TimerRes.timeBeginPeriod(1);   // default 15.6 ms ticks turn a 33 ms frame into 47 ms
+        ServicePointManager.Expect100Continue = false; ServicePointManager.UseNagleAlgorithm = false; ServicePointManager.DefaultConnectionLimit = 16;   // GameSense: no 100-continue stall, no Nagle delay
         string ctl = Log.P("state", "light.txt");
         if (!File.Exists(ctl)) File.WriteAllText(ctl, "enabled=1\r\nscene=neon\r\ncolor=#00E5FF\r\nbrightness=60\r\nanim=1\r\nevents=1\r\ngame_scene=auto\r\n");
         Log.W("start"); Scenes.Load(); Layout.Load();
         // companion engines: Stream Deck host (only when the Elgato app is not running)
         try {
             string deck = Log.P("bin", "MooseNetDeckHost.exe");
-            if (File.Exists(deck) && System.Diagnostics.Process.GetProcessesByName("MooseNetDeckHost").Length == 0 && System.Diagnostics.Process.GetProcessesByName("StreamDeck").Length == 0) { System.Diagnostics.Process.Start(deck); Log.W("started deck host"); }
+            if (File.Exists(deck) && System.Diagnostics.Process.GetProcessesByName("MooseNetDeckHost").Length == 0 && System.Diagnostics.Process.GetProcessesByName("StreamDeck").Length == 0) { AppSets.StartAsUser(deck); Log.W("started deck host"); }
         } catch (Exception e) { Log.W("deck host start: " + e.Message); }
         Gigabyte gb = new Gigabyte(); gb.Open();
         Razer rz = new Razer(); SteelSeries ss = new SteelSeries();
@@ -524,7 +567,7 @@ static class LightMain {
         GpuDev gpu = new GpuDev(); if (G(Kv(ctl), "gpu", "1") == "1") gpu.Open();
         DateTime t0 = DateTime.Now, lastOpen = DateTime.Now, lastLoad = DateTime.Now, lastGameCheck = DateTime.MinValue, eventUntil = DateTime.MinValue;
         string pjCache = ""; DateTime pjAt = DateTime.MinValue, frameAt = DateTime.Now;
-        Worker wGb = new Worker("mobo", 25), wRz = new Worker("razer", 16), wSs = new Worker("steelseries", 33), wRam = new Worker("ram", 50), wGpu = new Worker("gpu", 50);
+        Worker wGb = new Worker("mobo", 25), wRz = new Worker("razer", 16), wSs = new Worker("steelseries", 33), wRam = new Worker("ram", 50), wGpu = new Worker("gpu", 50), wKb = new Worker("apex", 16);
         string lastKey = "", lastMode = "", eventScene = "", lastState = "", gameScene = ""; bool released = false, wasGame = false, deckDark = false; DateTime deckAt = DateTime.MinValue;
         while (true) {
             Dictionary<string, string> c = Kv(ctl);
@@ -563,7 +606,7 @@ static class LightMain {
                 if (!gb.Ok && (DateTime.Now - lastOpen).TotalSeconds > 60) { lastOpen = DateTime.Now; gb.Open(); }
                 Frame ff = f; wGb.Post(delegate { gb.Apply(ff); }); lastKey = key;
             }
-            wRz.Post(delegate { rz.Apply(f.Razer, f.PadGrid); }); wSs.Post(delegate { ss.mouseZ = f.MouseZ; ss.Apply(f.KbGrid, f.Mouse); });
+SteelSeries.Direct = G(c, "ss_direct", "1") == "1"; RazerPadHid.Test = G(c, "pad_test", "0") == "1"; double rsp, bsp; if (double.TryParse(G(c, "ram_spread", "3"), NumberStyles.Float, CultureInfo.InvariantCulture, out rsp)) Layout.RamSpread = rsp; if (double.TryParse(G(c, "block_spread", "3"), NumberStyles.Float, CultureInfo.InvariantCulture, out bsp)) Layout.BlockSpread = bsp; try { Gigabyte.LiveLeds = G(c, "argb_live", "0,20,0").Split(',').Select(x => int.Parse(x.Trim())).ToArray(); } catch (Exception) { } if (SteelSeries.Direct) { Rgb[] kbf = f.KbGrid; wKb.Post(delegate { ApexDirect.Send(kbf); }); }             wRz.Post(delegate { rz.Apply(f.Razer, f.PadGrid); }); wSs.Post(delegate { ss.mouseZ = f.MouseZ; ss.Apply(f.KbGrid, f.Mouse); });
             // RAM: full per-LED scene only when the bus is quiet (no game, no heavy load, not overnight); otherwise one
             // steady colour (ram_busy=static, default) or off (ram_busy=off). Animated frames are rate-limited to 4/s.
             if (G(c, "ram", "1") == "1" && ram.Ok) wRam.Post(delegate {
@@ -573,7 +616,7 @@ static class LightMain {
                 else if (busy || mode == "fan-emergency") {
                     Rgb fc = G(c, "ram_busy", "static") == "off" ? new Rgb(0, 0, 0) : (mode == "fan-emergency" ? f.Ram[0][0] : f.RamFallback);
                     Rgb[] one = new Rgb[10]; for (int i = 0; i < 10; i++) one[i] = fc; ram.Apply(new Rgb[][] { one, one }, 0);
-                } else ram.Apply(f.Ram, 0.25);
+                } else { int rf; if (!int.TryParse(G(c, "ram_fps", "20"), out rf)) rf = 20; ram.Apply(f.Ram, 1.0 / Math.Max(1, Math.Min(30, rf))); }
             });
             // GPU (one zone): follows the canvas when idle (max 2 writes/s), steady scene colour during games/high load.
             if (G(c, "gpu", "1") == "1" && gpu.Ok) wGpu.Post(delegate {
@@ -615,7 +658,7 @@ static class LightMain {
             int period = sc.Anim == "static" || scene == "off" ? 1000 : 1000 / fps;
             int spent = (int)(DateTime.Now - frameAt).TotalMilliseconds; Thread.Sleep(Math.Max(1, period - spent)); frameAt = DateTime.Now;
         }
-        foreach (Worker wk in new[] { wGb, wRz, wSs, wRam, wGpu }) wk.Stop();
+        foreach (Worker wk in new[] { wGb, wRz, wSs, wRam, wGpu, wKb }) wk.Stop();
         rz.Release(); ss.Release(); gb.Close(); ram.Close(); Log.W("stop"); GC.KeepAlive(mx);
     }
     static DateTime lastStatus = DateTime.MinValue;

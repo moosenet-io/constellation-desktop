@@ -79,7 +79,10 @@ class DProfile { public string Id, Name, Dir, App; public List<string> PageOrder
 static class DeckHost {
     static string Root = Path.GetDirectoryName(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'));
     static string Node = Path.Combine(Path.GetDirectoryName(Root), "node");
-    static string Elgato = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Elgato", "StreamDeck");
+    // Elgato data: the app's own folder while it exists, otherwise MooseNet's copy (deck-runtime) after the app is uninstalled
+    static string Elgato = Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Elgato", "StreamDeck", "Plugins"))
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Elgato", "StreamDeck") : Path.Combine(RuntimeDir, "appdata");
+    static string RuntimeDir { get { return Path.Combine(Path.GetDirectoryName(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')), "deck-runtime"); } }
     static JavaScriptSerializer Js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 512 };
     static void Log(string s) { try { lock (Js) File.AppendAllText(Path.Combine(Root, "logs", "deck.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + s + "\r\n"); } catch (Exception) { } }
     const string DeviceId = "MNDECK1";
@@ -180,7 +183,7 @@ static class DeckHost {
         try {
             string pu = PluginOf(a); string dir;
             if (pu == null || !pluginDirs.TryGetValue(pu, out dir)) {   // built-in action: Elgato's own plugin folders in the install dir
-                dir = null; string bi = @"C:\Program Files\Elgato\StreamDeck\Plugins";
+                dir = null; string bi = Directory.Exists(@"C:\Program Files\Elgato\StreamDeck\Plugins") ? @"C:\Program Files\Elgato\StreamDeck\Plugins" : Path.Combine(RuntimeDir, "builtin-plugins");
                 for (string u = a.Uuid; u.Contains("."); u = u.Substring(0, u.LastIndexOf('.'))) { string d = Path.Combine(bi, u + ".sdPlugin"); if (Directory.Exists(d)) { dir = d; pu = u; break; } }
                 if (dir == null) { defIcon[key] = null; return null; }
             }
@@ -416,7 +419,7 @@ static class DeckHost {
         return p;
     }
     static string NodeExe() {
-        string nd = Path.Combine(Elgato, "NodeJS"); if (!Directory.Exists(nd)) return null;
+        string nd = Path.Combine(Elgato, "NodeJS"); if (!Directory.Exists(nd)) nd = Path.Combine(RuntimeDir, "NodeJS"); if (!Directory.Exists(nd)) return null;
         return Directory.GetFiles(nd, "node.exe", SearchOption.AllDirectories).OrderByDescending(f => f).FirstOrDefault();
     }
     // HTML plugins (Lorby AAO, Hue): run headless in Edge; a wrapper page loads the plugin and calls its connect function.
@@ -653,6 +656,20 @@ static class DeckHost {
     // ---------------- main ----------------
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    // Volume Controller actions need Elgato's audio server. Elgato's watcher has the Program Files path baked in, so once the
+    // app is uninstalled we run the server from deck-runtime ourselves and restart it if it exits (checked every 5 s).
+    static DateTime audioCheck = DateTime.MinValue;
+    static void EnsureAudioServer() {
+        if ((DateTime.Now - audioCheck).TotalSeconds < 5) return; audioCheck = DateTime.Now;
+        try {
+            if (Process.GetProcessesByName("ElgatoAudioControlServer").Length > 0) return;
+            string pf = @"C:\Program Files\Elgato\Volume Controller\ElgatoAudioControlServer.exe";
+            string exe = File.Exists(pf) ? pf : Path.Combine(RuntimeDir, "volume-controller", "ElgatoAudioControlServer.exe");
+            if (!File.Exists(exe)) return;
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(exe) });
+            Log("started Elgato audio server: " + exe);
+        } catch (Exception ex) { Log("audio server start failed: " + ex.Message); }
+    }
     static int Main(string[] args) {
         bool force = Array.IndexOf(args, "--force") >= 0;
         bool first; Mutex single = new Mutex(true, "Global\\MooseNetDeck", out first); if (!first) return 3; GC.KeepAlive(single);
@@ -662,14 +679,7 @@ static class DeckHost {
         if (!force && Process.GetProcessesByName("StreamDeck").Length > 0) { Log("Elgato app running - deck host not started"); return 2; }
         try { store = File.Exists(StorePath) ? Js.Deserialize<Dictionary<string, object>>(File.ReadAllText(StorePath)) : null; } catch (Exception) { } if (store == null) store = new Dictionary<string, object>();
         LoadProfiles(); if (!Open()) { Log("no Stream Deck"); return 1; }
-        // Volume Controller actions need Elgato's audio server; it is no longer a startup app, so start it on demand.
-        try {
-            string vw = @"C:\Program Files\Elgato\Volume Controller\ElgatoAudioControlServerWatcher.exe";
-            if (File.Exists(vw) && Process.GetProcessesByName("ElgatoAudioControlServer").Length == 0 && Process.GetProcessesByName("ElgatoAudioControlServerWatcher").Length == 0) {
-                Process.Start(new ProcessStartInfo(vw) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(vw) });
-                Log("started Elgato audio server (volume controller)");
-            }
-        } catch (Exception ex) { Log("audio server start failed: " + ex.Message); }
+        EnsureAudioServer();
         Listen();
         string startName = args.SkipWhile(x => x != "--profile").Skip(1).FirstOrDefault() ?? "Home";
         DProfile home = profiles.Values.FirstOrDefault(p => string.Equals(p.Name, startName, StringComparison.OrdinalIgnoreCase)) ?? profiles.Values.FirstOrDefault();
@@ -682,7 +692,7 @@ static class DeckHost {
         while (true) {
             if (File.Exists(quit)) { try { File.Delete(quit); } catch (Exception) { } break; }
             if ((DateTime.Now - lastState).TotalSeconds > 1) {
-                lastState = DateTime.Now;
+                lastState = DateTime.Now; EnsureAudioServer();
                 if (!force && Process.GetProcessesByName("StreamDeck").Length > 0) { Log("Elgato app started - handing the deck back"); break; }
                 // debug: state\deck-dump -> state\deck-sheet.png (what each key shows, as the user sees it)
                 if (File.Exists(Path.Combine(Root, "state", "deck-dump"))) {
