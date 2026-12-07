@@ -239,8 +239,8 @@ static class DeckMedia {
             case "studio": { bool on = StreamNative.Studio; Glass(g, live, acc, on); Text(g, "⧉", 26, on ? acc : White, new RectangleF(4, 6, 88, 40), StringAlignment.Center, false); TextC(g, on ? "Studio on" : "Studio mode", 11.5f, White, 52, 20, true); return 1500; }
             case "transition": { Glass(g, live, acc, false); Text(g, "⇢", 28, White, new RectangleF(4, 6, 88, 40), StringAlignment.Center, false); TextC(g, "Transition", 12, White, 52, 20, true); TextC(g, "preview → live", 8.5f, Muted, 70, 14, false); return 0; }
             case "scene": { string sc = Set(a, "scene", ""); bool on = string.Equals(StreamNative.ActiveScene, sc, StringComparison.OrdinalIgnoreCase); bool exists = StreamNative.SceneList.Any(x => string.Equals(x[1], sc, StringComparison.OrdinalIgnoreCase));
-                string th = sc.StartsWith("MSFS") ? "msfs" : sc.StartsWith("Factorio") ? "factorio" : sc.StartsWith("RimWorld") ? "rimworld" : "moosenet";
-                Color tc = th == "msfs" ? Color.FromArgb(43, 231, 160) : th == "factorio" ? Color.FromArgb(245, 160, 40) : th == "rimworld" ? Color.FromArgb(200, 190, 120) : purple;
+                string th = sc.StartsWith("Concorde") ? "concorde" : sc.StartsWith("MSFS") ? "msfs" : sc.StartsWith("Factorio") ? "factorio" : sc.StartsWith("RimWorld") ? "rimworld" : "moosenet";
+                Color tc = th == "concorde" ? Color.FromArgb(255, 179, 71) : th == "msfs" ? Color.FromArgb(43, 231, 160) : th == "factorio" ? Color.FromArgb(245, 160, 40) : th == "rimworld" ? Color.FromArgb(200, 190, 120) : purple;
                 Glass(g, live, on ? red : tc, on);
                 using (SolidBrush b = new SolidBrush(Color.FromArgb(on ? 255 : 160, tc))) g.FillRectangle(b, 16, 14, 64, 4);
                 string glyph = sc.Contains("Cam Off") ? "▭" : sc.Contains("Gameplay") ? "▣" : sc.Contains("Chatting") ? "☺" : sc.Contains("Starting") ? "▶" : sc.Contains("Right Back") ? "⏸" : sc.Contains("Ending") ? "■" : "◇";
@@ -255,6 +255,16 @@ static class DeckMedia {
             case "build": { Glass(g, live, acc, false); Text(g, "⚒", 24, White, new RectangleF(4, 8, 88, 36), StringAlignment.Center, false); TextC(g, "Build setup", 11.5f, White, 48, 20, true); TextC(g, "MooseNet Live", 8.5f, Muted, 68, 14, false); return 0; }
             case "launch": { Glass(g, live, purple, false); Text(g, "▶", 24, purple, new RectangleF(4, 8, 88, 36), StringAlignment.Center, false); TextC(g, "Streamlabs", 12, White, 50, 20, true); TextC(g, "launch app", 8.5f, Muted, 70, 14, false); return 0; }
             case "overlay": { Glass(g, live, acc, false); Text(g, "◫", 22, White, new RectangleF(4, 8, 88, 36), StringAlignment.Center, false); TextC(g, Set(a, "label", "Overlay"), 11, White, 50, 20, true); TextC(g, "preview", 8.5f, Muted, 70, 14, false); return 0; }
+            case "director": { bool on = StreamNative.DirectorOn; Color am = Color.FromArgb(255, 179, 71); Glass(g, live, am, on); Text(g, on ? "✈" : "✋", 22, on ? am : White, new RectangleF(4, 6, 88, 34), StringAlignment.Center, false);
+                TextC(g, on ? "Auto director" : "Manual", 11.5f, White, 48, 18, true); TextC(g, StreamNative.PhaseNow.ToUpperInvariant(), 9, am, 66, 14, true); TextC(g, StreamNative.PhaseScene.Replace("Concorde ", ""), 8, Muted, 80, 12, false); return 1000; }
+            case "phase": { Dictionary<string, object> f = StreamNative.Flight(); Color am = Color.FromArgb(255, 179, 71); bool con = Convert.ToString(f.ContainsKey("connected") ? f["connected"] : false) == "True";
+                Glass(g, live, am, con); TextC(g, (StreamNative.PhaseNow ?? "").ToUpperInvariant(), 11, am, 18, 16, true);
+                double m = 0; object mo; if (f.TryGetValue("mach", out mo) && mo != null) m = Convert.ToDouble(mo, CultureInfo.InvariantCulture);
+                TextC(g, con ? "M " + m.ToString("0.00", CultureInfo.InvariantCulture) : "sim off", con ? 17 : 12, White, 44, 26, true);
+                object al; double alt = f.TryGetValue("alt_ft", out al) && al != null ? Convert.ToDouble(al, CultureInfo.InvariantCulture) : 0; TextC(g, con ? "FL" + Math.Round(alt / 100).ToString("000") : "", 9, Muted, 72, 14, false); return 1000; }
+            case "concorde": { Glass(g, live, acc, false); Text(g, "⚒", 22, White, new RectangleF(4, 8, 88, 34), StringAlignment.Center, false); TextC(g, "Build show", 11.5f, White, 48, 20, true); TextC(g, "Concorde scenes", 8.5f, Muted, 68, 14, false); return 0; }
+            case "simbrief": { Glass(g, live, acc, false); Text(g, "⟳", 22, White, new RectangleF(4, 8, 88, 34), StringAlignment.Center, false); TextC(g, "SimBrief", 12, White, 48, 20, true); TextC(g, "reload plan", 8.5f, Muted, 68, 14, false); return 0; }
+            case "cabin": { Color am = Color.FromArgb(255, 179, 71); Glass(g, live, am, StreamNative.ActiveScene == "Concorde Cabin"); Text(g, "🥂", 22, am, new RectangleF(4, 8, 88, 34), StringAlignment.Center, false); TextC(g, "Cabin cut", 12, White, 48, 20, true); TextC(g, "interlude now", 8.5f, Muted, 68, 14, false); return 1000; }
             case "connect": { Glass(g, live, purple, false); TextC(g, "Streamlabs", 12, White, 30, 20, true); TextC(g, StreamNative.Connected ? "connected" : "connect", 9, StreamNative.Connected ? acc : Muted, 52, 16, false); return 2000; }
         }
         Glass(g, live, acc, false); TextC(g, op, 11, White, 30, 30, true); return 0;
