@@ -173,6 +173,9 @@ static partial class StreamNative {
                 case "collection": { string name = Set(a, "name", "MooseNet Live"); System.Collections.ArrayList ca = Call("collections", "SceneCollectionsService") as System.Collections.ArrayList;
                     object c = ca == null ? null : ca.Cast<object>().FirstOrDefault(x => S(x, "name") == name); if (c != null) Call("load", "SceneCollectionsService", S(c, "id")); else { Status = "no collection " + name; ok = false; } break; }
                 case "build": ThreadPool.QueueUserWorkItem(delegate { Build(); }); return;
+                case "sim": { string cmd = Set(a, "lvar", "") != "" ? "lvar " + Set(a, "lvar", "") + " " + Set(a, "value", "1") : "event " + Set(a, "ev", "") + " " + Set(a, "value", "0");
+                    if (Set(a, "lvar2", "") != "") cmd += "\n" + "lvar " + Set(a, "lvar2", "") + " " + Set(a, "value2", "0");
+                    try { File.AppendAllText(Path.Combine(FanRoot, "state", "flight-cmd.txt"), cmd + "\n"); } catch (Exception) { ok = false; } a.Flash = DateTime.Now; a.FlashOk = ok; return; }
                 case "director": DirectorOn = !DirectorOn; break;
                 case "concorde": ThreadPool.QueueUserWorkItem(delegate { BuildConcorde(); }); return;
                 case "simbrief": simbriefAt = DateTime.MinValue; FetchSimBrief(); break;

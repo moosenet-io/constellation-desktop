@@ -17,6 +17,29 @@ function gc(a,b,n=64){const r=Math.PI/180,[la1,lo1]=[a[0]*r,a[1]*r],[la2,lo2]=[b
  const o=[];for(let i=0;i<=n;i++){const f=i/n,A=Math.sin((1-f)*d)/Math.sin(d),B=Math.sin(f*d)/Math.sin(d);const x=A*Math.cos(la1)*Math.cos(lo1)+B*Math.cos(la2)*Math.cos(lo2),y=A*Math.cos(la1)*Math.sin(lo1)+B*Math.cos(la2)*Math.sin(lo2),z=A*Math.sin(la1)+B*Math.sin(la2);o.push([Math.atan2(z,Math.hypot(x,y))/r,Math.atan2(y,x)/r])}return o}
 function graticule(pr,w,h){let s='';for(let lo=-180;lo<=180;lo+=15){const a=pr([-80,lo]),b=pr([80,lo]);s+=`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`}for(let la=-75;la<=75;la+=15){const a=pr([la,-180]),b=pr([la,180]);s+=`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`}
  return `<g stroke="rgba(43,231,223,.10)" stroke-width="1">${s}</g>`}
+
+// ---- split-flap board (persistent DOM, only changed cells flip through the drum) ----
+const DRUM=' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:-./'.split('');
+const COLS=[['time',5],['callsign',8],['place',4],['type',4],['status',9]];
+function mkCell(){const c=document.createElement('div');c.className='cell';c.innerHTML='<div class="h t"><span> </span></div><div class="h b"><span> </span></div>';c.ch=' ';return c}
+function flipTo(c,target,delay){target=DRUM.includes(target)?target:' ';if(c.ch===target||c.busy)return;c.busy=true;
+ let i=DRUM.indexOf(c.ch);const step=()=>{i=(i+1)%DRUM.length;const nx=DRUM[i];const f=document.createElement('div');f.className='f';f.innerHTML='<span>'+(c.ch===' '?'&nbsp;':c.ch)+'</span>';
+  c.querySelector('.t span').innerHTML=nx===' '?'&nbsp;':nx;c.appendChild(f);requestAnimationFrame(()=>f.classList.add('go'));
+  setTimeout(()=>{c.querySelector('.b span').innerHTML=nx===' '?'&nbsp;':nx;f.remove();c.ch=nx;if(nx!==target)step();else c.busy=false},62)};
+ setTimeout(step,delay)}
+const B={rows:[],which:'departures',el:null};
+function boardInit(){document.body.innerHTML='<div class="sf"><div class="hd"><div class="ttl" id="bt"></div><div class="clk" id="bc"></div></div><div class="cols"><span style="width:182px">TIME</span><span style="width:290px">FLIGHT</span><span style="width:145px">TO</span><span style="width:145px">TYPE</span><span>STATUS</span></div><div id="br"></div><div class="src">LIVE TRAFFIC · VATSIM NETWORK</div></div>';
+ const br=document.getElementById('br');for(let r=0;r<12;r++){const row=document.createElement('div');row.className='row';const cells=[];COLS.forEach(([k,n])=>{const g=document.createElement('div');g.className='grp';for(let i=0;i<n;i++){const c=mkCell();g.appendChild(c);cells.push(c)}row.appendChild(g)});br.appendChild(row);B.rows.push({row,cells})}
+ const t=document.getElementById('bt');t.cells=[];for(let i=0;i<10;i++){const c=mkCell();c.style.width='52px';c.style.height='78px';c.style.fontSize='56px';t.appendChild(c);t.cells.push(c)}t.style.display='flex';t.style.gap='4px'}
+function boardDraw(){const b=S.board;const which=Math.floor(Date.now()/30000)%2?'arrivals':'departures';const title=which==='departures'?'DEPARTURES':'ARRIVALS';
+ const t=document.getElementById('bt');title.padEnd(10).split('').forEach((ch,i)=>flipTo(t.cells[i],ch,i*40));
+ document.getElementById('bc').textContent=(b?b.apt+' · ':'')+new Date().toISOString().substr(11,5)+'Z';
+ document.querySelector('.cols span:nth-child(3)').textContent=which==='departures'?'TO':'FROM';
+ const rows=b?(b[which]||[]).slice(0,12):[];
+ B.rows.forEach((R,ri)=>{const r=rows[ri];const txt=r?[r.time,r.callsign,which==='departures'?r.dest:r.orig,r.type,r.status]:['','','','',''];let k=0;
+  COLS.forEach(([key,n],ci)=>{const v=String(txt[ci]||'').toUpperCase().padEnd(n).substr(0,n);for(let i=0;i<n;i++){flipTo(R.cells[k],v[i],ri*90+k*22);k++}});
+  R.row.className='row'+(r&&r.mine?' mine':'');const sg=R.row.lastChild;sg.className='grp'+(r?' st-'+r.status:'')})}
+
 const V={};
 V.briefing=()=>{const p=P();if(!p)return `<div class="full"></div><div style="position:absolute;left:120px;top:380px" class="fade"><h2>Flight briefing</h2><h1>Awaiting flight plan</h1><div class="mut" style="font-size:24px;margin-top:12px">Generate an OFP on SimBrief and it appears here automatically.</div></div>`;
  const pts=p.fixes.length?p.fixes.map(f=>[f.lat,f.lon]):[[p.orig.lat,p.orig.lon],[p.dest.lat,p.dest.lon]];const pr=proj(pts.concat([[p.orig.lat,p.orig.lon],[p.dest.lat,p.dest.lon]]),1240,900,80);
@@ -44,9 +67,7 @@ V.aircraft=()=>{const p=P();return `<div class="full"></div><div style="position
  <div class="row fade" style="position:absolute;left:120px;top:520px">${p?[['Registration',p.aircraft.reg],['Take-off weight',fmt(p.weights.tow)+' '+p.weights.units],['Fuel',fmt(p.fuel.ramp)+' '+p.fuel.units],['Passengers',fmt(p.weights.pax)]].map(x=>`<div class="card" style="min-width:300px"><div class="k">${x[0]}</div><div class="v am">${x[1]}</div></div>`).join(''):''}</div>`};
 V.gate=()=>{const p=P(),f=S.flight;let cd='';if(p&&p.sched_out){const s=(new Date(p.sched_out)-Date.now())/1000;cd=s>0?Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'):'Now'}
  return `<div class="full" style="background:linear-gradient(180deg,#0b1636,#2a2a4a 60%,#4a3a3a)"></div><div style="position:absolute;right:100px;top:200px;width:700px" class="card fade"><div class="k">Gate M2</div><h1 style="font-size:72px">${p?p.dest.name||p.dest.icao:'—'}</h1><div class="v am" style="margin-top:12px">${p?p.callsign:''} · ${route()}</div><div class="row" style="margin-top:26px"><div><div class="k">Boarding</div><div class="v num">${cd||'—'}</div></div><div><div class="k">Status</div><div class="v cy">${(f.phase||'').toUpperCase()}</div></div></div></div>`};
-V.preshow=()=>{const order=(Q.get('order')||'briefing,aircraft,board,gate,history').split(','),t=+(Q.get('t')||40);const i=Math.floor(Date.now()/1000/t)%order.length;const p=P();let cd='';
- if(p&&p.sched_out){const s=(new Date(p.sched_out)-Date.now())/1000;if(s>0)cd=' · doors close in '+Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')}
- const m=S.live.music||{};return V[order[i]]()+`<div style="position:absolute;left:0;right:0;bottom:0;height:64px;background:rgba(3,6,26,.85);border-top:1px solid var(--line);display:flex;align-items:center;padding:0 40px;font-size:24px;gap:30px"><span class="am">PRE-FLIGHT</span><span>${route()}${cd}</span><span class="mut" style="margin-left:auto">${m.playing?'♪ '+m.track+' — '+m.artist:''}</span></div>`};
+V.preshow=()=>'';
 V.prep=()=>{const p=P(),f=S.flight;const steps=['prep','taxi','takeoff'];const lab=['Cockpit prep & boarding','Pushback & taxi','Take-off'];const k=Math.max(0,steps.indexOf(f.phase));
  return `<div class="card fade" style="position:absolute;left:40px;top:120px;width:460px"><h2>Prep & boarding</h2><div class="v" style="margin:8px 0 14px">${route()}</div>${lab.map((l,i)=>`<div style="font-size:22px;margin:8px 0;color:${i<k?'#2BE7DF':i===k?'#FFB347':'#8C9BC4'}">${i<k?'✓':i===k?'▶':'○'} ${l}</div>`).join('')}
  ${p?`<div class="grid" style="grid-template-columns:1fr 1fr;margin-top:16px"><div><div class="k">Pax</div><div class="v">${fmt(p.weights.pax)}</div></div><div><div class="k">Fuel</div><div class="v">${fmt(p.fuel.ramp)}</div></div><div><div class="k">ZFW</div><div class="v">${fmt(p.weights.zfw)}</div></div><div><div class="k">TOW</div><div class="v">${fmt(p.weights.tow)}</div></div></div>`:''}</div>`};
@@ -63,11 +84,25 @@ V.descent=()=>{const f=S.flight,p=P();const tr=(f.track||[]);const mx=Math.max(1
  return `<div class="card fade" style="position:absolute;right:40px;top:120px;width:460px"><h2>Arrival</h2><div class="v" style="font-size:40px;margin:6px 0">${p?p.dest.icao:'—'}</div><div class="mut">${p?p.dest.name:''}</div>
  <div class="grid" style="grid-template-columns:1fr 1fr;margin:16px 0"><div><div class="k">To go</div><div class="v num">${fmt(f.dist_to_go_nm)} nm</div></div><div><div class="k">ETA</div><div class="v num">${utc(f.eta_utc)}</div></div><div><div class="k">Runway</div><div class="v">${p&&p.dest.runway||'—'}</div></div><div><div class="k">Altitude</div><div class="v num">${fmt(f.alt_ft)}</div></div></div>
  <div class="mut num" style="font-size:14px;line-height:1.4">${p?p.dest.metar:''}</div><svg width="360" height="100" style="margin-top:12px"><polyline points="${pts}" fill="none" stroke="#2BE7DF" stroke-width="2"/></svg></div>`};
+V.archive=()=>'';
 V.signoff=()=>{const f=S.flight,p=P();const l=f.landing_fpm;const rate=l==null?'—':Math.abs(l)<150?'Butter':Math.abs(l)<350?'Firm':'Ouch';
  return `<div class="full"></div><div style="position:absolute;left:120px;top:140px" class="fade"><h2>That's a wrap</h2><h1 style="font-size:88px">${route()}</h1></div>
  <div class="row fade" style="position:absolute;left:120px;top:420px;flex-wrap:wrap;width:1680px">${[['Block time',hm(f.block_s)],['Air time',hm(f.air_s)],['Distance',fmt(f.dist_flown_nm)+' nm'],['Top Mach',fmt((f.max||{}).mach,2)],['Max altitude',fmt((f.max||{}).alt_ft)+' ft'],['Landing',(l==null?'—':fmt(l)+' fpm')+' · '+rate]].map(x=>`<div class="card" style="min-width:380px"><div class="k">${x[0]}</div><div class="v" style="font-size:44px">${x[1]}</div></div>`).join('')}</div>
  <div class="fade mut" style="position:absolute;left:120px;bottom:90px;font-size:28px">Thanks for flying with Captain Moose${Q.get('handle')?' · '+Q.get('handle'):''}</div>`};
-async function run(){const view=window.VIEW;const fast=['cruise','cabin','lowerthird','prep','descent','signoff'].includes(view);await poll(false);let last='';
- const draw=()=>{let h='';try{h=V[view]()}catch(e){h='<div class="full"></div>'}if(h!==last){document.body.innerHTML=h;last=h;setTimeout(()=>document.documentElement.classList.add('ready'),1200)}};draw();
+function preshowInit(){const order=(Q.get('order')||'briefing,aircraft,board,gate,history,archive').split(','),t=+(Q.get('t')||40);
+ document.body.innerHTML='<iframe class="xf" id="fa"></iframe><iframe class="xf" id="fb" style="opacity:0"></iframe><div id="strip" style="position:absolute;left:0;right:0;bottom:0;height:64px;background:rgba(3,6,26,.85);border-top:1px solid var(--line);display:flex;align-items:center;padding:0 40px;font-size:24px;gap:30px"></div>';
+ let i=0,front='fa';const qs=SAMPLE?'?sample=1':'';const show=()=>{const back=front==='fa'?'fb':'fa';const f=document.getElementById(back);f.src=order[i%order.length]+'.html'+qs;i++;
+  f.onload=()=>{f.style.opacity=1;document.getElementById(front).style.opacity=0;front=back}};show();setInterval(show,t*1000);
+ setInterval(()=>{const p=P();let cd='';if(p&&p.sched_out){const s=(new Date(p.sched_out)-Date.now())/1000;if(s>0)cd=' · doors close in '+Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')}
+  const m=S.live.music||{};document.getElementById('strip').innerHTML=`<span class="am">PRE-FLIGHT</span><span>${route()}${cd}</span><span class="mut" style="margin-left:auto">${m.playing?'♪ '+m.track+' — '+m.artist:''}</span>`},1000)}
+async function archiveInit(){let cr=[];try{cr=await (await fetch('footage/credits.json',{cache:'no-store'})).json()}catch(e){}if(!Array.isArray(cr))cr=[cr];
+ document.body.innerHTML='<div class="full" style="background:#000"></div><video id="v" muted playsinline style="position:absolute;left:160px;top:90px;width:1600px;height:900px;object-fit:contain;border-radius:18px;filter:sepia(.25) contrast(1.05)"></video><div id="cr" class="mut" style="position:absolute;left:160px;bottom:40px;font-size:22px"></div><div style="position:absolute;left:160px;top:40px" class="am">FROM THE ARCHIVE</div>';
+ const v=document.getElementById('v');if(Q.get('audio')==='1')v.muted=false;let i=0;const next=()=>{if(!cr.length){document.getElementById('cr').textContent='Archive footage loading…';return}const c=cr[i++%cr.length];v.src='footage/'+c.file;v.play().catch(()=>{});
+  document.getElementById('cr').textContent=c.title+' — '+c.author+' — '+c.license};v.onended=next;next()}
+async function run(){const view=window.VIEW;await poll(false);
+ if(view==='board'){boardInit();boardDraw();setInterval(boardDraw,3000);setInterval(()=>poll(false),20000);return}
+ if(view==='preshow'){preshowInit();setInterval(()=>poll(false),30000);return}
+ if(view==='archive'){archiveInit();return}
+ let last='';const draw=()=>{let h='';try{h=V[view]()}catch(e){h='<div class="full"></div>'}if(h!==last){document.body.innerHTML=h;last=h;setTimeout(()=>document.documentElement.classList.add('ready'),1200)}};draw();
  setInterval(async()=>{await poll(true);draw()},1000);setInterval(()=>poll(false),30000)}
 run();

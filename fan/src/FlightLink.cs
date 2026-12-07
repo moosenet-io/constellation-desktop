@@ -6,10 +6,13 @@ using System.Collections.Generic; using System.Runtime.InteropServices; using Sy
 using Microsoft.FlightSimulator.SimConnect;
 
 static class FlightLink {
-    enum DEF { Main } enum REQ { Main }
+    enum DEF { Main, Gsx } enum REQ { Main, Gsx } enum EVT : uint { None } enum GRP : uint { None }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi, Pack = 1)]
     struct Data { [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string title;
-        public double lat, lon, alt, agl, ias, tas, gs, mach, vs, hdg, oat, fuelLb, onGround, e1, e2, e3, e4, pbrake, gear, tdVel; }
+        public double lat, lon, alt, agl, ias, tas, gs, mach, vs, hdg, oat, fuelLb, onGround, e1, e2, e3, e4, pbrake, gear, tdVel,
+            lLanding, lTaxi, lBeacon, lStrobe, lNav, apMaster, flapsIdx, seatbelt, door; }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] public struct Gsx { public double boarding, deboarding, departure, refuel, catering, paxBoarding, paxTotal, couatl, menuOpen; }
+    public static Gsx GsxNow; public static bool GsxSeen;
     static string Root = @"B:\MooseNet\fan"; static string State { get { return Path.Combine(Root, "state"); } }
     static JavaScriptSerializer Js = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
     static void Log(string m) { try { File.AppendAllText(Path.Combine(Root, "logs", "flight.log"), DateTime.Now.ToString("s") + " " + m + "\r\n"); } catch (Exception) { } }
@@ -42,19 +45,39 @@ static class FlightLink {
                 bool quitFlag = false;
                 sc.OnRecvQuit += delegate { quitFlag = true; };
                 sc.OnRecvException += delegate (SimConnect s, SIMCONNECT_RECV_EXCEPTION e) { Log("simconnect exception " + e.dwException); };
-                sc.OnRecvSimobjectData += delegate (SimConnect s, SIMCONNECT_RECV_SIMOBJECT_DATA d) { if (d.dwRequestID == (uint)REQ.Main) { Engine.Update((Data)d.dwData[0], sim); WriteState(); } };
+                sc.OnRecvSimobjectData += delegate (SimConnect s, SIMCONNECT_RECV_SIMOBJECT_DATA d) { if (d.dwRequestID == (uint)REQ.Main) { Engine.Update((Data)d.dwData[0], sim); WriteState(); } else if (d.dwRequestID == (uint)REQ.Gsx) { GsxNow = (Gsx)d.dwData[0]; GsxSeen = true; } };
                 string[][] vars = { new[] { "TITLE", "" }, new[] { "PLANE LATITUDE", "degrees" }, new[] { "PLANE LONGITUDE", "degrees" }, new[] { "PLANE ALTITUDE", "feet" }, new[] { "PLANE ALT ABOVE GROUND", "feet" },
                     new[] { "AIRSPEED INDICATED", "knots" }, new[] { "AIRSPEED TRUE", "knots" }, new[] { "GROUND VELOCITY", "knots" }, new[] { "AIRSPEED MACH", "mach" }, new[] { "VERTICAL SPEED", "feet per minute" },
                     new[] { "PLANE HEADING DEGREES TRUE", "degrees" }, new[] { "AMBIENT TEMPERATURE", "celsius" }, new[] { "FUEL TOTAL QUANTITY WEIGHT", "pounds" }, new[] { "SIM ON GROUND", "bool" },
                     new[] { "GENERAL ENG COMBUSTION:1", "bool" }, new[] { "GENERAL ENG COMBUSTION:2", "bool" }, new[] { "GENERAL ENG COMBUSTION:3", "bool" }, new[] { "GENERAL ENG COMBUSTION:4", "bool" },
-                    new[] { "BRAKE PARKING POSITION", "bool" }, new[] { "GEAR HANDLE POSITION", "bool" }, new[] { "PLANE TOUCHDOWN NORMAL VELOCITY", "feet per second" } };
+                    new[] { "BRAKE PARKING POSITION", "bool" }, new[] { "GEAR HANDLE POSITION", "bool" }, new[] { "PLANE TOUCHDOWN NORMAL VELOCITY", "feet per second" },
+                    new[] { "LIGHT LANDING", "bool" }, new[] { "LIGHT TAXI", "bool" }, new[] { "LIGHT BEACON", "bool" }, new[] { "LIGHT STROBE", "bool" }, new[] { "LIGHT NAV", "bool" },
+                    new[] { "AUTOPILOT MASTER", "bool" }, new[] { "FLAPS HANDLE INDEX", "number" }, new[] { "CABIN SEATBELTS ALERT SWITCH", "bool" }, new[] { "EXIT OPEN:0", "percent" } };
                 foreach (string[] v in vars) sc.AddToDataDefinition(DEF.Main, v[0], v[1] == "" ? null : v[1], v[1] == "" ? SIMCONNECT_DATATYPE.STRING256 : SIMCONNECT_DATATYPE.FLOAT64, 0, SimConnect.SIMCONNECT_UNUSED);
                 sc.RegisterDataDefineStruct<Data>(DEF.Main);
                 sc.RequestDataOnSimObject(REQ.Main, DEF.Main, SimConnect.SIMCONNECT_OBJECT_ID_USER, SIMCONNECT_PERIOD.SECOND, 0, 0, 0, 0);
+                // GSX Pro state (couatl L:vars; all zero when GSX is not running)
+                foreach (string lv in new[] { "FSDT_GSX_BOARDING_STATE", "FSDT_GSX_DEBOARDING_STATE", "FSDT_GSX_DEPARTURE_STATE", "FSDT_GSX_REFUELING_STATE", "FSDT_GSX_CATERING_STATE", "FSDT_GSX_NUMPASSENGERS_BOARDING_TOTAL", "FSDT_GSX_NUMPASSENGERS", "FSDT_GSX_COUATL_STARTED", "FSDT_GSX_MENU_OPEN" })
+                    sc.AddToDataDefinition(DEF.Gsx, "L:" + lv, "number", SIMCONNECT_DATATYPE.FLOAT64, 0, SimConnect.SIMCONNECT_UNUSED);
+                sc.RegisterDataDefineStruct<Gsx>(DEF.Gsx);
+                sc.RequestDataOnSimObject(REQ.Gsx, DEF.Gsx, SimConnect.SIMCONNECT_OBJECT_ID_USER, SIMCONNECT_PERIOD.SECOND, 0, 0, 0, 0);
+                Dictionary<string, uint> evIds = new Dictionary<string, uint>(); Dictionary<string, uint> lvDefs = new Dictionary<string, uint>(); uint nextEv = 100, nextDef = 100;
+                Action<string> command = delegate (string line) {
+                    string[] p = line.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries); if (p.Length < 2) return;
+                    double val = 0; if (p.Length > 2) double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out val);
+                    if (p[0] == "event") { string name = p[1].ToUpperInvariant(); if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Z0-9_]{2,64}$")) return; uint id;
+                        if (!evIds.TryGetValue(name, out id)) { id = nextEv++; sc.MapClientEventToSimEvent((EVT)id, name); evIds[name] = id; }
+                        sc.TransmitClientEvent(SimConnect.SIMCONNECT_OBJECT_ID_USER, (EVT)id, (uint)(int)val, (GRP)SimConnect.SIMCONNECT_GROUP_PRIORITY_HIGHEST, SIMCONNECT_EVENT_FLAG.GROUPID_IS_PRIORITY); Log("cmd event " + name + " " + val); }
+                    else if (p[0] == "lvar") { string name = p[1]; if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z0-9_]{2,80}$")) return; uint d;
+                        if (!lvDefs.TryGetValue(name, out d)) { d = nextDef++; sc.AddToDataDefinition((DEF)d, "L:" + name, "number", SIMCONNECT_DATATYPE.FLOAT64, 0, SimConnect.SIMCONNECT_UNUSED); sc.RegisterDataDefineStruct<double>((DEF)d); lvDefs[name] = d; }
+                        sc.SetDataOnSimObject((DEF)d, SimConnect.SIMCONNECT_OBJECT_ID_USER, SIMCONNECT_DATA_SET_FLAG.DEFAULT, val); Log("cmd lvar " + name + " " + val); }
+                };
+                string cmdFile = Path.Combine(State, "flight-cmd.txt");
                 Log("connected to " + sim);
                 DateTime last = DateTime.Now;
                 while (!quitFlag) {
-                    if (ev.WaitOne(1000)) { try { sc.ReceiveMessage(); last = DateTime.Now; } catch (COMException) { break; } }
+                    if (ev.WaitOne(200)) { try { sc.ReceiveMessage(); last = DateTime.Now; } catch (COMException) { break; } }
+                    try { if (File.Exists(cmdFile)) { string[] lines = File.ReadAllLines(cmdFile); File.Delete(cmdFile); foreach (string l in lines) { try { command(l); } catch (Exception e) { Log("cmd " + l + ": " + e.Message); } } } } catch (IOException) { }
                     if (File.Exists(quit) || SimRunning() == null) break;
                     if ((DateTime.Now - last).TotalSeconds > 20) { Log("no data for 20 s - reconnecting"); break; }
                 }
@@ -142,6 +165,10 @@ static class FlightLink {
             if (connected) {
                 r["lat"] = Math.Round(d.lat, 5); r["lon"] = Math.Round(d.lon, 5); r["alt_ft"] = Math.Round(d.alt); r["agl_ft"] = Math.Round(d.agl); r["ias_kt"] = Math.Round(d.ias); r["tas_kt"] = Math.Round(d.tas); r["gs_kt"] = Math.Round(d.gs);
                 r["mach"] = Math.Round(d.mach, 3); r["vs_fpm"] = Math.Round(d.vs); r["hdg"] = Math.Round(d.hdg); r["oat_c"] = Math.Round(d.oat, 1); r["fuel_kg"] = Math.Round(d.fuelLb * 0.45359237);
+                r["lights"] = new Dictionary<string, object> { { "landing", d.lLanding > 0.5 }, { "taxi", d.lTaxi > 0.5 }, { "beacon", d.lBeacon > 0.5 }, { "strobe", d.lStrobe > 0.5 }, { "nav", d.lNav > 0.5 } };
+                r["ap_master"] = d.apMaster > 0.5; r["flaps_index"] = (int)Math.Round(d.flapsIdx); r["seatbelts"] = d.seatbelt > 0.5; r["door_pct"] = Math.Round(d.door);
+                if (GsxSeen) r["gsx"] = new Dictionary<string, object> { { "running", GsxNow.couatl > 0.5 }, { "boarding", (int)GsxNow.boarding }, { "deboarding", (int)GsxNow.deboarding }, { "departure", (int)GsxNow.departure },
+                    { "refuel", (int)GsxNow.refuel }, { "catering", (int)GsxNow.catering }, { "pax_boarded", (int)GsxNow.paxBoarding }, { "pax_total", (int)GsxNow.paxTotal }, { "menu_open", GsxNow.menuOpen > 0.5 } };
                 r["on_ground"] = d.onGround > 0.5; r["engines_running"] = Engines; r["parking_brake"] = d.pbrake > 0.5; r["gear_down"] = d.gear > 0.5;
             }
             r["max"] = new Dictionary<string, object> { { "mach", Math.Round(maxMach, 2) }, { "alt_ft", Math.Round(maxAlt) } };
