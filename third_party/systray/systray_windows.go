@@ -1111,3 +1111,7 @@ func resetMenu() {
 	wt.menuItemIcons = make(map[uint32]windows.Handle)
 	wt.createMenu()
 }
+
+// WindowHandle returns the tray's own hidden top-level window (MooseNet: used to post SC_MONITORPOWER to this one
+// window only, instead of broadcasting to every window on the desktop).
+func WindowHandle() uintptr { return uintptr(wt.window) }
