@@ -401,6 +401,10 @@ func has(f string) bool   { _, err := os.Stat(ctl(f)); return err == nil }
 func touch(f string)      { _ = os.WriteFile(ctl(f), []byte(time.Now().Format(time.RFC3339)), 0o644) }
 func remove(f string)     { _ = os.Remove(ctl(f)) }
 func toggle(f string) {
+	if f == "BUILDER_ON" {
+		builderFlagToggle()
+		return
+	}
 	if has(f) {
 		remove(f)
 	} else {
