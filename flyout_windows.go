@@ -56,8 +56,20 @@ func startFlyout() {
 		go func() { _ = exec.Command(exe, "--flyout", side).Start() }()
 		return true
 	}
-	// state for the panel
-	go func() {
+	startPanelState()
+}
+
+// startPanelState publishes control\tray-state.ini every second and takes control\TRAY_CMD words (Stream Deck, the
+// dock's Night/Game chips, FanApp flyout). Runs in tray AND headless mode (operator 2026-12-11 01:20 PT: under Aperture
+// the Deck's Overnight did nothing because only the tray's flyout start ran this loop).
+var panelOnce sync.Once
+
+func startPanelState() {
+	panelOnce.Do(func() { go panelStateLoop() })
+}
+
+func panelStateLoop() {
+	{
 		for {
 			body := fmt.Sprintf("game=%s\r\nauto_game=%s\r\nbuilder=%s\r\nfull_power=%s\r\ntdarr=%s\r\novernight=%s\r\nfan_max=%s\r\nupdated=%s\r\n",
 				trayChecked(mGame), trayChecked(mAuto), trayChecked(mBuild), trayChecked(mFull), trayChecked(mTdarr),
@@ -72,7 +84,7 @@ func startFlyout() {
 			}
 			time.Sleep(time.Second)
 		}
-	}()
+	}
 }
 
 func click(m *systray.MenuItem) {
