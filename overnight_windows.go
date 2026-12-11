@@ -276,7 +276,14 @@ func enterOvernightMode(resume bool) {
 				leaveOvernight("morning " + morning.Format("15:04"))
 				return
 			}
-			if t := lastInputTick(); t != last {
+			if t := lastInputTick(); t != last && !getSetting("overnight_wake_on_input", "0").is1() {
+				// operator 2026-12-11 10:01 PT: "For overnight I want no input to wake only the deck key." Any input
+				// (keyboard, mouse, controller) goes straight back to dark; only the Deck/menu Normal command leaves Overnight.
+				last = t
+				lastPos = cursorPos()
+				keyboardPressed()
+				screensOff()
+			} else if t != last {
 				last = t
 				pos := cursorPos()
 				mouse := pos != lastPos || mouseButtonDown()
@@ -309,7 +316,7 @@ func enterOvernightMode(resume bool) {
 				}
 				sawKb = false
 				windowStart = time.Now()
-				if activeKb >= 4 && getSetting("overnight_wake_on_use", "1").is1() {
+				if activeKb >= 4 && getSetting("overnight_wake_on_input", "0").is1() && getSetting("overnight_wake_on_use", "1").is1() {
 					leaveOvernight("at the desk (2 min of typing)")
 					return
 				}
