@@ -187,7 +187,7 @@ func opsRunner() {
 	runLog(fmt.Sprintf("ops-runner up (tray v%s, pid=%d)", version, os.Getpid()))
 	for {
 		time.Sleep(5 * time.Second)
-		if has("RUNNER_OFF") {
+		if has("RUNNER_OFF") || nodeOwnerRust("ops") {
 			continue
 		}
 		files, _ := filepath.Glob(filepath.Join(in, "*.ps1"))
@@ -199,7 +199,31 @@ func opsRunner() {
 }
 
 func runOne(f, done, logs, ctl, stdin string, runLog func(string)) {
+	if nodeOwnerRust("ops") {
+		return
+	}
+	release, ok := claimOpsJob()
+	if !ok {
+		return
+	}
+	defer release()
+	if _, err := os.Stat(f); err != nil {
+		return
+	} // Rust may have consumed it while waiting
 	name := strings.TrimSuffix(filepath.Base(f), ".ps1")
+	if _, err := os.Stat(filepath.Join(done, name+".json")); err == nil {
+		runLog("refused completed name collision: " + filepath.Base(f))
+		return
+	}
+	if _, err := os.Stat(filepath.Join(done, filepath.Base(f))); err == nil {
+		runLog("refused completed name collision: " + filepath.Base(f))
+		return
+	}
+	locked, err := openOpsScript(f)
+	if err != nil {
+		return
+	}
+	defer locked.Close()
 	sum := fileSHA256(f)
 	runLog(fmt.Sprintf("RUN %s sha=%s", filepath.Base(f), sum))
 	stdout, _ := os.Create(filepath.Join(logs, name+".log"))
@@ -245,6 +269,7 @@ func runOne(f, done, logs, ctl, stdin string, runLog func(string)) {
 	stdout.Close()
 	stderr.Close()
 	in.Close()
+	locked.Close()
 	_ = os.Remove(busy)
 	secs := int(time.Since(t0).Seconds())
 	j, _ := json.MarshalIndent(map[string]any{"name": filepath.Base(f), "sha256": sum, "rc": rc, "secs": secs, "ended": time.Now().Format(time.RFC3339Nano)}, "", "    ")
