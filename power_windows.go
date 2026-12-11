@@ -85,7 +85,7 @@ func startPowerAndFans() {
 	mFanApp := mFans.AddSubMenuItem("Open fan dashboard", "")
 	mFanWidget := mFans.AddSubMenuItem("Show floating widget", "")
 	// Restore the floating widget at startup if it was open when the tray last ran (widget.ini visible=1).
-	if b, err := os.ReadFile(filepath.Join(fanRoot, "state", "widget.ini")); err == nil && strings.Contains(string(b), "visible=1") {
+	if b, err := readSharedNodeFile(filepath.Join(fanRoot, "state", "widget.ini")); err == nil && strings.Contains(string(b), "visible=1") {
 		_ = exec.Command(filepath.Join(fanRoot, "bin", "FanApp.exe"), "--widget").Start()
 	}
 	// Lighting engine (MooseNet Light): single instance; it reads fan\state\light.txt (enabled=0 hands lighting back to the Razer/SteelSeries apps).
@@ -209,7 +209,7 @@ func powerTick() {
 	game := has("GAME_MODE")
 	pct, why := powerTarget(getLastState(), game, q)
 	want := fmt.Sprintf("%d", pct)
-	if b, _ := os.ReadFile(ctl("POWER_TARGET")); strings.TrimSpace(string(b)) != want {
+	if b, _ := readSharedNodeFile(ctl("POWER_TARGET")); strings.TrimSpace(string(b)) != want {
 		_ = os.WriteFile(ctl("POWER_TARGET"), []byte(want), 0o644)
 		logLine(fmt.Sprintf("power: max processor state %d%% (%s)", pct, why))
 	}
@@ -241,7 +241,7 @@ func setCheck(m *systray.MenuItem, on bool) {
 
 // fanStatus reads the fan controller's status file; ok=false when it is missing or stale.
 func fanStatus() (map[string]string, bool) {
-	b, err := os.ReadFile(filepath.Join(fanRoot, "state", "status.txt"))
+	b, err := readSharedNodeFile(filepath.Join(fanRoot, "state", "status.txt"))
 	if err != nil {
 		return nil, false
 	}
@@ -289,7 +289,7 @@ func fanMenuRefresh() {
 var appliedPower string
 
 func applyPowerTarget() {
-	b, err := os.ReadFile(filepath.Join(serviceRoot(), "ops", "control", "POWER_TARGET"))
+	b, err := readSharedNodeFile(filepath.Join(serviceRoot(), "ops", "control", "POWER_TARGET"))
 	want := strings.TrimSpace(string(b))
 	if err != nil || (want != "99" && want != "100") {
 		want = "100" // no instruction (tray not running) -> never leave the CPU capped

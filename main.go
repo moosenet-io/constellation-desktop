@@ -415,7 +415,13 @@ func (v setting) is1() bool { return v.s == "1" }
 
 func settingsPath() string { return ctl("tray-settings.ini") }
 func getSetting(k, d string) setting {
-	b, err := os.ReadFile(settingsPath())
+	release, err := lockTraySettings()
+	if err != nil {
+		logLine("settings read refused: " + err.Error())
+		return setting{d}
+	}
+	defer release()
+	b, err := readSharedNodeFile(settingsPath())
 	if err != nil {
 		return setting{d}
 	}
@@ -434,7 +440,11 @@ func setSetting(k, v string) {
 		return
 	}
 	defer release()
-	b, _ := os.ReadFile(settingsPath())
+	b, readErr := readSharedNodeFile(settingsPath())
+	if readErr != nil && !os.IsNotExist(readErr) {
+		logLine("settings write read failed: " + readErr.Error())
+		return
+	}
 	var out []string
 	for _, l := range strings.Split(string(b), "\n") {
 		l = strings.TrimRight(l, "\r")
@@ -443,7 +453,9 @@ func setSetting(k, v string) {
 		}
 	}
 	out = append(out, k+"="+v)
-	_ = os.WriteFile(settingsPath(), []byte(strings.Join(out, "\n")+"\n"), 0o644)
+	if err := writeSharedNodeFile(settingsPath(), []byte(strings.Join(out, "\n")+"\n")); err != nil {
+		logLine("settings replace failed: " + err.Error())
+	}
 }
 
 // ---------- small helpers

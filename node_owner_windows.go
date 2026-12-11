@@ -15,7 +15,7 @@ import (
 )
 
 func nodeOwnerRust(module string) bool {
-	b, err := os.ReadFile(ctl("aperture.ini"))
+	b, err := readSharedNodeFile(ctl("aperture.ini"))
 	if err != nil {
 		return false
 	}

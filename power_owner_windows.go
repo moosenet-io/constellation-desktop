@@ -117,7 +117,7 @@ func consumeRustPowerState() {
 	if mPower != nil {
 		mPower.SetTitle("Target: unavailable (Rust power owner)")
 	}
-	b, err := os.ReadFile(ctl("power-state.json"))
+	b, err := readSharedNodeFile(ctl("power-state.json"))
 	if err != nil || len(b) > 65536 {
 		return
 	}
@@ -209,7 +209,7 @@ func applyPowerPercent(text string) error {
 }
 func rustPowerLeaseExpired() bool {
 	control := filepath.Join(serviceRoot(), "ops", "control")
-	raw, err := os.ReadFile(filepath.Join(control, "aperture.ini"))
+	raw, err := readSharedNodeFile(filepath.Join(control, "aperture.ini"))
 	if err != nil || !parseNodeOwner(raw, "power") {
 		return false
 	}
