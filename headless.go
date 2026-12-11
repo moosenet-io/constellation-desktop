@@ -32,8 +32,8 @@ type nodeMenu struct {
 }
 
 func headlessBridge() {
+	startPanelState() // preserve upstream 4febc96: tray-state.ini and TRAY_CMD under headless
 	logLine("headless: Aperture Desktop draws the tray; menu model at node-menu.json, commands via NODE_CMD")
-	startPanelState() // tray-state.ini + TRAY_CMD (Stream Deck, dock chips) keep working without the tray
 	last := ""
 	for {
 		if b, err := os.ReadFile(ctl("NODE_CMD")); err == nil {
@@ -56,6 +56,7 @@ func headlessBridge() {
 			key := string(b[strings.Index(string(b), `"state"`):]) // skip the timestamp when deciding to rewrite
 			if key != last || time.Now().Second()%10 == 0 {
 				last = key
+				publishApertureMenu(b)
 				tmp := ctl("node-menu.json.tmp")
 				if os.WriteFile(tmp, b, 0o644) == nil {
 					_ = os.Rename(tmp, ctl("node-menu.json"))
