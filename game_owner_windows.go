@@ -202,7 +202,7 @@ func claimGameAuto() (func(), bool) {
 // explicit Go adapters consuming Rust's committed snapshot. This reuses the
 // original autoGame tick (no new polling loop); only Rust writes GAME_MODE.
 func consumeRustGameState() {
-	b, err := os.ReadFile(ctl("game-state.json"))
+	b, err := readSharedNodeFile(ctl("game-state.json"))
 	if err != nil || len(b) > 65536 {
 		return
 	}
@@ -225,7 +225,7 @@ func consumeRustGameState() {
 	if s.ChangeID == "" {
 		return
 	}
-	ack, _ := os.ReadFile(ctl("game-reconciled"))
+	ack, _ := readSharedNodeFile(ctl("game-reconciled"))
 	if string(ack) == s.ChangeID {
 		return
 	}
