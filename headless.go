@@ -33,6 +33,7 @@ type nodeMenu struct {
 
 func headlessBridge() {
 	logLine("headless: Aperture Desktop draws the tray; menu model at node-menu.json, commands via NODE_CMD")
+	startPanelState() // tray-state.ini + TRAY_CMD (Stream Deck, dock chips) keep working without the tray
 	last := ""
 	for {
 		if b, err := os.ReadFile(ctl("NODE_CMD")); err == nil {
