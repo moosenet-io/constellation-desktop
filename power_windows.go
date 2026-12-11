@@ -15,8 +15,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -30,14 +30,14 @@ var (
 	lastStateMu sync.Mutex
 	queueDepth  = -1 // build-door queue (offloadable jobs), -1 = unknown
 	queueMu     sync.Mutex
-	queueHist   []int   // last polls (1/min) of the door's offloadable count
-	pressOn     = 3.0   // boost when the 10-min average reaches this...
-	pressOff    = 1.0   // ...and drop back when it falls to this (hysteresis). The door may publish better values.
+	queueHist   []int // last polls (1/min) of the door's offloadable count
+	pressOn     = 3.0 // boost when the 10-min average reaches this...
+	pressOff    = 1.0 // ...and drop back when it falls to this (hysteresis). The door may publish better values.
 	pressure    bool
 )
 
 func setLastState(st string) { lastStateMu.Lock(); lastState = st; lastStateMu.Unlock() }
-func getLastState() string  { lastStateMu.Lock(); defer lastStateMu.Unlock(); return lastState }
+func getLastState() string   { lastStateMu.Lock(); defer lastStateMu.Unlock(); return lastState }
 
 const fanRoot = `B:\MooseNet\fan`
 
@@ -64,8 +64,8 @@ func powerTarget(st string, game bool, _ int) (pct int, why string) {
 // ---- tray side ----
 
 var (
-	mPower                            *systray.MenuItem
-	mPwrAuto, mPwrQuiet, mPwrPerf     *systray.MenuItem
+	mPower                               *systray.MenuItem
+	mPwrAuto, mPwrQuiet, mPwrPerf        *systray.MenuItem
 	mFanStat, mFanMax, mFanAuto, mFanWin *systray.MenuItem
 )
 
@@ -113,15 +113,15 @@ func startPowerAndFans() {
 		for {
 			select {
 			case <-mPwrAuto.ClickedCh:
-				setSetting("power_mode", "auto")
+				powerModeRequest("auto")
 			case <-mPwrQuiet.ClickedCh:
-				setSetting("power_mode", "quiet")
+				powerModeRequest("quiet")
 			case <-mPwrPerf.ClickedCh:
-				setSetting("power_mode", "performance")
+				powerModeRequest("performance")
 			case <-mFanAuto.ClickedCh:
-				_ = os.Remove(filepath.Join(fanRoot, "state", "override.txt"))
+				powerFanRequest(false)
 			case <-mFanMax.ClickedCh:
-				_ = os.WriteFile(filepath.Join(fanRoot, "state", "override.txt"), []byte("mode=max\r\nuntil="+time.Now().UTC().Add(30*time.Minute).Format(time.RFC3339)+"\r\n"), 0o644)
+				powerFanRequest(true)
 			case <-mFanWin.ClickedCh:
 				p.Open(filepath.Join(fanRoot, "config", "fanctl.ini"))
 			}
@@ -145,6 +145,9 @@ func startPowerAndFans() {
 // pollQueue reads the build door's queue depth. The door publishes queue.json next to the job server's ready list
 // (job_server .../ready/ -> .../queue.json: {"queued":n,"offloadable":n,"ts":...}); unknown until that exists.
 func pollQueue() {
+	if nodeOwnerRust("power") {
+		return
+	}
 	js := getSetting("job_server", getSetting("job_server_default", "").s).s
 	q := -1
 	if js != "" {
@@ -154,7 +157,7 @@ func pollQueue() {
 			var v struct {
 				Queued      int     `json:"queued"`
 				Offloadable int     `json:"offloadable"`
-				PressureOn  float64 `json:"pressure_on"`  // the door's data-derived thresholds, when published
+				PressureOn  float64 `json:"pressure_on"` // the door's data-derived thresholds, when published
 				PressureOff float64 `json:"pressure_off"`
 			}
 			if r.StatusCode == 200 && json.NewDecoder(r.Body).Decode(&v) == nil {
@@ -194,6 +197,12 @@ func pollQueue() {
 }
 
 func powerTick() {
+	release, ok := claimPowerTick()
+	if !ok {
+		fanMenuRefresh()
+		return
+	}
+	defer release()
 	queueMu.Lock()
 	q := queueDepth
 	queueMu.Unlock()
@@ -243,13 +252,14 @@ func fanStatus() (map[string]string, bool) {
 		}
 	}
 	t, err := time.Parse(time.RFC3339Nano, kv["updated"])
-	return kv, err == nil && time.Since(t) < 20*time.Second
+	age := time.Since(t)
+	return kv, err == nil && age >= 0 && age < 20*time.Second
 }
 
 // tooltipWithFans adds the fan line under the node status (Windows tooltips hold about 127 characters).
 func tooltipWithFans(node string) string {
 	kv, ok := fanStatus()
-	line := "Fans: not reporting (BIOS control)"
+	line := "Fans: not reporting"
 	if ok {
 		line = fmt.Sprintf("Fans %s: water ~%sC, %sW\nRad %s%%  Pump %s%%  Case %s%%", kv["mode"], kv["water_est_c"], kv["load_w"], kv["radiator_pct"], kv["pump_pct"], kv["case_pct"])
 	}
@@ -266,7 +276,7 @@ func fanMenuRefresh() {
 	}
 	kv, ok := fanStatus()
 	if !ok {
-		mFanStat.SetTitle("Fans: fan service not reporting (BIOS control)")
+		mFanStat.SetTitle("Fans: fan service not reporting")
 		return
 	}
 	mFanStat.SetTitle(fmt.Sprintf("Fans: %s | water ~%s C | rad %s%% | pump %s%%", kv["mode"], kv["water_est_c"], kv["radiator_pct"], kv["pump_pct"]))
@@ -287,13 +297,16 @@ func applyPowerTarget() {
 	if st, err := os.Stat(filepath.Join(serviceRoot(), "ops", "control", "POWER_TARGET")); err == nil && time.Since(st.ModTime()) > 10*time.Minute {
 		want = "100" // stale instruction (tray gone) -> full boost
 	}
+	if rustPowerLeaseExpired() {
+		want = "100"
+	}
 	if want == appliedPower {
 		return
 	}
-	for _, k := range []string{"/setacvalueindex", "/setdcvalueindex"} {
-		_ = hidden("powercfg", k, "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX", want).Run()
+	if err := applyPowerPercent(want); err != nil {
+		logLine("power apply failed: " + err.Error())
+		return
 	}
-	_ = hidden("powercfg", "/setactive", "SCHEME_CURRENT").Run()
 	appliedPower = want
 	f, err := os.OpenFile(filepath.Join(serviceRoot(), "ops", "logs", "power.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err == nil {

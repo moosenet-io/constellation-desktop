@@ -43,7 +43,7 @@ func publishApertureMenu(raw []byte) {
 	if mRunner == nil {
 		return
 	}
-	bindings := map[string]any{"version": 2, "ops": systray.MenuID(mRunner), "game": systray.MenuID(mGame), "auto": systray.MenuID(mAuto)}
+	bindings := map[string]any{"version": 2, "ops": systray.MenuID(mRunner), "game": systray.MenuID(mGame), "auto": systray.MenuID(mAuto), "power_guard": 1, "power_auto": systray.MenuID(mPwrAuto), "power_quiet": systray.MenuID(mPwrQuiet), "power_performance": systray.MenuID(mPwrPerf), "fan_max": systray.MenuID(mFanMax), "fan_auto": systray.MenuID(mFanAuto)}
 	b, err := json.Marshal(map[string]any{"menu": json.RawMessage(raw), "bindings": bindings})
 	if err != nil {
 		return
