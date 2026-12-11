@@ -289,6 +289,8 @@ func (s *nodeService) Execute(args []string, req <-chan svc.ChangeRequest, st ch
 	defer t.Stop()
 	pt := time.NewTicker(5 * time.Second)
 	defer pt.Stop()
+	rt := time.NewTicker(1 * time.Second) // rudder gate: catch MSFS start fast
+	defer rt.Stop()
 	healDoorSSH()
 	applyPowerTarget()
 	for {
@@ -302,12 +304,15 @@ func (s *nodeService) Execute(args []string, req <-chan svc.ChangeRequest, st ch
 				_ = os.WriteFile(filepath.Join(serviceRoot(), "ops", "control", "POWER_TARGET"), []byte("100"), 0o644)
 				appliedPower = ""
 				applyPowerTarget() // never leave the CPU capped when the service stops
+				rudderSet(true, "service stopping") // never leave the pedals disabled
 				return false, 0
 			}
 		case <-t.C:
 			healDoorSSH()
 		case <-pt.C:
 			applyPowerTarget()
+		case <-rt.C:
+			rudderGateTick()
 		}
 	}
 }
