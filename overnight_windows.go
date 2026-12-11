@@ -245,6 +245,7 @@ func enterOvernightMode(resume bool) {
 		windowStart := time.Now()
 		sawKb := false
 		lastPwr := time.Time{}
+		lastDark := time.Now()
 		for overnightOn && gen == overnightGen {
 			time.Sleep(400 * time.Millisecond)
 			if !overnightOn || gen != overnightGen {
@@ -275,6 +276,13 @@ func enterOvernightMode(resume bool) {
 					kbAt = time.Now() // keyboard: Windows already woke the screens; leave them on
 					sawKb = true
 				}
+			}
+			// operator 2026-12-11 01:28 PT: the screens went dark, then came straight back and stayed on. Something other than
+			// input woke them (an app's display power request), which the input check above never sees. Without keyboard use
+			// in the last 90 s, re-darken every 45 s; SC_MONITORPOWER on screens that are already off does nothing.
+			if time.Since(kbAt) > 90*time.Second && time.Since(lastDark) >= 45*time.Second {
+				lastDark = time.Now()
+				screensOff()
 			}
 			if time.Since(windowStart) >= 30*time.Second {
 				if sawKb {
