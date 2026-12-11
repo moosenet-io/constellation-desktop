@@ -69,6 +69,18 @@ func cursorPos() point {
 }
 
 // mouseButtonDown: one GetAsyncKeyState read per mouse button (no keyboard scanning).
+// keyboardPressed reports whether any keyboard key went down since the previous call (GetAsyncKeyState low bit) or is held now.
+// Mouse buttons (1-6) are excluded; controller/HID input never sets these.
+func keyboardPressed() bool {
+	hit := false
+	for vk := uintptr(8); vk <= 254; vk++ {
+		if r, _, _ := procGetAsyncKey.Call(vk); r&0x8001 != 0 {
+			hit = true // keep looping so every key's "pressed since last call" bit is drained
+		}
+	}
+	return hit
+}
+
 func mouseButtonDown() bool {
 	for _, vk := range []uintptr{0x01, 0x02, 0x04, 0x05, 0x06} {
 		if r, _, _ := procGetAsyncKey.Call(vk); r&0x8000 != 0 {
@@ -238,6 +250,7 @@ func enterOvernightMode(resume bool) {
 	go func() {
 		time.Sleep(2 * time.Second) // let the menu / Stream Deck press settle, then go dark
 		screensOff()
+		keyboardPressed() // drain stale key bits (the menu/Deck press)
 		last := lastInputTick()
 		lastPos := cursorPos()
 		var kbAt time.Time      // last keyboard input
@@ -272,6 +285,10 @@ func enterOvernightMode(resume bool) {
 					if time.Since(kbAt) > 60*time.Second {
 						screensOff() // the cat (or a bumped mouse): back to dark
 					}
+				} else if !keyboardPressed() {
+					// operator 2026-12-11 09:22: screens came straight back on. Diagnosis: a game controller (rudder pedals /
+					// HID game controller jitter) bumps the system last-input tick every ~280 ms with no keyboard or mouse
+					// event at all. That is not someone at the desk: ignore it (controllers are never blocked, only ignored).
 				} else {
 					kbAt = time.Now() // keyboard: Windows already woke the screens; leave them on
 					sawKb = true
