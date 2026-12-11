@@ -96,7 +96,9 @@ func startPowerAndFans() {
 	if _, err := os.Stat(filepath.Join(fanRoot, "bin", "MooseNetInput.exe")); err == nil {
 		_ = exec.Command(filepath.Join(fanRoot, "bin", "MooseNetInput.exe")).Start()
 	}
-	startFlyout()
+	if !headless {
+		startFlyout()
+	}
 	go func() {
 		for {
 			select {

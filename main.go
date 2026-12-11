@@ -55,6 +55,8 @@ func main() {
 	if handleArgs() { // --service / --install-service / --uninstall-service (Windows)
 		return
 	}
+	headless = len(os.Args) > 1 && os.Args[1] == "--headless"
+	systray.Headless = headless
 	if !p.SingleInstance() {
 		return // another tray is already running (login autostart + a manual start)
 	}
@@ -63,7 +65,13 @@ func main() {
 	}
 	// Operator 2026-11-29: the tray starts with Windows by default. Only the first run turns it on; after that the
 	// "Start with Windows" menu switch is the operator's choice.
-	if getSetting("autostart", "").s == "" {
+	if headless { // Aperture Desktop owns startup and draws the tray; drop our own login entry once
+		if p.Autostart() {
+			if msg := p.SetAutostart(false); msg != "" {
+				logLine("headless autostart off: " + msg)
+			}
+		}
+	} else if getSetting("autostart", "").s == "" {
 		if msg := p.SetAutostart(true); msg != "" {
 			logLine("autostart: " + msg)
 		}
@@ -148,6 +156,9 @@ func onReady() {
 		}()
 	}
 	mAutoSt = systray.AddMenuItemCheckbox("Start with Windows", "", p.Autostart())
+	if headless {
+		mAutoSt.Hide() // Aperture Desktop starts the node with Windows
+	}
 	mLogs := systray.AddMenuItem("Open logs folder", "")
 	mFolder := systray.AddMenuItem("Open node folder", "")
 	mUpdate = systray.AddMenuItem("Check for updates (v"+version+")", "")
@@ -241,6 +252,9 @@ func onReady() {
 			refresh()
 		}
 	}()
+	if headless {
+		go headlessBridge()
+	}
 	startBackground() // Windows: hidden ops runner + minute reconciler (no script windows, no scheduled task)
 	go func() {
 		for {
@@ -373,7 +387,8 @@ func refresh() {
 		setIcon(st)
 		lastIcon = st
 	}
-	systray.SetTooltip(tooltipWithFans("MooseNet node: " + label))
+	nodeTip = tooltipWithFans("MooseNet node: " + label)
+	systray.SetTooltip(nodeTip)
 }
 
 // ---------- control files

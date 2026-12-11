@@ -6,6 +6,7 @@ import (
 	"log"
 	"runtime"
 	"sync"
+	"time"
 	"sync/atomic"
 )
 
@@ -53,6 +54,8 @@ type MenuItem struct {
 	isCheckable bool
 	// parent item, for sub menus
 	parent *MenuItem
+	// hidden is tracked for Snapshot (MooseNet headless mode)
+	hidden bool
 }
 
 func (item *MenuItem) String() string {
@@ -165,12 +168,16 @@ func AddMenuItemCheckbox(title string, tooltip string, checked bool) *MenuItem {
 
 // AddSeparator adds a separator bar to the menu
 func AddSeparator() {
-	addSeparator(currentID.Add(1), 0)
+	id := currentID.Add(1)
+	noteSeparator(id, 0)
+	addSeparator(id, 0)
 }
 
 // AddSeparator adds a separator bar to the submenu
 func (item *MenuItem) AddSeparator() {
-	addSeparator(currentID.Add(1), item.id)
+	id := currentID.Add(1)
+	noteSeparator(id, item.id)
+	addSeparator(id, item.id)
 }
 
 // AddSubMenuItem adds a nested sub-menu item with the designated title and tooltip.
@@ -224,6 +231,7 @@ func (item *MenuItem) Disable() {
 
 // Hide hides a menu item
 func (item *MenuItem) Hide() {
+	item.hidden = true
 	hideMenuItem(item)
 }
 
@@ -242,6 +250,7 @@ func (item *MenuItem) Remove() {
 
 // Show shows a previously hidden menu item
 func (item *MenuItem) Show() {
+	item.hidden = false
 	showMenuItem(item)
 }
 
@@ -283,4 +292,72 @@ func systrayMenuItemSelected(id uint32) {
 	// in case no one waiting for the channel
 	default:
 	}
+}
+
+// ---------------- MooseNet headless mode (2026-12-11) ----------------
+// Headless keeps the whole menu model, the hidden message window and every ClickedCh working, but never puts an
+// icon in the notification area. Another shell (Aperture Desktop) renders the menu from Snapshot() and clicks items
+// with ClickID(), so it gets every feature of the tray without re-implementing it (strangler-fig migration).
+var Headless bool
+
+var (
+	sepMu sync.Mutex
+	seps  = map[uint32]uint32{} // separator id -> parent id (0 = top level)
+)
+
+func noteSeparator(id, parent uint32) { sepMu.Lock(); seps[id] = parent; sepMu.Unlock() }
+
+// SnapItem is one menu entry (or separator) as Aperture sees it. Order = creation order.
+type SnapItem struct {
+	ID        uint32 `json:"id"`
+	Parent    uint32 `json:"parent"`
+	Title     string `json:"title,omitempty"`
+	Tooltip   string `json:"tooltip,omitempty"`
+	Disabled  bool   `json:"disabled,omitempty"`
+	Checked   bool   `json:"checked,omitempty"`
+	Checkable bool   `json:"checkable,omitempty"`
+	Hidden    bool   `json:"hidden,omitempty"`
+	Separator bool   `json:"separator,omitempty"`
+}
+
+// Snapshot returns every menu item and separator in creation order.
+func Snapshot() []SnapItem {
+	out := []SnapItem{}
+	menuItemsLock.RLock()
+	for _, it := range menuItems {
+		var par uint32
+		if it.parent != nil {
+			par = it.parent.id
+		}
+		out = append(out, SnapItem{ID: it.id, Parent: par, Title: it.title, Tooltip: it.tooltip, Disabled: it.disabled, Checked: it.checked, Checkable: it.isCheckable, Hidden: it.hidden})
+	}
+	menuItemsLock.RUnlock()
+	sepMu.Lock()
+	for id, par := range seps {
+		out = append(out, SnapItem{ID: id, Parent: par, Separator: true})
+	}
+	sepMu.Unlock()
+	for i := 1; i < len(out); i++ { // insertion sort by id (small lists)
+		for j := i; j > 0 && out[j].ID < out[j-1].ID; j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out
+}
+
+// ClickID delivers a click to a menu item as if it was chosen in the tray menu. False if unknown or disabled.
+func ClickID(id uint32) bool {
+	menuItemsLock.RLock()
+	it, ok := menuItems[id]
+	menuItemsLock.RUnlock()
+	if !ok || it.disabled {
+		return false
+	}
+	go func() {
+		select {
+		case it.ClickedCh <- struct{}{}:
+		case <-time.After(3 * time.Second):
+		}
+	}()
+	return true
 }
