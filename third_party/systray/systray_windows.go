@@ -129,6 +129,9 @@ type notifyIconData struct {
 
 func (nid *notifyIconData) add() error {
 	const NIM_ADD = 0x00000000
+	if Headless {
+		return nil
+	}
 	res, _, err := pShellNotifyIcon.Call(
 		uintptr(NIM_ADD),
 		uintptr(unsafe.Pointer(nid)),
@@ -141,6 +144,9 @@ func (nid *notifyIconData) add() error {
 
 func (nid *notifyIconData) modify() error {
 	const NIM_MODIFY = 0x00000001
+	if Headless {
+		return nil
+	}
 	res, _, err := pShellNotifyIcon.Call(
 		uintptr(NIM_MODIFY),
 		uintptr(unsafe.Pointer(nid)),
@@ -153,6 +159,9 @@ func (nid *notifyIconData) modify() error {
 
 func (nid *notifyIconData) delete() error {
 	const NIM_DELETE = 0x00000002
+	if Headless {
+		return nil
+	}
 	res, _, err := pShellNotifyIcon.Call(
 		uintptr(NIM_DELETE),
 		uintptr(unsafe.Pointer(nid)),
