@@ -133,13 +133,7 @@ func buildGameMenu() {
 				if k == "" {
 					continue
 				}
-				on := !exempt(k)
-				setExempt(k, on)
-				if on {
-					notify("Builds keep running while " + gameSlotNames[i] + " plays")
-				}
-				refreshGameMenu()
-				autoGame()
+				gameExemption(k, gameSlotNames[i], !exempt(k), false)
 			}
 		}(i, it)
 	}
@@ -162,11 +156,7 @@ func buildGameMenu() {
 				b := filepath.Base(path)
 				g.Name = strings.TrimSuffix(b, filepath.Ext(b))
 			}
-			setExempt(g.Key, true)
-			noteRecent([]gameProc{g})
-			refreshGameMenu()
-			notify("Exempted " + g.Name + ": builds keep running while it plays")
-			autoGame()
+			gameExemption(g.Key, g.Name, true, true)
 		}
 	}()
 	refreshGameMenu()

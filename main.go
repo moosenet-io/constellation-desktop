@@ -168,10 +168,9 @@ func onReady() {
 		for {
 			select {
 			case <-mGame.ClickedCh:
-				toggle("GAME_MODE")
-				autoSet = false
+				gameManualToggle()
 			case <-mAuto.ClickedCh:
-				setSetting("auto_game", boolStr(!getSetting("auto_game", "1").is1()))
+				gameAutoToggle()
 			case <-mBuild.ClickedCh:
 				toggle("BUILDER_ON")
 			case <-mFull.ClickedCh:
@@ -283,6 +282,11 @@ var (
 )
 
 func autoGame() {
+	release, ok := claimGameAuto()
+	if !ok {
+		return
+	}
+	defer release()
 	gs := p.RunningGames(splitList(getSetting("game_names", "").s), splitList(getSetting("game_ignore", defaultIgnore).s))
 	var blocking []gameProc
 	uniq := map[string]bool{}
@@ -424,6 +428,12 @@ func getSetting(k, d string) setting {
 	return setting{d}
 }
 func setSetting(k, v string) {
+	release, err := lockTraySettings()
+	if err != nil {
+		logLine("settings write refused: " + err.Error())
+		return
+	}
+	defer release()
 	b, _ := os.ReadFile(settingsPath())
 	var out []string
 	for _, l := range strings.Split(string(b), "\n") {
