@@ -59,6 +59,9 @@ func claimOpsJob() (func(), bool) {
 	// Keep the acquiring OS thread until ReleaseMutex, including process waits.
 	runtime.LockOSThread()
 	h, err := windows.CreateMutex(nil, false, syscall.StringToUTF16Ptr(`Local\MooseNetOpsOwnerV1`))
+	if err == windows.ERROR_ALREADY_EXISTS && h != 0 {
+		err = nil // existing named mutex: valid handle, not a failure
+	}
 	if err != nil {
 		runtime.UnlockOSThread()
 		return nil, false
