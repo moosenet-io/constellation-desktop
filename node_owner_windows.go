@@ -9,6 +9,7 @@ import (
 	"fyne.io/systray"
 	"golang.org/x/sys/windows"
 	"os"
+	"runtime"
 	"strings"
 	"syscall"
 )
@@ -42,7 +43,7 @@ func publishApertureMenu(raw []byte) {
 	if mRunner == nil {
 		return
 	}
-	bindings := map[string]any{"version": 1, "ops": systray.MenuID(mRunner)}
+	bindings := map[string]any{"version": 2, "ops": systray.MenuID(mRunner), "game": systray.MenuID(mGame), "auto": systray.MenuID(mAuto)}
 	b, err := json.Marshal(map[string]any{"menu": json.RawMessage(raw), "bindings": bindings})
 	if err != nil {
 		return
@@ -54,16 +55,21 @@ func publishApertureMenu(raw []byte) {
 }
 
 func claimOpsJob() (func(), bool) {
+	// Win32 mutex ownership is thread-affine, not goroutine-affine.
+	// Keep the acquiring OS thread until ReleaseMutex, including process waits.
+	runtime.LockOSThread()
 	h, err := windows.CreateMutex(nil, false, syscall.StringToUTF16Ptr(`Local\MooseNetOpsOwnerV1`))
 	if err != nil {
+		runtime.UnlockOSThread()
 		return nil, false
 	}
 	result, err := windows.WaitForSingleObject(h, windows.INFINITE)
 	if err != nil || (result != windows.WAIT_OBJECT_0 && result != windows.WAIT_ABANDONED) {
 		windows.CloseHandle(h)
+		runtime.UnlockOSThread()
 		return nil, false
 	}
-	release := func() { windows.ReleaseMutex(h); windows.CloseHandle(h) }
+	release := func() { windows.ReleaseMutex(h); windows.CloseHandle(h); runtime.UnlockOSThread() }
 	if nodeOwnerRust("ops") || has("RUNNER_OFF") || has(".busy") {
 		release()
 		return nil, false
