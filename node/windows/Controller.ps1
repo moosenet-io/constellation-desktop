@@ -1,10 +1,10 @@
-﻿# Controller.ps1 -- runs every minute (Task Scheduler, hidden) and makes reality match the flag files in ops\control:
+# Controller.ps1 -- runs every minute (Task Scheduler, hidden) and makes reality match the flag files in ops\control:
 #   RUNNER_OFF  present -> Ops-Runner stopped   (absent -> kept running)
 #   BUILDER_ON  present -> build watcher running (absent -> builder stopped safely)
 #   GAME_MODE   present -> builder stopped safely, whatever BUILDER_ON says (your "I want to play" switch)
 #   APPLY_WSLCONFIG present -> restart WSL to apply new caps, but only when no build job is in progress
-#   FULL_MODE   present -> Full Power: the build VM gets every logical CPU and all RAM but 6 GB (while you're away).
-#                 Removing it restores the caps saved when it was turned on. Both changes apply only when no job runs.
+#   FULL_MODE   present -> Full Power: the build VM gets every logical CPU and all RAM but 18 GB. Absent -> Normal: 48 GB.
+#   OVERNIGHT   present -> memory picks Normal/Full by itself from build load (see Memory modes). Changes apply only when no job runs.
 #   APPLY_STORAGE present -> move the build VM disk to build_dir (tray-settings.ini), make it sparse and cap it at
 #                 build_cap_gb (default 300). Only when no build runs and GAME_MODE is absent. PRUNE_NOW -> prune now.
 # Claude flips these files remotely; you flip GAME_MODE with the desktop shortcuts. Log: ops\logs\controller.log
@@ -23,27 +23,36 @@ $MoveLock = Join-Path $C '.storage-moving'
 if ((Test-Path $MoveLock) -and (((Get-Date) - (Get-Item $MoveLock).LastWriteTime).TotalHours -lt 3)) { exit }
 
 # ---- runner
-$runner = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'Ops-Runner\.ps1' }
-$runnerScript = Get-Item (Join-Path $Root 'Ops-Runner.ps1')
-$trayRunner = Join-Path $C 'RUNNER_IN_TRAY'
-if ((Test-Path $trayRunner) -and (((Get-Date) - (Get-Item $trayRunner).LastWriteTime).TotalMinutes -lt 3)) {
-  # Constellation Desktop (2026-12-06+) runs the ops runner itself, hidden: retire the old Ops-Runner.ps1 window once idle.
-  if ($runner -and -not (Test-Path (Join-Path $C '.busy'))) { $runner | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Say 'old Ops-Runner window stopped (runner lives in the tray now)' }
-} elseif (Test-Path (Join-Path $C 'RUNNER_OFF')) {
-  if ($runner) { $runner | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Say 'runner stopped (RUNNER_OFF)' }
-} else {
-  # exactly one runner: a second copy runs every inbox script twice (seen 2026-11-29)
-  if (@($runner).Count -gt 1) { $keep = $runner | Sort-Object CreationDate | Select-Object -First 1; $runner | Where-Object { $_.ProcessId -ne $keep.ProcessId } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; $runner = $keep; Say 'runner: stopped a duplicate copy' }
-  if ($runner -and -not (Test-Path (Join-Path $C '.busy'))) {
-    $started = $runner | ForEach-Object { $_.CreationDate } | Sort-Object | Select-Object -First 1
-    if ($runnerScript.LastWriteTime -gt $started) { $runner | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; $runner = $null; Say 'runner restarted to load a newer Ops-Runner.ps1' }
+# APERTURE_LEGACY_OPS_GUARD_V1: start-only. Never stop existing legacy processes.
+$opsLease = $null
+try {
+  if (-not ('ApertureLegacyOpsLease' -as [type])) { Add-Type -Path (Join-Path $Root 'ApertureLegacyOpsLease.cs') }
+  $opsLease = New-Object ApertureLegacyOpsLease($C)
+  if ($opsLease.Acquired -and ([ApertureLegacyOpsLease]::ReadOwner($C) -eq [ApertureLegacyOpsLease+Owner]::Go)) {
+    $trayRunner = Join-Path $C 'RUNNER_IN_TRAY'
+    $trayFresh = (Test-Path -LiteralPath $trayRunner) -and (((Get-Date) - (Get-Item -LiteralPath $trayRunner).LastWriteTime).TotalMinutes -lt 3)
+    if (-not $trayFresh -and -not (Test-Path -LiteralPath (Join-Path $C 'RUNNER_OFF'))) {
+      $runner = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'Ops-Runner\.ps1' })
+      $runnerScript = Join-Path $Root 'Ops-Runner.ps1'
+      if ($runner.Count -eq 0 -and (Test-Path -LiteralPath $runnerScript)) {
+        Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$runnerScript`"" -WindowStyle Hidden -WorkingDirectory $Root
+        Say 'guarded legacy runner started'
+      }
+    }
   }
-  if (-not $runner) {
-    Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$($runnerScript.FullName)`"" -WindowStyle Minimized -WorkingDirectory $Root
-    Say 'runner started'
+} catch { Say 'legacy ops guard unavailable; no runner action' }
+finally { if ($null -ne $opsLease) { $opsLease.Dispose() } }
+# ---- render lane (cc 13:39 / operator 14:00): node\render queue, own runner; RENDER_OFF stops it
+try {
+  if (-not (Test-Path -LiteralPath (Join-Path $C 'RENDER_OFF'))) {
+    $rr = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'Render-Runner\.ps1' })
+    $rrScript = Join-Path $Root 'Render-Runner.ps1'
+    if ($rr.Count -eq 0 -and (Test-Path -LiteralPath $rrScript)) {
+      Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$rrScript`"" -WindowStyle Hidden -WorkingDirectory $Root
+      Say 'render runner started'
+    }
   }
-}
-
+} catch { Say 'render lane check failed' }
 # ---- builder
 $want = (Test-Path (Join-Path $C 'BUILDER_ON')) -and -not (Test-Path (Join-Path $C 'GAME_MODE'))
 $running = [bool]((wsl -l --running -q) -replace "`0",'' | Where-Object { $_.Trim() -eq $Distro })
@@ -62,33 +71,78 @@ function Stop-Builder($why) {
   Say "builder stopped ($why)"
 }
 if (-not $want -and $running) { Stop-Builder ($(if (Test-Path (Join-Path $C 'GAME_MODE')) {'GAME_MODE'} else {'BUILDER_ON absent'})) ; $running = $false }
-# ---- Full Power (FULL_MODE)
+# ---- Memory modes (operator 2026-12-13): Normal = 48 GB / all threads but 4, Full Power = all RAM but 18 GB (75 GB on
+#   96 GB) / every thread, Overnight = picks Normal or Full by itself from build load (busy 15 min in a row -> Full,
+#   idle 30 min in a row -> Normal, at most one switch per 30 min), trading backlog against power draw.
+#   Overnight overrides FULL_MODE. Every change applies only when no build job runs (APPLY_WSLCONFIG).
 $cfg = Join-Path $env:USERPROFILE '.wslconfig'; $saved = Join-Path $C 'wslconfig.normal'
 # WSL's swap file goes next to the VM disk (default is %TEMP% on C:)
 $SwapDir = Get-Setting 'build_dir'; $SwapLine = ''
 if ($SwapDir -and (Test-Path $SwapDir)) { $SwapLine = "swapFile=$((Join-Path $SwapDir 'swap.vhdx') -replace '\\','\\')`n" }
+# 2026-12-08: WSL swap lives on the cheap SATA F: drive, not the Gen 5 B: drive (wear)
+if (Test-Path 'F:\MooseNet\wsl') { $SwapLine = "swapFile=F:\\MooseNet\\wsl\\swap.vhdx`n" }
 $cur = if (Test-Path $cfg) { (Get-Content $cfg -Raw) -replace "`r",'' } else { '' }
-if (Test-Path (Join-Path $C 'FULL_MODE')) {
-  $cs = Get-CimInstance Win32_ComputerSystem
-  $cpu = $cs.NumberOfLogicalProcessors
-  $gb = [math]::Max(8, [int][math]::Floor($cs.TotalPhysicalMemory / 1GB) - 6)
-  $full = "[wsl2]`nprocessors=$cpu`nmemory=${gb}GB`nswap=8GB`n$SwapLine"
-  if ($cur -ne $full) {
-    if (-not (Test-Path $saved)) { [IO.File]::WriteAllText($saved, $cur) }
-    [IO.File]::WriteAllText($cfg, ($full -replace "`n","`r`n"))
-    New-Item -ItemType File -Force (Join-Path $C 'APPLY_WSLCONFIG') | Out-Null
-    Say "full power on: .wslconfig -> $cpu threads / ${gb} GB (applies when no job runs)"
-  }
-} elseif (Test-Path $saved) {
-  $norm = ([IO.File]::ReadAllText($saved)) -replace "`r",''
-  if ($cur -ne $norm) {
-    if ($norm) { [IO.File]::WriteAllText($cfg, ($norm -replace "`n","`r`n")) } else { Remove-Item $cfg -ErrorAction SilentlyContinue }
-    New-Item -ItemType File -Force (Join-Path $C 'APPLY_WSLCONFIG') | Out-Null
-    Say 'full power off: normal caps restored (applies when no job runs)'
-  }
-  Remove-Item $saved
+$cs = Get-CimInstance Win32_ComputerSystem
+$cpu = [int]$cs.NumberOfLogicalProcessors
+$fullGb = [math]::Max(8, [int][math]::Floor($cs.TotalPhysicalMemory / 1GB) - 18)   # 2026-12-08: 18 GB reserve for Windows (0x50 bugcheck at -6)
+$normGb = [math]::Min(48, $fullGb); $normCpu = [math]::Max(4, $cpu - 4)
+$loadFile = Join-Path $C '.overnight-load'
+if (Test-Path (Join-Path $C 'OVERNIGHT')) {
+  # Load signal: the door queue from power-state.json (written by the Rust shell from Terminus door telemetry) when
+  # fresh (< 5 min); otherwise how long builds have been running here. Queue stacking up -> Full, so cloud burst fires less.
+  $busyM = 0; $idleM = 0; $oMode = 'normal'; $oChanged = [long]0; $stackM = 0
+  $parts = @(); if (Test-Path $loadFile) { $parts = @(((Get-Content $loadFile -Raw) -replace "`r",'').Trim() -split ' ') }
+  if ($parts.Count -ge 4) { try { $busyM = [int]$parts[0]; $idleM = [int]$parts[1]; $oMode = $parts[2]; $oChanged = [long]$parts[3]; if ($parts.Count -ge 5) { $stackM = [int]$parts[4] } } catch {} }
+  if ($jobBusy) { $busyM++; $idleM = 0 } else { $idleM++; $busyM = 0 }
+  $q = -1; $qAvg = -1; $qPress = $false
+  try {
+    $ps = Get-Content (Join-Path $C 'power-state.json') -Raw | ConvertFrom-Json
+    if ($ps.queue_available -and $ps.queue_received_at -and (((Get-Date).ToUniversalTime() - ([datetime]$ps.queue_received_at).ToUniversalTime()).TotalMinutes -lt 5)) {
+      $q = [int]$ps.queue; $qAvg = [double]$ps.average; $qPress = [bool]$ps.pressure
+    }
+  } catch {}
+  $stacking = ($q -ge 4) -or $qPress
+  if ($stacking) { $stackM++ } else { $stackM = 0 }
+  $nowT = (Get-Date).ToUniversalTime().Ticks; $sinceM = ($nowT - $oChanged) / 600000000
+  if ($oMode -ne 'full' -and $sinceM -ge 10 -and $stackM -ge 3) { $oMode = 'full'; $oChanged = $nowT; Say "overnight: door queue stacking (queue=$q avg=$qAvg pressure=$qPress, $stackM min) -> full power memory" }
+  elseif ($oMode -ne 'full' -and $sinceM -ge 30 -and $q -lt 0 -and $busyM -ge 15) { $oMode = 'full'; $oChanged = $nowT; Say "overnight: builds busy $busyM min (no queue data) -> full power memory" }
+  elseif ($oMode -eq 'full' -and $sinceM -ge 30 -and $idleM -ge 30 -and $q -le 0) { $oMode = 'normal'; $oChanged = $nowT; Say "overnight: queue empty, idle $idleM min -> normal memory (less power)" }
+  Set-Content -Path $loadFile -Value "$busyM $idleM $oMode $oChanged $stackM"
+  $memMode = $oMode
+} else {
+  if (Test-Path $loadFile) { Remove-Item $loadFile -ErrorAction SilentlyContinue }
+  $memMode = if (Test-Path (Join-Path $C 'FULL_MODE')) { 'full' } else { 'normal' }
 }
+if ($memMode -eq 'full') { $mGb = $fullGb; $mCpu = $cpu } else { $mGb = $normGb; $mCpu = $normCpu }
+$wcfg = "[wsl2]`nprocessors=$mCpu`nmemory=${mGb}GB`nswap=8GB`n$SwapLine`n[experimental]`nautoMemoryReclaim=gradual`n"
+if ($cur -ne $wcfg) {
+  if ($cur) { [IO.File]::WriteAllText("$cfg.prev", ($cur -replace "`n","`r`n")) }
+  [IO.File]::WriteAllText($cfg, ($wcfg -replace "`n","`r`n"))
+  New-Item -ItemType File -Force (Join-Path $C 'APPLY_WSLCONFIG') | Out-Null
+  Say "memory mode ${memMode}: .wslconfig -> $mCpu threads / ${mGb} GB (applies when no job runs)"
+}
+if (Test-Path $saved) { Move-Item $saved (Join-Path $C 'wslconfig.normal.retired-20261213') -Force }
 if ($ExchWant -and ($ExchWant.TrimEnd('\') -ne $Exch.TrimEnd('\')) -and -not (Test-Path (Join-Path $C 'APPLY_WSLCONFIG'))) { New-Item -ItemType File -Force (Join-Path $C 'APPLY_WSLCONFIG') | Out-Null; Say "exchange move to $ExchWant queued (applies when no job runs)" }
+# Overnight memory switch waiting on busy builds: stop the door claiming NEW jobs here (drain) so the running ones
+# finish and the restart can happen; released after the restart, or after 60 min whatever happens.
+$DrainMark = Join-Path $C '.drain-for-apply'
+if ((Test-Path (Join-Path $C 'APPLY_WSLCONFIG')) -and $jobBusy -and $running -and (Test-Path (Join-Path $C 'OVERNIGHT')) -and -not (Test-Path $DrainMark)) {
+  wsl -d $Distro -u root -- sh -c 'touch /var/lib/door-target/drain' | Out-Null; New-Item -ItemType File -Force $DrainMark | Out-Null
+  Say 'door drain on: letting running builds finish so the memory change can apply'
+}
+# 2026-12-14 ce: the release could be skipped (builder stopped and BUILDER_ON absent) while the mark was still cleared,
+# stranding /var/lib/door-target/drain so the door saw this node as draining for hours. Now a skipped release leaves
+# .drain-release-pending and is retried every tick until the builder runs; only the controller's own drain is released.
+$DrainPending = Join-Path $C '.drain-release-pending'
+if ((Test-Path $DrainMark) -and ((-not (Test-Path (Join-Path $C 'APPLY_WSLCONFIG'))) -or (((Get-Date) - (Get-Item $DrainMark).LastWriteTime).TotalMinutes -ge 60))) {
+  New-Item -ItemType File -Force $DrainPending | Out-Null
+  Remove-Item $DrainMark -ErrorAction SilentlyContinue; Say 'door drain off requested'
+}
+if ((Test-Path $DrainPending) -and -not (Test-Path $DrainMark) -and ($running -or (Test-Path (Join-Path $C 'BUILDER_ON')))) {
+  wsl -d $Distro -u root -- sh -c 'rm -f /var/lib/door-target/drain; test ! -e /var/lib/door-target/drain' | Out-Null
+  if ($LASTEXITCODE -eq 0) { Remove-Item $DrainPending -ErrorAction SilentlyContinue; Say 'door drain off (flag released)' }
+  else { Say 'door drain release failed; retrying next tick' }
+}
 if (Test-Path (Join-Path $C 'APPLY_VMCONFIG')) { Move-Item (Join-Path $C 'APPLY_VMCONFIG') (Join-Path $C 'APPLY_WSLCONFIG') -Force }
 if ((Test-Path (Join-Path $C 'APPLY_WSLCONFIG')) -and -not $jobBusy) {
   if ($running) { Stop-Builder 'apply wslconfig' }
@@ -167,24 +221,38 @@ if ($want -and -not $watcher) {
   Say 'builder started'
 }
 
-# ---- Tdarr node (TDARR_ON, paused by GAME_MODE). Lowest priority: runs BelowNormal so games/builds win.
-$tdExe = Join-Path $Root 'tdarr\Tdarr_Node\Tdarr_Node.exe'
-# Tdarr only while the builder is idle (operator 2026-11-26 22:09 PT: "When dork slayer is not busy use it for tdarr"):
-# busy = a drop job is taken OR builder-owned cargo/rustc runs in WSL (LAN door jobs). Start after 10 idle minutes;
-# any new build stops Tdarr at once (Tdarr re-queues the file).
-$buildBusy = $jobBusy
-if (-not $buildBusy -and $running) { $n = (wsl -d $Distro -u root -- sh -c "pgrep -c -u builder -f 'cargo|rustc' || true") -replace "`0",''; $buildBusy = ([int]($n | Select-Object -First 1)) -gt 0 }
-$busyMark = Join-Path $C '.last-build-busy'
-if ($buildBusy) { Set-Content $busyMark (Get-Date -Format o) }
-$buildIdle = (-not $buildBusy) -and ((-not (Test-Path $busyMark)) -or (((Get-Date) - (Get-Item $busyMark).LastWriteTime).TotalMinutes -ge 10))
-$wantTd = (Test-Path (Join-Path $C 'TDARR_ON')) -and -not (Test-Path (Join-Path $C 'GAME_MODE')) -and $buildIdle
-$td = Get-Process Tdarr_Node -ErrorAction SilentlyContinue
-if ($wantTd -and -not $td -and (Test-Path $tdExe)) {
-  $p = Start-Process $tdExe -WorkingDirectory (Split-Path $tdExe) -WindowStyle Hidden -PassThru
-  Start-Sleep -Seconds 2; try { $p.PriorityClass = 'BelowNormal' } catch {}
-  Say 'tdarr node started'
-}
-if (-not $wantTd -and $td) {
-  & taskkill /T /F /IM Tdarr_Node.exe | Out-Null; & taskkill /F /IM Tdarr_Node_Runtime.exe 2>$null | Out-Null; Get-Process -Name 'ffmpeg','HandBrakeCLI' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Root*" } | Stop-Process -Force
-  Say "tdarr node stopped ($(if (Test-Path (Join-Path $C 'GAME_MODE')) {'GAME_MODE'} elseif (-not $buildIdle) {'builder busy'} else {'TDARR_ON absent'}))"
-}
+# APERTURE_TDARR_GUARD_V1
+# This all-ingress guard is paired with the Rust owner lease. Rust owner means
+# no Controller fallback, even when the Rust actor is unhealthy or missing.
+$tdOwnerLease = $null
+try {
+  if (-not ('ApertureLegacyOpsLease' -as [type])) { Add-Type -Path (Join-Path $Root 'ApertureLegacyOpsLease.cs') }
+  $tdOwnerLease = New-Object ApertureLegacyOpsLease($C,[ApertureLegacyOpsLease+Resource]::Tdarr)
+  if ($tdOwnerLease.Acquired -and ([ApertureLegacyOpsLease]::ReadOwner($C,[ApertureLegacyOpsLease+Resource]::Tdarr) -eq [ApertureLegacyOpsLease+Owner]::Go)) {
+      # ---- Tdarr node (TDARR_ON, paused by GAME_MODE). Lowest priority: runs BelowNormal so games/builds win.
+      $tdExe = Join-Path $Root 'tdarr\Tdarr_Node\Tdarr_Node.exe'
+      # Tdarr only while the builder is idle (operator 2026-11-26 22:09 PT: "When dork slayer is not busy use it for tdarr"):
+      # busy = a drop job is taken OR builder-owned cargo/rustc runs in WSL (LAN door jobs). Start after 10 idle minutes;
+      # any new build stops Tdarr at once (Tdarr re-queues the file).
+      $buildBusy = $jobBusy
+      if (-not $buildBusy -and $running) { $n = (wsl -d $Distro -u root -- sh -c "pgrep -c -u builder -f 'cargo|rustc' || true") -replace "`0",''; $buildBusy = ([int]($n | Select-Object -First 1)) -gt 0 }
+      $busyMark = Join-Path $C '.last-build-busy'
+      if ($buildBusy) { Set-Content $busyMark (Get-Date -Format o) }
+      $buildIdle = (-not $buildBusy) -and ((-not (Test-Path $busyMark)) -or (((Get-Date) - (Get-Item $busyMark).LastWriteTime).TotalMinutes -ge 10))
+      $wantTd = (Test-Path (Join-Path $C 'TDARR_ON')) -and -not (Test-Path (Join-Path $C 'GAME_MODE')) -and $buildIdle
+      if (Test-Path (Join-Path $C 'tdarr-stop-pending.json')) { throw 'Tdarr pending effect requires explicit recovery; no replay' }
+      $td = Get-Process Tdarr_Node -ErrorAction SilentlyContinue
+      if ($wantTd -and -not $td -and (Test-Path $tdExe)) {
+        $p = Start-Process $tdExe -WorkingDirectory (Split-Path $tdExe) -WindowStyle Hidden -PassThru
+        Start-Sleep -Seconds 2; try { $p.PriorityClass = 'BelowNormal' } catch {}
+        Say 'tdarr node started'
+      }
+      if (-not $wantTd -and $td) {
+        if (-not ('ApertureTdarrTree' -as [type])) { Add-Type -Path (Join-Path $Root 'ApertureTdarrTree.cs') }
+        [ApertureTdarrTree]::StopOwned($tdExe)
+        Say "tdarr node stopped ($(if (Test-Path (Join-Path $C 'GAME_MODE')) {'GAME_MODE'} elseif (-not $buildIdle) {'builder busy'} else {'TDARR_ON absent'}))"
+      }
+      
+  }
+} catch { Say 'Tdarr owner observation failed; no fallback action' }
+finally { if ($null -ne $tdOwnerLease) { $tdOwnerLease.Dispose() } }
