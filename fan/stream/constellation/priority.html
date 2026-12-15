@@ -1,0 +1,67 @@
+<!doctype html>
+<html><head><script src="aperture-idle.js"></script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harmony priority</title>
+<style>
+/* operator 20:06 PT: drag-and-drop category priority "totem pole" for Harmony routing; reviews default top */
+html,body{margin:0;height:100%;background:#0b0a1a;overflow:hidden;color:#f5f3ff;font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;user-select:none}
+#w{position:absolute;inset:0;padding:12px 12px 10px;display:flex;flex-direction:column;background:radial-gradient(120% 80% at 30% 0,rgba(42,28,85,.95),rgba(22,19,48,.93) 62%,rgba(14,12,32,.93))}
+h1{margin:0;font:700 10px "Segoe UI";letter-spacing:.14em;color:#934bff;display:flex;justify-content:space-between;align-items:baseline}
+h1 span{font:600 8px "Segoe UI";letter-spacing:.1em;color:#cdc5de}
+#pole{position:relative;flex:1;margin:10px 0 6px;display:flex;flex-direction:column;gap:5px;min-height:0}
+#pole:before{content:"";position:absolute;left:15px;top:6px;bottom:6px;width:2px;border-radius:2px;background:linear-gradient(#934bff,#2be7df 60%,rgba(43,231,223,.1))}
+.t{position:relative;flex:1;max-height:44px;min-height:24px;display:flex;align-items:center;gap:9px;padding:0 10px 0 6px;border-radius:9px;background:rgba(29,24,50,.92);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);cursor:grab;transition:transform .16s ease,box-shadow .16s,background .16s}
+.t:hover{box-shadow:inset 0 0 0 1px rgba(147,75,255,.55)}
+.t.drag{opacity:.35}
+.t.over{box-shadow:inset 0 2px 0 0 #2be7df,inset 0 0 0 1px rgba(43,231,223,.4)}
+.r{width:20px;height:20px;flex:none;border-radius:50%;display:grid;place-items:center;font:700 9px "Segoe UI";color:#0b0a1a;z-index:1}
+.n{flex:1;font:700 10px "Segoe UI";letter-spacing:.1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.q{font:600 9px "Segoe UI";color:#cdc5de;white-space:nowrap}.q b{display:inline-block;min-width:16px;padding:2px 5px;border-radius:8px;background:rgba(43,231,223,.16);text-align:center}
+.q b{font-weight:700;color:#f5f3ff}
+.g{width:8px;height:14px;flex:none;opacity:.35;background:radial-gradient(circle,#f5f3ff 1px,transparent 1.4px) 0 0/4px 4px}
+#ft{font:500 9px "Segoe UI";color:#cdc5de;display:flex;justify-content:space-between;gap:8px;align-items:center}
+#ft button{font:700 8px "Segoe UI";letter-spacing:.1em;color:#cdc5de;background:none;border:1px solid #302a49;border-radius:6px;padding:3px 7px;cursor:pointer}
+#ft button:hover{color:#f5f3ff;border-color:#66597e}
+#st.warn{color:#f6c75f}#st.ok{color:#37e08a}
+</style><script defer src="widget-host-frame.js"></script></head><body>
+<div id="w">
+ <h1>PRIORITY<span id="sub">ROUTING ORDER</span></h1>
+ <div id="pole"></div>
+ <div id="ft"><span id="st">loading</span><button id="rs" title="Back to the default order (reviews first)">RESET</button></div>
+</div>
+<link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="priority"></script>
+<script>
+const Q=new URLSearchParams(location.search);
+// default order: reviews top (operator), then bugs and reverse cards, then the rest
+const DEF=['review','bug','reverse','fix','feature','docs','art','chore'];
+const LBL={review:'REVIEWS',bug:'BUGS',reverse:'REVERSE',fix:'FIXES',feature:'FEATURES',docs:'DOCS',art:'ART',chore:'CHORES'};
+const COL=['#2be7df','#37e08a','#934bff','#f06acf','#f6c75f','#cdc5de','#cdc5de','#cdc5de'];
+// lane card classes as the queue reports them -> pole category
+const CLS={review:'review',reviews:'review',bug:'bug',bugfix:'bug',reverse:'reverse',fix:'fix',code:'feature',feature:'feature','nonrust-code':'feature',doc:'docs',docs:'docs','hq-docs-only':'docs','docs-other':'docs',art:'art',chore:'chore'};
+let order=DEF.slice(),live=null,dirty=false,qc={};
+function render(){const P=document.getElementById('pole');P.innerHTML='';
+ order.forEach((k,i)=>{const d=document.createElement('div');d.className='t';d.draggable=true;d.dataset.k=k;
+  const n=qc[k]||0;d.title=(n?n+' queued · ':'')+'drag to reorder';d.innerHTML=`<div class="r" style="background:${COL[Math.min(i,COL.length-1)]}">${i+1}</div><div class="n">${LBL[k]||k.toUpperCase()}</div><div class="q">${n?'<b>'+n+'</b>':''}</div><div class="g"></div>`;
+  d.addEventListener('dragstart',e=>{d.classList.add('drag');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',k)});
+  d.addEventListener('dragend',()=>{d.classList.remove('drag');document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'))});
+  d.addEventListener('dragover',e=>{e.preventDefault();d.classList.add('over')});
+  d.addEventListener('dragleave',()=>d.classList.remove('over'));
+  d.addEventListener('drop',e=>{e.preventDefault();const from=e.dataTransfer.getData('text/plain');if(!from||from===k)return;const a=order.indexOf(from);order.splice(a,1);order.splice(order.indexOf(k),0,from);commit()});
+  P.appendChild(d)});status()}
+function status(){const s=document.getElementById('st');
+ if(live&&live.order&&!dirty){s.className='ok';s.textContent='live · router order'+(live.set_at?' · set '+ago(live.set_at):'');return}
+ if(dirty&&live&&live.writable){s.className='warn';s.textContent='sending…';return}
+ s.className='warn';s.textContent=live?'live order · writes not open':'preview · not sent yet'}
+function ago(t){const m=Math.round((Date.now()-new Date(t))/60000);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' h ago'}
+async function commit(){dirty=true;render();
+ // write path only once the feed says the router accepts writes (harmony.priority.writable); otherwise local preview only
+ if(!(live&&live.writable))return;
+ try{const r=await fetch('/constellation/harmony/priority',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({order})});if(!r.ok)throw 0;document.getElementById('st').textContent='sent · waiting for router'}catch(e){const s=document.getElementById('st');s.className='warn';s.textContent='not sent · desk write path unavailable'}}
+document.getElementById('rs').onclick=()=>{order=DEF.slice();commit()};
+async function poll(){try{const s=Q.get('sample');const f=await(await fetch(s?'sample/'+s.replace(/[^a-z0-9-]/gi,'')+'.json':'/constellation.json',{cache:'no-store'})).json();const S=(f&&f.sections)||{};
+ const p=(S.harmony||{}).priority;live=p&&Array.isArray(p.order)?p:null;
+ if(live&&!dirty){const known=live.order.filter(k=>LBL[k]||true);order=known.concat(DEF.filter(k=>!known.includes(k)))}
+ if(live&&dirty&&JSON.stringify(live.order)===JSON.stringify(order))dirty=false;
+ qc={};for(const it of(((S.lanes||{}).queue||{}).items||[])){const k=CLS[String(it.cls||'').toLowerCase()];if(k)qc[k]=(qc[k]||0)+1}
+ render()}catch(e){status()}}
+poll();ApertureIdle.poll(poll,5000);
+</script><script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script></body></html>

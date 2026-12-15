@@ -1,0 +1,32 @@
+<!doctype html><script src="aperture-idle.js"></script><meta charset=utf-8><title>Lanes + Forge</title>
+<!-- Left monitor multi-page widget (operator 15:38 PT: "combine the lanes and chord widget into a complex multi page widget").
+     Page 1 Lanes (terraced exchange), page 2 Forge (Chord, MINT, Prism). Each page is its own document sized to the body, so
+     both keep their native type size. The tab you pick is remembered on this PC; auto mode shows Lanes while lanes run. -->
+<style>
+:root{--ink:#f5f3ff;--mute:#cdc5de;--dim:#cdc5de;--teal:#2be7df;--vio:#934bff}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#0b0a1a;font-family:"Segoe UI",system-ui,sans-serif;user-select:none}
+#tabs{position:absolute;left:50%;transform:translateX(-50%);top:6px;z-index:5;display:flex;gap:3px;padding:3px;border-radius:10px;background:rgba(22,19,48,.92);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+#tabs button{border:0;border-radius:7px;padding:3px 10px;background:none;color:var(--mute);font:700 9.5px "Segoe UI";letter-spacing:.12em;cursor:pointer}
+#tabs button.on{background:rgba(43,231,223,.16);color:#dffffd;box-shadow:inset 0 0 0 1px rgba(43,231,223,.6)}
+#tabs button:hover{color:var(--ink)}
+iframe{position:absolute;left:0;top:0;width:100%;height:100%;border:0;opacity:0;pointer-events:none;transition:opacity .25s}
+iframe.on{opacity:1;pointer-events:auto}
+</style>
+<div id=tabs role=tablist><button data-p=auto title="Lanes while lanes run, otherwise Forge">AUTO</button><button data-p=lanes>LANES</button><button data-p=forge>FORGE</button></div>
+<iframe id=lanes title=Lanes></iframe><iframe id=forge title=Forge></iframe>
+<link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="lanes-forge"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),Q=new URLSearchParams(location.search),S=Q.get('sample')?'?sample=1':'';
+$('lanes').src='lanes.html'+S;$('forge').src='forge.html'+S;
+let mode='auto',busy=true;try{mode=localStorage.getItem('lfPage')||'auto'}catch(e){}
+function show(){const p=mode==='auto'?(busy?'lanes':'forge'):mode;for(const id of['lanes','forge'])$(id).classList.toggle('on',id===p);document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.p===mode))}
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;mode=b.dataset.p;try{localStorage.setItem('lfPage',mode)}catch(_){}show()});
+async function poll(){try{const f=await(await fetch(S?'sample/constellation.json':'/constellation.json',{cache:'no-store'})).json();const l=((f.sections||{}).lanes)||{};
+ const run=l.running??(l.summary||{}).running,q=l.queued??(l.summary||{}).queued;busy=(run||0)+(q||0)>0}catch(e){busy=true}show()}
+show();poll();ApertureIdle.poll(poll,10000);
+</script>
+<script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script>
+
+<script defer src="widget-host-frame.js"></script>

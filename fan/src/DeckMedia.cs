@@ -161,6 +161,17 @@ static class DeckMedia {
             case "top": { Glass(g, live, ac, false); string rg = Set(a, "range", "short_term"); Text(g, "★", 24, Color.FromArgb(255, acc), new RectangleF(4, 6, 88, 38), StringAlignment.Center, false);
                 TextC(g, "Your top 50", 11, White, 46, 18, true); TextC(g, rg == "short_term" ? "last 4 weeks" : rg == "medium_term" ? "last 6 months" : "all time", 9, Muted, 64, 16, false); return 0; }
             case "liked": { Glass(g, live, Green, false); Text(g, "♥", 26, Green, new RectangleF(4, 6, 88, 40), StringAlignment.Center, false); TextC(g, "Liked Songs", 11.5f, White, 48, 18, true); TextC(g, "shuffled", 9, Muted, 66, 16, false); return 0; }
+            case "mypick": {   // random pick from the user's own playlists: palette glow, no API call while painting
+                string[] pal = HueNative.PaletteOf(Set(a, "hue", "ember"));
+                using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) { Region old = g.Clip; g.SetClip(p);
+                    using (SolidBrush bg = new SolidBrush(Color.FromArgb(255, 14, 10, 18))) g.FillPath(bg, p);
+                    for (int i = 0; i < pal.Length; i++) { Color c = Hex(pal[i]); using (GraphicsPath gp = new GraphicsPath()) { float cx = 5 + 86f * ((i * 37) % 100) / 100f, cy = 5 + 86f * ((i * 61 + 20) % 100) / 100f; gp.AddEllipse(cx - 50, cy - 50, 100, 100);
+                        using (PathGradientBrush pb = new PathGradientBrush(gp)) { pb.CenterColor = Color.FromArgb(200, c); pb.SurroundColors = new[] { Color.FromArgb(0, c) }; g.FillPath(pb, gp); } } }
+                    using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 30, 96, 66), Color.FromArgb(0, 0, 0, 0), Color.FromArgb(200, 0, 0, 0), 90f)) g.FillRectangle(lb, 0, 30, 96, 66);
+                    g.Clip = old; using (Pen pen = new Pen(Color.FromArgb(150, 255, 255, 255), 1.1f)) g.DrawPath(pen, p); }
+                string ic = Set(a, "icon", "♛"); Text(g, ic, 22, White, new RectangleF(4, 6, 88, 34), StringAlignment.Center, false);
+                TextC(g, Set(a, "label", "My playlists"), 11.5f, White, 50, 22, true); TextC(g, Set(a, "sub", "random pick"), 8.5f, Color.FromArgb(230, Hex(pal[0])), 70, 14, false);
+                return 0; }
             case "vibe": {
                 string q = Set(a, "q", ""); string[] pal = HueNative.PaletteOf(Set(a, "hue", "neon")); List<SpotifyNative.Item> l = SpotifyNative.ListOf("search:" + q);
                 Bitmap img = l.Count > 0 ? SpotifyNative.Image(l[Math.Min(int.Parse(Set(a, "pick", "0")), l.Count - 1)].Image) : null;
@@ -265,6 +276,10 @@ static class DeckMedia {
             case "concorde": { Glass(g, live, acc, false); Text(g, "⚒", 22, White, new RectangleF(4, 8, 88, 34), StringAlignment.Center, false); TextC(g, "Build show", 11.5f, White, 48, 20, true); TextC(g, "Concorde scenes", 8.5f, Muted, 68, 14, false); return 0; }
             case "simbrief": { Glass(g, live, acc, false); Text(g, "⟳", 22, White, new RectangleF(4, 8, 88, 34), StringAlignment.Center, false); TextC(g, "SimBrief", 12, White, 48, 20, true); TextC(g, "reload plan", 8.5f, Muted, 68, 14, false); return 0; }
             case "cabin": { Color am = Color.FromArgb(255, 179, 71); Glass(g, live, am, StreamNative.ActiveScene == "Concorde Cabin"); Text(g, "🥂", 22, am, new RectangleF(4, 8, 88, 34), StringAlignment.Center, false); TextC(g, "Cabin cut", 12, White, 48, 20, true); TextC(g, "interlude now", 8.5f, Muted, 68, 14, false); return 1000; }
+            case "ctl": { string[] cs = StreamNative.MsfsDeckState(Set(a, "id", "")); Color am = Color.FromArgb(255, 179, 71); bool on = cs[2] == "1";
+                Glass(g, live, am, on); string lb = Set(a, "label", "") != "" ? Set(a, "label", "") : cs[0];
+                Text(g, lb, lb.Length > 12 ? 10f : 12f, White, new RectangleF(4, 10, 88, 46), StringAlignment.Center, true);
+                TextC(g, cs[1], 9f, on ? am : Muted, 62, 18, on); return 600; }
             case "sim": { Dictionary<string, object> f = StreamNative.Flight(); Color am = Color.FromArgb(255, 179, 71); string stp = Set(a, "state", ""); string sv = "";
                 object cur = f; foreach (string part in stp.Split('.')) { Dictionary<string, object> dd = cur as Dictionary<string, object>; cur = dd != null && part != "" && dd.ContainsKey(part) ? dd[part] : null; }
                 if (stp != "" && cur != null) sv = Convert.ToString(cur, CultureInfo.InvariantCulture);

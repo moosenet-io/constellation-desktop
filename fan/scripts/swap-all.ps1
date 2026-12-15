@@ -25,7 +25,9 @@ foreach ($f in Get-ChildItem $bin -Filter *.new.exe) {
   try { if (Test-Path "$bin\$n.exe") { Copy-Item "$bin\$n.exe" "$bin\$n.prev.exe" -Force -ErrorAction SilentlyContinue }; Move-Item $f.FullName "$bin\$n.exe" -Force -ErrorAction Stop; "swapped $n" }
   catch { Move-Item "$bin\$n.exe" "$bin\locked-old\$n-$(Get-Date -Format HHmmss).exe" -Force; Move-Item $f.FullName "$bin\$n.exe" -Force; "swapped $n (old image was locked; moved aside)" }
 }
+# 2026-12-08 safety net (operator-approved): a failed swap once left MooseNetLight.exe missing, so no lighting and no Stream Deck after reboot. Never leave an engine without its exe.
+foreach ($n in @('MooseNetLight','MooseNetDeckHost','MooseNetDeck','MooseNetInput','FanApp')) { if (-not (Test-Path "$bin\$n.exe") -and (Test-Path "$bin\$n.prev.exe")) { Copy-Item "$bin\$n.prev.exe" "$bin\$n.exe" -Force; "RESTORED $n.exe from .prev (swap left it missing)" } }
 Start-Process "$bin\MooseNetLight.exe"; if ($inputChanged -or -not (Get-Process MooseNetInput -ErrorAction SilentlyContinue | Where-Object { $_.Threads.Count -gt 1 })) { Start-Process "$bin\MooseNetInput.exe" }
-Start-Process "$bin\FanApp.exe" -ArgumentList '--widget'
+# operator 15:59 PT: legacy widget disabled (the Core replaces it)  Start-Process "$bin\FanApp.exe" -ArgumentList '--widget'
 Start-Sleep 8
 Get-Process MooseNetLight, MooseNetInput, MooseNetDeckHost, FanApp -ErrorAction SilentlyContinue | Where-Object { $_.Threads.Count -gt 1 } | Select-Object Id, Name, StartTime | Format-Table | Out-String

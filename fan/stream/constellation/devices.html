@@ -1,0 +1,142 @@
+<!doctype html><script src="aperture-idle.js"></script><meta charset=utf-8><title>MooseNet Devices</title>
+<!-- Devices widget (2026-12-09). The Stream Deck XL as the device (live key faces from /deck.png, tap a key = press it) and the
+     Tartarus Pro as an overlay of the physical pad (mapped keys at their real positions, Base / Hypershift layers, profile pick).
+     Data: /constellation/devices.json (1 s). Actions: POST /constellation/deck/press?k=, /constellation/deck?page=, /constellation/pad?profile=. -->
+<style>
+:root{--glass:rgba(22,19,48,.8);--ink:#f5f3ff;--mute:#cdc5de;--dim:#cdc5de;--teal:#2be7df;--vio:#934bff;--pink:#f06acf;--amb:#f6c75f;--red:#ff5a6a;--grn:#37e08a}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#0b0a1a;color:var(--ink);font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
+body{background:radial-gradient(1200px 500px at 70% 0%,#2a1c55 0%,#0b0a1a 62%)}
+#stage{position:absolute;left:0;top:0;height:440px;transform-origin:0 0;display:flex;gap:8px;padding:10px}
+.card{position:relative;height:100%;border-radius:16px;background:var(--glass);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);padding:10px 12px;overflow:hidden;display:flex;flex-direction:column;gap:6px;min-width:0}
+h3{font:800 10.5px "Segoe UI";letter-spacing:.2em;color:var(--teal);display:flex;justify-content:space-between;align-items:center;gap:8px;white-space:nowrap}
+h3 small{color:var(--mute);letter-spacing:.04em;font-weight:600;font-size:9.5px}
+h4{font:700 8.5px "Segoe UI";letter-spacing:.16em;color:var(--dim);text-transform:uppercase;display:flex;justify-content:space-between;white-space:nowrap}
+h4 b{color:var(--mute);letter-spacing:.04em;text-transform:none}
+.row{display:flex;gap:6px;align-items:center}.col{display:flex;flex-direction:column;gap:4px;min-width:0}
+.chips{display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start;overflow-y:auto;min-height:0;flex:1;scrollbar-width:thin;scrollbar-color:rgba(147,75,255,.5) transparent;padding-right:2px}
+.chip{font:600 9.5px "Segoe UI";padding:4px 8px;border-radius:9px;background:rgba(147,75,255,.12);box-shadow:inset 0 0 0 1px rgba(147,75,255,.4);cursor:pointer;white-space:nowrap;color:var(--ink);border:0}
+.chip:hover{background:rgba(147,75,255,.3)}.chip.on{background:rgba(43,231,223,.16);box-shadow:inset 0 0 0 1px rgba(43,231,223,.8),0 0 10px rgba(43,231,223,.25);color:#dffffd}
+.chip.warn{background:rgba(255,90,106,.18);box-shadow:inset 0 0 0 1px rgba(255,90,106,.7);color:#ffd3d8}
+.kv{display:flex;justify-content:space-between;gap:6px;font:600 9.5px "Segoe UI";color:var(--mute);white-space:nowrap}.kv b{color:var(--ink)}
+.bar{height:5px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden}.bar i{display:block;height:100%;border-radius:3px;transition:width 1s}
+.tiny{font:600 8px "Segoe UI";color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.pulse{animation:pulse 2s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}
+/* deck device */
+.deck{position:relative;width:560px;height:300px;border-radius:22px;background:linear-gradient(160deg,#25223a,#121019 60%,#0b0a12);box-shadow:inset 0 2px 0 rgba(255,255,255,.08),inset 0 -6px 14px rgba(0,0,0,.6),0 10px 30px rgba(0,0,0,.6);padding:18px 20px}
+.deck .face{position:relative;width:520px;height:260px;border-radius:8px;overflow:hidden;background:#000}
+.deck img{position:absolute;inset:0;width:100%;height:100%;image-rendering:auto}
+.deck .grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(4,1fr)}
+.deck .grid div{cursor:pointer;border-radius:6px;transition:background .15s}
+.deck .grid div:hover{background:rgba(43,231,223,.14);box-shadow:inset 0 0 0 2px rgba(43,231,223,.6)}
+.deck .grid div.hit{background:rgba(246,199,95,.35)}
+.deck .logo{position:absolute;bottom:4px;left:0;right:0;text-align:center;font:700 7px "Segoe UI";letter-spacing:.4em;color:#3a3650}
+.deck .stale{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(11,10,26,.8);font:600 12px "Segoe UI";color:var(--mute)}
+/* pad device */
+svg text{font-family:"Segoe UI"}
+.k{cursor:default}.k rect{transition:fill .3s}
+#confirm{display:none}
+#toast{position:fixed;right:14px;bottom:12px;font:600 11px "Segoe UI";background:rgba(22,19,48,.95);box-shadow:inset 0 0 0 1px rgba(147,75,255,.4);padding:6px 10px;border-radius:9px;opacity:0;transition:opacity .3s}
+#stage.notch .tcol{max-height:var(--avail);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#934bff80 transparent;padding-right:4px}#stage.notch .tprof{max-height:none!important}
+#lnk{position:fixed;pointer-events:none;opacity:0;transition:opacity .45s ease .15s;box-sizing:border-box;border-color:#2be7df;border-style:solid;filter:drop-shadow(0 0 6px rgba(43,231,223,.75))}#lnk.on{opacity:1}</style><style id="ce-polish">/* ce 2026-12-15 polish pass (operator 02:09): no cut-off text, no overlaps, clean spacing */.tcol .chips{flex:none}.col:not(.tcol)>.chips{flex:none;height:44px;scroll-snap-type:y mandatory}.col:not(.tcol)>.chips .chip{scroll-snap-align:start}.tprof{scroll-snap-type:y mandatory}.tprof .chip{scroll-snap-align:start}</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-portrait.css">
+<div id=stage class=sm></div><div id=toast></div>
+<link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="devices"></script>
+<script src="aperture-ui.js"></script><script src="aperture-portrait.js"></script><script src="smooth.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),DH=440,Q=new URLSearchParams(location.search),SAMPLE=Q.get('sample')==='1';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let V={},layer='base',lastHtml='';
+// ---------- Tartarus Pro geometry (original drawing; positions follow the physical layout, not a copy of any artwork) ----------
+// 4 rows of keys (01-05, 06-10, 11-15, 16-19), thumb key + thumbpad + key 20 (space) on the thumb module, scroll wheel between.
+const KW=46,KH=40,GAP=6;
+const ROWS=[[1,2,3,4,5],[6,7,8,9,10],[11,12,13,14,15],[16,17,18,19]];
+const ROWX=[30,22,14,6],ROWY=[34,80,126,172];   // each row shifts left: the keys fan toward the palm
+function keyPos(n){for(let r=0;r<4;r++){const i=ROWS[r].indexOf(n);if(i>=0)return{x:ROWX[r]+i*(KW+GAP)+(r==3?8:0),y:ROWY[r],w:r==3&&i==3?KW+10:KW,h:KH}}return null}
+function label(v){v=String(v??'').trim();if(!v||v==='none')return'';return v.replace(/^WHEEL/,'W').replace('LEFTCLICK','LMB').replace('RIGHTCLICK','RMB').replace('SPACE','SPC').replace('SHIFT','SHFT').replace('CTRL','CTRL').slice(0,7)}
+function padSvg(p){
+ const m=p.map||{},d=p.default_map||{},hs=layer==='hyper';const st=p.status||{};
+ const g=(k)=>hs?(m['h'+k.slice(1)]??m[k]):m[k];   // hypershift keys are hNN / hwheel_*
+ const changed=(k)=>{const a=g(k),b=hs?(d['h'+k.slice(1)]??d[k]):d[k];return a!=null&&b!=null&&String(a).trim()!==String(b).trim()};
+ let s=`<svg width=470 height=330 viewBox="0 0 470 330">
+ <defs><linearGradient id=body x1=0 y1=0 x2=1 y2=1><stop offset=0 stop-color="#2a2740"/><stop offset=".55" stop-color="#15131f"/><stop offset=1 stop-color="#0c0b13"/></linearGradient>
+  <linearGradient id=keyg x1=0 y1=0 x2=0 y2=1><stop offset=0 stop-color="#2c2942"/><stop offset=1 stop-color="#1a1828"/></linearGradient>
+  <radialGradient id=glow><stop offset=0 stop-color="${hs?'#f06acf':'#2be7df'}" stop-opacity=".35"/><stop offset=1 stop-color="${hs?'#f06acf':'#2be7df'}" stop-opacity="0"/></radialGradient></defs>
+ <!-- body: key deck, palm rest and thumb module as one shell -->
+ <path d="M18 18 Q20 8 34 8 L290 8 Q312 8 318 26 L330 120 Q336 150 360 162 L420 190 Q448 204 446 236 L440 280 Q436 312 404 318 L230 322 Q180 324 150 300 L120 270 Q100 252 70 246 L28 238 Q8 234 8 214 Z" fill="url(#body)" stroke="rgba(255,255,255,.12)" stroke-width="1.2"/>
+ <ellipse cx=200 cy=270 rx=110 ry=40 fill="url(#glow)"/>
+ <path d="M120 240 Q170 228 230 236 Q270 244 300 270" fill=none stroke="rgba(255,255,255,.06)" stroke-width=10 stroke-linecap=round />`;
+ for(let n=1;n<=19;n++){const q=keyPos(n),k='k'+String(n).padStart(2,'0'),v=label(g(k)),c=changed(k);
+  s+=`<g class=k><rect x=${q.x} y=${q.y} width=${q.w} height=${q.h} rx=7 fill="url(#keyg)" stroke="${c?'#f6c75f':hs?'rgba(240,106,207,.55)':'rgba(43,231,223,.45)'}" stroke-width="${c?1.8:1.1}"><title>${k}: ${esc(g(k)??'')}</title></rect>
+  <text x=${q.x+5} y=${q.y+10} fill="#cdc5de" font-size=7 font-weight=700>${String(n).padStart(2,'0')}</text>
+  <text x=${q.x+q.w/2} y=${q.y+28} text-anchor=middle fill="${v?(c?'#f6c75f':'#f5f3ff'):'#4a4660'}" font-size="${v.length>4?8.5:11}" font-weight=800>${esc(v||'·')}</text></g>`}
+ // scroll wheel
+ const wu=label(g(hs?'hwheel_up':'wheel_up')),wc=label(g(hs?'hwheel_click':'wheel_click')),wd=label(g(hs?'hwheel_down':'wheel_down'));
+ s+=`<g><rect x=292 y=54 width=22 height=70 rx=11 fill="#0e0d16" stroke="rgba(255,255,255,.15)"/>${[0,1,2,3,4,5,6].map(i=>`<line x1=295 x2=311 y1=${62+i*9} y2=${62+i*9} stroke="rgba(255,255,255,.14)"/>`).join('')}
+  <text x=322 y=64 fill="#cdc5de" font-size=8 font-weight=700>▲ ${esc(wu||'·')}</text><text x=322 y=92 fill="#cdc5de" font-size=8 font-weight=700>● ${esc(wc||'·')}</text><text x=322 y=118 fill="#cdc5de" font-size=8 font-weight=700>▼ ${esc(wd||'·')}</text></g>`;
+ // thumb module: thumb key, 8-way thumbpad, key 20
+ const tk=label(g('thumb')),k20=label(g('k20'));
+ s+=`<g><rect x=348 y=168 width=40 height=26 rx=8 fill="url(#keyg)" stroke="rgba(43,231,223,.4)"/><text x=368 y=185 text-anchor=middle fill="${tk?'#f5f3ff':'#4a4660'}" font-size=9 font-weight=800>${esc(tk||'thumb')}</text>
+  <circle cx=404 cy=236 r=30 fill="#100f18" stroke="rgba(255,255,255,.14)"/>${[0,45,90,135,180,225,270,315].map(a=>{const r=a*Math.PI/180;return`<path d="M${404+19*Math.sin(r)} ${236-19*Math.cos(r)} l${4*Math.cos(r)} ${4*Math.sin(r)} l${-8*Math.cos(r)} ${-8*Math.sin(r)} Z" fill="rgba(147,75,255,.8)" transform="rotate(0)"/>`}).join('')}
+  <circle cx=404 cy=236 r=11 fill="#1d1b2b" stroke="rgba(147,75,255,.6)"/><text x=404 y=275 text-anchor=middle fill="#cdc5de" font-size=7 font-weight=700>THUMBPAD</text>
+  <rect x=300 y=268 width=74 height=28 rx=9 fill="url(#keyg)" stroke="${changed('k20')?'#f6c75f':'rgba(43,231,223,.45)'}"/><text x=306 y=278 fill="#cdc5de" font-size=7 font-weight=700>20</text>
+  <text x=337 y=288 text-anchor=middle fill="${k20?'#f5f3ff':'#4a4660'}" font-size=10 font-weight=800>${esc(k20||'·')}</text></g>`;
+ // status lamp
+ const live=st.mode==='active';s+=`<circle cx=36 cy=24 r=4 fill="${live?'#37e08a':'#ff5a6a'}" ${live?'':'class=pulse'}/><text x=46 y=27 fill="#cdc5de" font-size=8 font-weight=700>${live?'ENGINE ACTIVE':'ENGINE '+esc(st.mode||'?')}</text>
+ ${+st.hypershift?`<text x=290 y=27 fill="#f06acf" font-size=8 font-weight=800 class=pulse>HYPERSHIFT HELD</text>`:''}</svg>`;
+ return s}
+function deckCard(d){
+ const pages=d.pages||[],prof=d.profiles||[];
+ return`<div class=card style="flex:0 0 600px"><h3><span><img src="kit/emblems/64/emblem-macro-deck.png" alt="" style="width:16px;height:16px;vertical-align:-3px;margin-right:6px">STREAM DECK XL</span><small>${esc(d.profile||'–')} · ${esc(d.page||'–')}${d.depth?' · folder':''}</small></h3>
+ <div class=deck><div class=face><img id=deckimg data-sm-skip=src src="${SAMPLE?'sample/deck.png':'/deck-face.png'}?v=0" alt=""><div class=grid id=deckgrid>${Array.from({length:32},(_,i)=>`<div data-k=${i} title="${esc((d.keys||[])[i]||'')}"></div>`).join('')}</div><div class=stale id=deckstale>deck host not answering</div></div><div class=logo>DORK-SLAYER · XL</div></div>
+ <div class=row style="gap:12px;align-items:flex-start;flex:1;min-height:0">
+  <div class=col style="flex:1.4;min-height:0;align-self:stretch;display:flex;flex-direction:column"><h4>pages <b>${pages.length} · scroll · tap to jump</b></h4><div class=chips>${pages.map(p=>`<button class="chip ${p===d.page?'on':''}" data-page="${esc(p)}">${esc(p)}</button>`).join('')||'<span class=tiny>no pages</span>'}</div></div>
+  <div class=col style="flex:1;gap:2px"><h4>device</h4>
+   <div class=kv><span>brightness</span><b>${d.brightness>0?d.brightness+'%':'–'}</b></div><div class=bar><i style="width:${Math.max(0,d.brightness||0)}%;background:linear-gradient(90deg,#934bff,#f6c75f)"></i></div>
+   <div class=kv><span>canvas</span><b>${d.canvas?d.fps+' fps target':'off'}</b></div><div class=kv><span>overnight page</span><b style="color:${d.night?'#f6c75f':'#cdc5de'}">${d.night?'on':'off'}</b></div>
+   <div class=kv><span>profiles</span><b>${prof.length}</b></div></div></div></div>`}
+function padCard(p){
+ const st=p.status||{},xp=+st.xpad>0,ac=+st.anticheat>0,profs=p.profiles||[];
+ return`<div class=card style="flex:1 1 0"><h3><span><img src="kit/emblems/64/emblem-gaming-keypad.png" alt="" style="width:16px;height:16px;vertical-align:-3px;margin-right:6px">TARTARUS PRO</span><small>${esc(String(st.profile||'').replace(/^[A-Z0-9]+-[A-Z0-9]+-/,''))} · ${esc(st.foreground||'')}</small></h3>
+ <div class=row style="align-items:flex-start;gap:10px;flex:1;min-height:0">
+  <div style="flex:none">${padSvg(p)}</div>
+  <div class="col tcol" style="flex:1;gap:6px;min-height:0">
+   <h4>layer</h4><div class=chips><button class="chip ${layer==='base'?'on':''}" data-layer=base>Base</button><button class="chip ${layer==='hyper'?'on':''}" data-layer=hyper>Hypershift</button></div>
+   <h4>profile <b>${p.pin==='auto'?'follows the game':'pinned'}</b></h4>
+   <div class="chips tprof" style="max-height:150px"><button class="chip ${p.pin==='auto'?'on':''}" data-pad=auto>Auto</button>${profs.map(x=>`<button class="chip ${x.active?'on':''}" data-pad="${esc(x.name)}" title="${esc(x.games)}">${esc(x.name)}</button>`).join('')}</div>
+   <h4>analog</h4>
+   <div class=kv><span>actuation</span><b>${esc((p.map||{}).actuation??'–')}</b></div><div class=bar><i style="width:${Math.min(100,(+(p.map||{}).actuation||0)/2.55)}%;background:#2be7df"></i></div>
+   <div class=kv><span>release</span><b>${esc((p.map||{}).release??'–')}</b></div><div class=bar><i style="width:${Math.min(100,(+(p.map||{}).release||0)/2.55)}%;background:#934bff"></i></div>
+   <div class=chips>${xp?'<span class="chip warn pulse">Acting as Xbox pad: games may ignore mouse aim</span>':''}${ac?'<span class="chip warn">anti-cheat game: hooks off</span>':''}<span class=tiny>gold outline = differs from Default</span></div>
+  </div></div></div>`}
+function feedRecord(v){return v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length>0;}
+function deviceUnavailable(name,deck){return '<div class=card style="'+(deck?'flex:0 0 600px':'flex:1 1 0')+'"><h3>'+esc(name)+'</h3><div class=tiny>Device source unavailable</div></div>';}
+function deviceBody(v){return (feedRecord(v?.deck)?deckCard(v.deck):deviceUnavailable('MACRO DECK',true))+(feedRecord(v?.pad)?padCard(v.pad):deviceUnavailable('GAMING KEYPAD',false));}
+function draw(){const html=deviceBody(V);if(html===lastHtml)return;lastHtml=html;
+ Smooth.morph($('stage'),html)}
+// 15:38 PT: the Core's column now takes the right edge, so keep a minimum design width and scale down instead of clipping Tartarus
+// 15:50 PT: full width again; the Core's alerts column cuts a notch (?notch=WxH screen px) out of the lower-right corner. The Tartarus
+// controls take the full width above it (more profile pills visible) and scroll instead of running under the notch.
+const NOTCH=(Q.get('notch')||'').split('x').map(Number);
+function fit(){const s=Math.min(innerHeight/DH,innerWidth/1300),st=$('stage');st.style.transform=`scale(${s})`;st.style.width=(innerWidth/s)+'px';st.style.top=Math.max(0,(innerHeight-DH*s)/2)+'px';
+ if(NOTCH[1]>0){st.classList.add('notch');st.style.setProperty('--avail',Math.max(120,DH-NOTCH[1]/s-58)+'px')}}
+addEventListener('resize',fit);
+// operator 17:45 PT: visible link to the Core. A lit seam along the notch edge while the stack is open (host posts "stack:1|0").
+{const L=document.createElement('div');L.id='lnk';document.body.appendChild(L);if(NOTCH[0]>0&&NOTCH[1]>0){Object.assign(L.style,{right:'0',bottom:'0',width:(NOTCH[0]+5)+'px',height:(NOTCH[1]+5)+'px',borderWidth:'2px 0 0 2px',borderTopLeftRadius:'16px'})}else L.style.display='none';
+ try{window.chrome.webview.addEventListener('message',e=>{if(typeof e.data==='string'&&e.data.startsWith('stack:'))L.classList.toggle('on',e.data==='stack:1')})}catch(e){}}
+async function poll(){try{V=await (await fetch(SAMPLE?'sample/devices.json':'/constellation/devices.json',{cache:'no-store'})).json()}catch(e){}draw();faceCheck()}
+let imgBusy=false;function frame(){const img=$('deckimg');if(!img||imgBusy||SAMPLE)return false;imgBusy=true;const n=new Image();n.onload=()=>{imgBusy=false;if(!img.isConnected)return;img.src=n.src;const stale=$('deckstale');if(stale)stale.style.display='none'};n.onerror=()=>{imgBusy=false;const stale=$('deckstale');if(img.isConnected&&stale)stale.style.display='flex'};n.src='/deck-face.png?v='+FACEV;return true}
+let FACEV=-1,FACEAT=0;function faceCheck(){if(!feedRecord(V?.deck))return;const v=V.deck.face_ver;if(v==null){if(Date.now()-FACEAT>30000){FACEAT=Date.now();FACEV=Date.now();frame()}return}if(v!==FACEV){const pv=FACEV;FACEV=v;FACEAT=Date.now();if(!frame())FACEV=pv}}   // key faces only change when a key's content changes (no lighting canvas; operator 2026-12-10)
+function post(u){return fetch(u,{method:'POST',headers:{'X-MooseNet':'desk'}}).then(r=>r.json()).catch(e=>({ok:false,error:String(e)}))}
+function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.opacity=0,1800)}
+document.addEventListener('click',async e=>{const k=e.target.closest('[data-k]'),b=e.target.closest('button');
+ if(k){k.classList.add('hit');setTimeout(()=>k.classList.remove('hit'),250);const r=await post('/constellation/deck/press?k='+k.dataset.k);if(!r.ok)toast(r.error);setTimeout(poll,300);return}
+ if(!b)return;
+ if(b.dataset.page){const r=await post('/constellation/deck?page='+encodeURIComponent(b.dataset.page));toast(r.ok?'Deck → '+b.dataset.page:r.error);setTimeout(poll,600)}
+ else if(b.dataset.pad){const r=await post('/constellation/pad?profile='+encodeURIComponent(b.dataset.pad));toast(r.ok?'Pad → '+b.dataset.pad:r.error);setTimeout(poll,800)}
+ else if(b.dataset.layer){layer=b.dataset.layer;lastHtml='';draw()}});
+fit();poll();ApertureIdle.poll(poll,1500);
+</script>
+<script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script>
+
+<script defer src="widget-host-frame.js"></script>

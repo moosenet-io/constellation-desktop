@@ -1,0 +1,60 @@
+<!doctype html><html><head><script src="aperture-idle.js"></script><meta charset=utf-8><title>Constellation Media</title>
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;user-select:none}#cv{position:fixed;inset:0;width:100vw;height:100vh}</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-portrait.css"><script defer src="widget-host-frame.js"></script></head>
+<body><canvas id=cv></canvas>
+<link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="plex"></script>
+<script src="aperture-ui.js"></script><script src="aperture-portrait.js"></script><script src="array.js"></script><script src="tabwidget.js"></script><script src="r5frames.js"></script><script src="r5.js"></script>
+<script>
+// Media (operator 18:00 PT): Home + Plex, Muse, Seerr. Same engine as Studio: follows activity, rotates, rests on Home.
+'use strict';
+const sum=a=>(a||[]).reduce((x,y)=>x+(y||0),0),art=k=>{const A=TW.F&&TW.F.art;return k&&A&&A[k]?iconImg(A[k]):null};
+ const normT=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+function posterFor(r){const mr=(M().recent||[]);const nt=normT(r.title);const hit=mr.find(m=>m.art&&(normT(m.title)===nt||(nt.length>=20&&normT(m.title).startsWith(nt))));
+ const k=hit?hit.art:r.art;const im=art(k);return im?{im,src:hit?'muse':'plex'}:(hit&&r.art?(()=>{const i2=art(r.art);return i2?{im:i2,src:'plex'}:null})():null)}
+let HOMEPOST=[];
+const CHG={};function changed(key,fp,mins){const now=Date.now(),c=CHG[key];if(!c||c.fp!==fp){CHG[key]={fp,at:c?now:0};return!!c}return now-c.at<mins*60000}
+// a row of posters with titles (real artwork from the feed's art map; a plain tile when none)
+function posters(c,y,items,h){const sp=arSpan(c.pts,y,y+h,12);if(!sp)return y;const pw=Math.round((h-26)*2/3),gap=10,n=Math.max(1,Math.floor((sp[1]-sp[0]+gap)/(pw+gap)));items.slice(0,n).forEach((it,i)=>{const x=sp[0]+i*(pw+gap),im=art(it.art);
+ X.save();X.beginPath();X.roundRect(x,y,pw,h-26,6);X.fillStyle='rgba(255,255,255,.05)';X.fill();X.clip();if(im)X.drawImage(im,x,y,pw,h-26);else txt(ini(it.title),x+pw/2,y+(h-26)/2+5,T.dim,F_(700,14),'center');X.restore();
+ if(it.badge){X.beginPath();X.roundRect(x+4,y+4,38,14,7);X.fillStyle='rgba(55,224,138,.85)';X.fill();txt(it.badge,x+23,y+14,T.bg,F_(800,7.5),'center')}
+ txt(it.title,x,y+h-14,T.ink,F_(600,9.5),'left',pw);txt(it.sub||'',x,y+h-3,T.dim,F_(500,8.5),'left',pw);arHit(x,y,pw,h,null,[it.title,it.sub||''])});return y+h+6}
+const F9=(w,z)=>R5FONT(w,z),n0=v=>v==null?null:r5n(v);
+const P=()=>S('plex')||{},M=()=>S('muse')||{},svc=n=>(((S('lumina')||{}).services)||[]).find(s=>s.name===n);
+twDefine([
+ // r5 Media Home C · Programme Board (Codex AD r5, operator selected). Real posters (operator 21:49 PT): Muse-optimized poster
+ // (muse.recent[].art mu…, matched by title) first, then the Plex poster (plex.recent[].art rk…); the neutral cover only when neither exists.
+ {id:'home',label:'HOME',r5:'media-home-c',
+  bind:()=>{const a=P().activity||{},lib=M().library||{},pl=M().pipeline||{},ps=M().plays_sum||{},rc=(P().recent||[]),tl=((P().stats_30d||{}).top_libraries||[]);
+   const B={'r4-986':r5v(a.streams,a.streams?T.green:T.teal,['streams playing now',a.transcode?a.transcode+' transcoding':'']),'r4-989':r5v(n0((P().history||{}).plays),T.amber,['all-time plays',(P().history||{}).watch_time||'']),
+    'r4-992':r5v(n0(lib.movies),T.teal),'r4-995':r5v(n0(lib.shows),T.vio),'r4-998':r5v(n0(lib.files),T.teal),'r4-1001':r5v(lib.tb!=null?lib.tb.toFixed(2)+' TB':null,T.pink),
+    'r4-1006':(a.sessions||[]).length?{t:(a.sessions||[]).map(x=>x.title||x.name).join(' · '),max:220}:'No active streams','r4-1009':a.kbps!=null?r5n(a.kbps)+' kb/s':null,
+    'r4-1012':n0(M().airings_today),'r4-1015':n0(M().dvr_upcoming),
+    'r4-1048':n0(pl.intake),'r4-1051':n0(pl.transcode),'r4-1054':n0(pl.library),'r4-1057':pl.failed!=null?{t:r5n(pl.failed),f:pl.failed?T.red:T.ink}:null,'r4-1060':n0(pl.requests),
+    'r4-1084':ps.finished!=null?ps.finished+' / '+ps.abandoned:null};
+   B['r4-1020']=()=>HOMEPOST.length?{t:'Posters · Muse '+nMu+' · Plex '+nPx+(HOMEPOST.length<Math.min(4,rc.length)?' · '+(Math.min(4,rc.length)-HOMEPOST.length)+' neutral':'')}:{t:'Neutral covers · no poster art in feed'};
+   HOMEPOST=[];let nMu=0,nPx=0;
+   [['r4-1025','r4-1026',1021,1024],['r4-1031','r4-1032',1027,1030],['r4-1037','r4-1038',1033,1036],['r4-1043','r4-1044',1039,1042]].forEach(([t,sub,a0,a1],i)=>{const r=rc[i];
+    if(!r){B[t]=false;B[sub]=false;for(let k=a0;k<=a1;k++)B['r4-'+k]=false;return}
+    const po=posterFor(r);if(po){for(let k=a0+1;k<=a1;k++)B['r4-'+k]=false;HOMEPOST.push([a0,po.im]);po.src==='muse'?nMu++:nPx++}B[t]={t:r.title,max:100,tip:[r.title,r.sub||'',r.lib||'','added '+(r.added?new Date(r.added*1000).toLocaleDateString():'—')]};B[sub]={t:r.sub||r.lib||'',max:100}});
+   [['r4-1064','r4-1065'],['r4-1067','r4-1068'],['r4-1070','r4-1071'],['r4-1073','r4-1074'],['r4-1076','r4-1077']].forEach(([a,b],i)=>{const l=tl[i];if(!l){B[a]=false;B[b]=false;return}B[a]=l.name;B[b]={t:l.plays+' plays',tip:[l.name,l.plays+' plays · '+l.hours+' h · 30 days']}});
+   return B},
+  skip:()=>[[370,480,330,100]],
+  after:()=>{const FR=R5FR['media-home-c'];for(const[id,im]of HOMEPOST){const e=FR.find(q=>q.id==='r4-'+id);if(!e)continue;
+    const s=Math.max(e.w/im.naturalWidth,e.h/im.naturalHeight),sw=e.w/s,sh=e.h/s;X.save();X.beginPath();X.roundRect(e.x,e.y,e.w,e.h,e.r||7);X.clip();
+    X.drawImage(im,(im.naturalWidth-sw)/2,(im.naturalHeight-sh)/2,sw,sh,e.x,e.y,e.w,e.h);X.restore();X.beginPath();X.roundRect(e.x,e.y,e.w,e.h,e.r||7);X.strokeStyle='rgba(255,255,255,.12)';X.lineWidth=1;X.stroke()}
+   const pd=(M().plays||{}),d=pd.data||[];txt('plays per day · 30 d',372,492,T.mute,F9(400,9));if(!d.length){txt('no Muse plays in feed',372,530,T.dim,F9(400,9));return}
+   const mx=Math.max(1,...d),x0=372,w=320,y0=500,h=50;X.beginPath();d.forEach((v,i)=>{const x=x0+i*w/(d.length-1||1),y=y0+h-(v/mx)*h;i?X.lineTo(x,y):X.moveTo(x,y)});X.strokeStyle=T.pink;X.lineWidth=1.4;X.stroke();rule(x0,y0+h+6,w);
+   d.forEach((v,i)=>arHit(x0+i*w/d.length,y0,w/d.length,h,null,[(pd.days||[])[i]||'',v+' plays']))}},
+ {id:'plex',label:'PLEX',c:T.amber,active:()=>((P().activity||{}).streams||0)>0,cells:h=>[
+  {at:[0,0,12,h],frame:'plex-classic.html?page=0&embed=1'}]},
+ {id:'muse',label:'MUSE',c:T.pink,active:()=>{const pl=M().pipeline||{},fo=M().foundry||{};return(pl.transcode||0)>0||(pl.intake||0)>0||(fo.last_age_s!=null&&fo.last_age_s<600)},cells:h=>[
+  {at:[0,0,12,h],frame:'plex-classic.html?page=1&embed=1'}]},
+ {id:'where',label:'WHERE',c:T.vio,cells:h=>[
+  {at:[0,0,12,h],frame:'plex-classic.html?page=2&embed=1'}]},
+ {id:'jellyfin',label:'JELLYFIN',c:T.vio,active:()=>{const j=(TW.F&&TW.F.sections&&TW.F.sections.jellyfin)||{};return((j.activity||{}).streams||0)>0},cells:h=>[
+  {at:[0,0,12,h],frame:'plex-classic.html?page=0&src=jellyfin&embed=1'}]},
+ {id:'seerr',label:'SEERR',c:T.vio,active:()=>{const a=(TW.F&&TW.F.sections&&TW.F.sections.acquisition)||{};return(a.queue||[]).length>0||changed('req',String(((a.seerr||{}).counts||{}).pending),15)},cells:h=>[
+  {at:[0,0,12,h],frame:'plex-classic.html?page=3&embed=1'}]}
+]);
+try{const l=localStorage.getItem('twLast:'+location.pathname);if(l)TW.cur=l}catch(e){}
+twStart();
+</script><script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script></body></html>

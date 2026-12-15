@@ -1,0 +1,30 @@
+/* Mach & Moose visual layer only. Existing actions/readback/polling retained. */
+:root{--f:'Arial Narrow',Arial,sans-serif;--mm-font:'Arial Narrow',Arial,sans-serif}
+html body,html body button,html body input,html body select,html body textarea,html body svg text{font-family:var(--mm-font);font-weight:700}
+#app{gap:var(--ap-space-12);padding:var(--ap-space-12) var(--ap-space-16)}
+.c{border-radius:var(--ap-r-card);box-shadow:inset 0 0 0 1px var(--edge),inset 0 1px 0 #ffffff0a,0 5px 16px #0004}
+.st,.s,.sel{border-radius:var(--ap-r-control)}
+.btn,.md,.knob,.chip,.pill,.tab,.b{transition:background-color var(--ap-hover) var(--ap-out),box-shadow var(--ap-hover) var(--ap-out),color var(--ap-hover) var(--ap-out)}
+button,.chip,.pill,.tab{white-space:nowrap}
+.h{min-width:0;gap:var(--ap-space-8)}.h b,.h i,.st span,.s .l{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h b{flex-shrink:1}.h i{flex-shrink:1}.h b,.h i{line-height:1.25}
+.btn:focus-visible,.tab:focus-visible,.pill:focus-visible,.md:focus-visible,.chip:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
+.btn:active,.tab:active,.pill:active,.md:active,.chip:active{box-shadow:inset 0 0 0 1px var(--teal),inset 0 2px 5px #0008}
+button:disabled,.md.na{cursor:default;filter:saturate(.45)}
+.md.pend,.pending,[data-pending=true]{outline:1px solid var(--amber);outline-offset:-1px}
+.md.fail,.failed,[data-failed=true]{outline:1px solid var(--red);outline-offset:-1px}
+#side{padding:var(--ap-space-12) var(--ap-space-16);border-radius:var(--ap-r-card) 0 0 var(--ap-r-card);box-shadow:inset 0 1px 0 #ffffff0a}
+.sl path{stroke-linejoin:round;stroke-linecap:round;transition:fill var(--ap-fast) var(--ap-out),stroke var(--ap-hover) var(--ap-out)}
+.sl:hover path,.sl.hot path{stroke:var(--teal)}.sl:active path{stroke:var(--amber)}
+html[data-quality=balanced] .c,html[data-quality=low] .c{box-shadow:inset 0 0 0 1px var(--edge)}
+html[data-quality=low] body{background:#0b0a1a}
+html[data-quality=low] .c,html[data-quality=low] .st,html[data-quality=low] .sel,html[data-quality=low] .knob,html[data-quality=low] .md,html[data-quality=low] .md.eng,html[data-quality=low] .md.pend{background-image:none}
+html[data-quality=low] .c,html[data-quality=low] .st{background-color:#161330}
+html[data-quality=low] .md.eng{background-color:#123c45}
+@media(prefers-reduced-motion:reduce){.sl path,.btn,.md,.chip,.pill,.tab{transition:none}}
+
+.sw>.calm{grid-column:1/-1}.calm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Configuration-proof follow-up: keep fallback-font labels inside each key. */
+#keys>.key{min-width:0;overflow:hidden;text-overflow:ellipsis;padding-right:16px}
+#keys>.key .st{max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

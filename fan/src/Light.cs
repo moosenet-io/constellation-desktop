@@ -563,6 +563,7 @@ static class LightMain {
                 outl.Add(string.Format(CultureInfo.InvariantCulture, "{0,-16} avg {1:0.00} ms  worst {2:0.00} ms", n, sw.Elapsed.TotalMilliseconds / 300, worst)); }
             File.WriteAllLines(Log.P("state", "fx-bench.txt"), outl.ToArray()); return;
         }
+        if (Array.IndexOf(args, "--boot-dark") >= 0) { BootDark(); return; }
         // RAM lighting needs admin (PawnIO SMBus). If started without it and the elevated logon task exists, hand off to it.
         bool admin = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
         if (!admin && Array.IndexOf(args, "--no-elevate") < 0) {
@@ -590,7 +591,7 @@ static class LightMain {
         GpuDev gpu = new GpuDev(); if (G(Kv(ctl), "gpu", "1") == "1") gpu.Open();
         DateTime t0 = DateTime.Now, lastOpen = DateTime.Now, lastLoad = DateTime.Now, lastGameCheck = DateTime.MinValue, eventUntil = DateTime.MinValue;
         string pjCache = ""; DateTime pjAt = DateTime.MinValue, frameAt = DateTime.Now;
-        Worker wGb = new Worker("mobo", 25), wRz = new Worker("razer", 16), wSs = new Worker("steelseries", 33), wRam = new Worker("ram", 50), wGpu = new Worker("gpu", 50), wKb = new Worker("apex", 16), wDeck = new Worker("deck", 40);
+        Worker wGb = new Worker("mobo", 25), wRz = new Worker("razer", 16), wSs = new Worker("steelseries", 33), wRam = new Worker("ram", 50), wGpu = new Worker("gpu", 10), wKb = new Worker("apex", 16), wDeck = new Worker("deck", 40);
         string lastKey = "", lastMode = "", eventScene = "", lastState = "", gameScene = ""; bool released = false, wasGame = false, deckDark = false, gpuNight = false; DateTime deckAt = DateTime.MinValue;
         while (true) {
             Dictionary<string, string> c = Kv(ctl);
@@ -608,7 +609,7 @@ static class LightMain {
             if ((DateTime.Now - lastGameCheck).TotalSeconds > 10) { lastGameCheck = DateTime.Now; gameScene = GameScene(); try { AppSets.Tick(); } catch (Exception) { } }
             if (gameScene != "") game = true;
             if (events) {
-                if (lastState == "building" && st == "idle") { eventScene = "build-done"; eventUntil = DateTime.Now.AddSeconds(8); }
+                if (lastState == "building" && st == "idle" && G(c, "build_flash", "0") == "1") { eventScene = "build-done"; eventUntil = DateTime.Now.AddSeconds(8); }   // operator 2026-12-11 00:07: the 8 s build-done flash looked like a random theme change - off unless build_flash=1
                 if (game && !wasGame) { eventScene = "game-launch"; eventUntil = DateTime.Now.AddSeconds(8); }
             }
             lastState = st; wasGame = game;
@@ -617,7 +618,7 @@ static class LightMain {
             if (events && G(c, "build_scene", "0") == "1" && st == "building" && mode == "scene") { scene = "build-running"; mode = "event"; }
             if (File.Exists(NodeCtl("OVERNIGHT")) || File.Exists(Log.P("state", "override.txt.pre-overnight"))) { scene = "off"; mode = "overnight"; }
             if (G(Kv(Log.P("state", "status.txt")), "mode", "") == "EMERGENCY") { scene = Scenes.Lib.ContainsKey("fan-emergency") ? "fan-emergency" : "off"; mode = "fan-emergency"; }
-            if (mode == "overnight") { if (!gpuNight && gpu.Ok) { try { gpu.Apply(new Rgb(0, 0, 0), 0); } catch (Exception) { } gpuNight = true; Log.W("overnight: gpu off sent"); } } else gpuNight = false;   // direct, not via the frame worker
+            if (mode == "overnight") { if (!gpuNight && gpu.Supported) { try { GpuDirector.Last = ""; gpu.Live(GpuDev.Dark); } catch (Exception) { } gpuNight = true; Log.W("overnight: gpu dimmed"); } } else gpuNight = false;   // direct, not via the frame worker
             int bri; if (!int.TryParse(G(c, "brightness", "60"), out bri)) bri = 60;
             Scene sc = Scenes.Get(scene, G(c, "color", "#00E5FF"));
             Rgb[] pal = sc.Source == "runtime-wallpaper" ? Wallpaper.Palette(sc.Pal) : sc.Source == "runtime-album" ? Scenes.AlbumPalette(sc.Pal) : sc.Pal;
@@ -651,33 +652,15 @@ SteelSeries.Direct = G(c, "ss_direct", "1") == "1"; double psp; if (double.TryPa
                     Rgb[] one = new Rgb[10]; for (int i = 0; i < 10; i++) one[i] = fc; ram.Apply(new Rgb[][] { one, one }, 0);
                 } else { int rf; if (!int.TryParse(G(c, "ram_fps", "20"), out rf)) rf = 20; ram.Apply(f.Ram, 1.0 / Math.Max(1, Math.Min(30, rf))); }
             });
-            // GPU (one zone): follows the canvas when idle (max 2 writes/s), steady scene colour during games/high load.
-            if (G(c, "gpu", "1") == "1" && gpu.Ok) wGpu.Post(delegate {
-                // GPU styles (the card exposes one zone, but it can be driven several ways):
-                //  canvas  - static mode re-written ~6x/s with the canvas sampled along the light bar, so drops, scanner bars,
-                //            comets and fire licks pass across the GPU in step with every other device
-                //  breathe - hardware breathing in the scene colour (smooth, no bus traffic)
-                //  accent  - steady accent colour that flashes white when the effect's bright edge crosses the GPU
-                //  pulse   - hardware gradient mode (colour <-> white) for gentle background motion
+            // GPU (zone 1 = the whole visible block; zones 2-4 face the motherboard and are kept dark).
+            if (G(c, "gpu", "1") == "1" && gpu.Supported) wGpu.Post(delegate {   // not gpu.Ok: Apply/Shift handle the back-off and reopen themselves
+                // GPU: GpuDirector picks live canvas streaming or one of the card's own animations, plus overlays (see GpuDirector.cs).
                 string an = G(c, "anim", "1") == "1" ? sc.Anim : "static";
-                string gs = G(c, "gpu_style", "auto");
-                if (gs == "auto") gs = an == "breathe" ? "breathe" : an == "static" ? "static" : an == "sparkle" || an == "stars" ? "accent" : an == "gradient-drift" ? "pulse" : "canvas";
-                if (G(c, "gpu_hw_motion", "1") != "1" && (gs == "breathe" || gs == "pulse")) gs = "canvas";
-                if (mode == "overnight" || scene == "off") gpu.Apply(new Rgb(0, 0, 0), 0);
-                else if (game) gpu.Apply(f.RamFallback, 0);
-                else if (gs == "breathe") gpu.Apply(f.Gpu, 0x02, sc.Speed, master, 1.0);
-                else if (gs == "pulse") gpu.Apply(f.Gpu, 0x05, sc.Speed, master, 1.0);
-                else if (gs == "accent") {
-                    Rgb g = f.Gpu; int gmax = Math.Max(g.R, Math.Max(g.G, g.B)); Rgb basec = pal[2].Scale(master * 0.8);
-                    gpu.Apply(gmax > 200 * master ? Rgb.Lerp(g, new Rgb(255, 255, 255), 0.4) : basec, 0.15);
-                }
-                else if (gs == "canvas") {
-                    Layout GL = Layout.Current; double gsp = Math.Max(0, Math.Min(1, sc.Speed));
-                    Rgb s1 = Scenes.Col(sc, pal, an, gsp, t, GL.GpuX - 10, GL.GpuY), s2 = Scenes.Col(sc, pal, an, gsp, t, GL.GpuX, GL.GpuY), s3 = Scenes.Col(sc, pal, an, gsp, t, GL.GpuX + 10, GL.GpuY);
-                    Rgb outc = new Rgb(Math.Max((s1.R + 2 * s2.R + s3.R) / 4, (int)s2.R), Math.Max((s1.G + 2 * s2.G + s3.G) / 4, (int)s2.G), Math.Max((s1.B + 2 * s2.B + s3.B) / 4, (int)s2.B)).Scale(master);
-                    gpu.Apply(outc, 0.16);
-                }
-                else gpu.Apply(f.Gpu, 0.5);
+                int ghz; if (int.TryParse(G(c, "gpu_hz", "20"), out ghz)) GpuDev.Hz = ghz;
+                Layout GL2 = Layout.Current; double gsp2 = Math.Max(0, Math.Min(1, sc.Speed));
+                Rgb q1 = Scenes.Col(sc, pal, an, gsp2, t, GL2.GpuX - 10, GL2.GpuY), q2 = Scenes.Col(sc, pal, an, gsp2, t, GL2.GpuX, GL2.GpuY), q3 = Scenes.Col(sc, pal, an, gsp2, t, GL2.GpuX + 10, GL2.GpuY);
+                Rgb outc = new Rgb((q1.R + 2 * q2.R + q3.R) / 4, (q1.G + 2 * q2.G + q3.G) / 4, (q1.B + 2 * q2.B + q3.B) / 4).Scale(master);
+                GpuDirector.Drive(gpu, c, sc, pal, scene, mode, st, game, master, outc);
             });
             // Stream Deck: dark in Overnight (re-asserted every 60 s in case the Elgato app raises it), restored after.
             if (G(c, "deck", "1") == "1") {
@@ -693,6 +676,43 @@ SteelSeries.Direct = G(c, "ss_direct", "1") == "1"; double psp; if (double.TryPa
         }
         foreach (Worker wk in new[] { wGb, wRz, wSs, wRam, wGpu, wKb }) wk.Stop();
         rz.Release(); ss.Release(); gb.Close(); ram.Close(); Log.W("stop"); GC.KeepAlive(mx);
+    }
+    // 2026-12-10: boot-time dark hold. Runs from the "MooseNet\\LightBoot" task at system startup (before anyone signs in).
+    // Only acts while Overnight is on (node\\ops\\control\\OVERNIGHT). Holds every device on the "off" frame until the normal
+    // engine (logon task) is running or the marker goes, so a crash/reboot overnight does not leave devices on their
+    // firmware rainbow at the sign-in screen. Own mutex: never blocks the normal engine.
+    static void BootDark() {
+        if (!File.Exists(NodeCtl("OVERNIGHT"))) return;
+        bool first; Mutex mx; try { mx = new Mutex(true, "Global\\MooseNetLightBoot", out first); } catch (Exception) { return; } if (!first) return;
+        Log.W("boot-dark: start (overnight marker present)");
+        int me = System.Diagnostics.Process.GetCurrentProcess().Id;
+        Scenes.Load(); Layout.Load();
+        Scene sc = Scenes.Get("off", "#000000"); Frame f = Scenes.Build(sc, sc.Pal, 0, 0, false);
+        Gigabyte gb = new Gigabyte(); Razer rz = new Razer(); SteelSeries ss = new SteelSeries(); RamDev ram = new RamDev(); GpuDev gpu = new GpuDev();
+        try { gb.Open(); } catch (Exception e) { Log.W("boot-dark: mobo " + e.Message); }
+        try { ram.Open(); } catch (Exception e) { Log.W("boot-dark: ram " + e.Message); }
+        try { gpu.Open(); } catch (Exception e) { Log.W("boot-dark: gpu " + e.Message); }
+        DateTime start = DateTime.Now, gpuAt = DateTime.MinValue; int passes = 0;
+        while ((DateTime.Now - start).TotalHours < 14) {
+            if (!File.Exists(NodeCtl("OVERNIGHT"))) { Log.W("boot-dark: marker gone, exit"); break; }
+            bool engine = System.Diagnostics.Process.GetProcessesByName("MooseNetLight").Any(p => p.Id != me && !IsBootDark(p));
+            if (engine) { Log.W("boot-dark: normal engine running, handing over"); break; }
+            try { gb.Apply(f); } catch (Exception) { }
+            try { rz.Apply(f.Razer, f.PadGrid); } catch (Exception) { }
+            try { ApexDirect.Send(f.KbGrid); } catch (Exception) { }
+            try { SsDirect.Open(); if (SsDirect.MouseOk) { SsDirect.Mouse(f.MouseZ); if (SsDirect.MatOk) SsDirect.Mat(f.MouseZ[10], f.MouseZ[11]); } } catch (Exception) { }
+            try { if (ram.Ok) ram.Apply(new Rgb[][] { new Rgb[10], new Rgb[10] }, 0); } catch (Exception) { }
+            try { if (gpu.Supported && (DateTime.Now - gpuAt).TotalSeconds > 60) { GpuDirector.Last = ""; gpu.Live(GpuDev.Dark); gpuAt = DateTime.Now; } } catch (Exception) { }
+            try { if ((DateTime.Now - gpuAt).TotalSeconds < 3) StreamDeck.SetBrightness(0); } catch (Exception) { }
+            if (++passes == 1) Log.W("boot-dark: first dark frame sent");
+            Thread.Sleep(3000);
+        }
+        try { gb.Close(); ram.Close(); } catch (Exception) { }
+        Log.W("boot-dark: stop after " + passes + " passes"); GC.KeepAlive(mx);
+    }
+    static bool IsBootDark(System.Diagnostics.Process p) {
+        try { using (var s = new System.Management.ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE ProcessId=" + p.Id)) foreach (var o in s.Get()) return ((o["CommandLine"] as string) ?? "").Contains("--boot-dark"); } catch (Exception) { }
+        return false;
     }
     static DateTime lastStatus = DateTime.MinValue;
     static void WriteStatus(string mode, string scene, bool gb, bool force) {

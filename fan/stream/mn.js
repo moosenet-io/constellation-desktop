@@ -1,6 +1,6 @@
 // MooseNet overlay helper (placeholder set; Codex stream-overlays-1207 replaces the pages). Polls /live.json each second.
 const Q = new URLSearchParams(location.search), THEME = Q.get('theme') || document.body.dataset.theme || 'moosenet';
-const THEMES = { moosenet: ['#934BFF', '#2BE7DF', '#F06ACF'], msfs: ['#2BE7A0', '#2BB7E7', '#E7D22B'], factorio: ['#F5A028', '#C8462B', '#E7D7A0'], rimworld: ['#C8BE78', '#799143', '#E5D588'] };
+const THEMES = { moosenet: ['#934BFF', '#2BE7DF', '#F06ACF'], msfs: ['#2BE7A0', '#2BB7E7', '#E7D22B'], factorio: ['#F5A028', '#C8462B', '#E7D7A0'], rimworld: ['#C8BE78', '#799143', '#E5D588'], battlefield: ['#E0892B', '#8A9A5B', '#EDE6CC'] };
 function setPal(p) { const r = document.documentElement.style; ['--c1', '--c2', '--c3'].forEach((k, i) => r.setProperty(k, p[i])); }
 setPal(THEMES[THEME] || THEMES.moosenet);
 const fmt = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };

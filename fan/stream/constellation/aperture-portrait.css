@@ -1,0 +1,19 @@
+/* Portrait/game finish layer; no host geometry, hit-region or business state. */
+html body{font-family:'Segoe UI','Segoe UI Variable',system-ui,sans-serif}
+.card{border-radius:var(--ap-r-card);box-shadow:inset 0 0 0 1px var(--ap-highlight),inset 0 1px 0 #ffffff0a;gap:var(--ap-space-6)}
+.card::after{animation:none;background:none}
+button,.chip,.btn{transition:background-color var(--ap-hover) var(--ap-out),color var(--ap-hover) var(--ap-out),box-shadow var(--ap-hover) var(--ap-out)}
+button:focus-visible,.chip:focus-visible,.btn:focus-visible{outline:2px solid var(--ap-teal);outline-offset:-2px}
+button:active,.chip:active,.btn:active{box-shadow:inset 0 1px 3px #0008;background-color:#352c55}
+button:disabled,[aria-disabled=true]{opacity:.55;cursor:default}
+[data-pending=true]{box-shadow:inset 0 0 0 1px var(--ap-amber)}
+[data-failed=true]{box-shadow:inset 0 0 0 1px var(--ap-red)}
+h3,h4{min-width:0;white-space:nowrap}h3>span,h3>small,h4>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kv>span,.kv>b,.nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-quality=balanced] .card,html[data-quality=low] .card{backdrop-filter:none;filter:none}
+html[data-quality=low] .card,html[data-quality=low] .glass,html[data-quality=low] #conn,html[data-quality=low] #arm,html[data-quality=low] #port{background:#161330f7;background-image:none;box-shadow:inset 0 0 0 1px #39334e;backdrop-filter:none;filter:none}
+html[data-quality=low] .spin,html[data-quality=low] .pulse{animation:none}
+html[data-quality=low] .chip,html[data-quality=low] .gad .run{box-shadow:inset 0 0 0 1px #39334e}
+html[data-quality=low] .ap-inline-gradient{background-image:none!important;background-color:var(--ap-low-flat)!important}
+html[data-quality=low] .gad .face{fill:#161330}
+@media(prefers-reduced-motion:reduce){.spin,.pulse,.card::after{animation:none!important}button,.chip,.btn,.bar i{transition:none!important}}

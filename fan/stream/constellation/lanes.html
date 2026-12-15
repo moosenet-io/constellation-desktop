@@ -1,0 +1,213 @@
+<!doctype html><html><head><script src="aperture-idle.js"></script><meta charset=utf-8><title>Constellation Lanes</title>
+<style>
+html,body{margin:0;background:#0b0a1a;overflow:hidden;color:#f5f3ff;font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif}
+#stage{position:absolute;left:0;top:0;width:712px;height:434px;transform-origin:0 0}
+canvas{position:absolute;left:0;top:0;width:712px;height:434px}
+#seg{position:absolute;right:14px;top:14px;display:flex;border-radius:9px;background:rgba(22,19,48,.8);box-shadow:inset 0 0 0 1px #302a49;padding:3px;gap:2px}
+#seg i{font:600 9px "Segoe UI";font-style:normal;letter-spacing:.08em;padding:5px 14px;border-radius:7px;color:#cdc5de;cursor:pointer;transition:background .2s,color .2s}
+#seg i.on{background:#2be7df;color:#0b0a1a}#seg i:not(.on):hover{color:#f5f3ff}
+#tip{position:fixed;pointer-events:none;z-index:9;display:none;min-width:150px;max-width:260px;padding:7px 10px;border-radius:6px;background:#28213f;box-shadow:inset 0 0 0 1px #66597e;color:#f5f3ff;font:600 11px "Segoe UI";opacity:0;transition:opacity 80ms}
+#tip div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tip div+div{color:#cdc5de;font-weight:500}
+#a11y{position:absolute;left:-9999px;top:0}
+</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-portrait.css"><script defer src="widget-host-frame.js"></script></head><body>
+<div id=stage><canvas id=cv></canvas><div id=seg role=tablist aria-label="Lanes view"><i data-v=auto role=tab>AUTO</i><i data-v=active role=tab>ACTIVE</i><i data-v=idle role=tab>IDLE</i></div></div>
+<div id=tip role=tooltip></div><ul id=a11y aria-label="Lanes"></ul>
+<link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="lanes"></script>
+<script src="aperture-ui.js"></script><script src="aperture-portrait.js"></script><script>
+// Lanes · Terraced Exchange (Codex art direction, approved 2026-12-10). Logical 712x434. Real data only:
+// one row per running lane (44 visible, 5 px pitch, scrolls), trains park on sidings until their PR merges,
+// stations show real counts. Unknown is never zero. Motion only on real transitions.
+const $=id=>document.getElementById(id),Q=new URLSearchParams(location.search),W=712,H=434;
+const T={bg:'#0b0a1a',glass:'rgba(22,19,48,.8)',edge:'#302a49',well:'#1d1832',ink:'#f5f3ff',mute:'#cdc5de',dim:'#cdc5de',track:'#49435f',bed:'#211d32',grid:'#252139',teal:'#2be7df',vio:'#934bff',pink:'#f06acf',amber:'#f6c75f',red:'#ff5a6a',green:'#37e08a'};
+const PC={terminus:'#2be7df',harmony:'#934bff',chord:'#f6c75f',aperture:'#f06acf','aperture-desktop':'#f06acf',skymind:'#37e08a',muse:'#ff9f43','lumina-constellation':'#5ad1ff',lumina:'#5ad1ff','moosenet-infrastructure':'#c9c3e6',infrastructure:'#c9c3e6',locus:'#ff8ad8',lineage:'#9db4ff',mint:'#7aa2ff','job-radar':'#ffb27a',docs:'#c9c3e6'};
+const KEY2REPO={TERM:'terminus',HARM:'harmony',CHRD:'chord',APTR:'aperture',SKY:'skymind',MUSE:'muse',LUM:'lumina-constellation',INFRA2:'moosenet-infrastructure',LOCUS:'locus',LINEAGE:'lineage',MINT:'mint',DOCS:'docs',JR:'job-radar'};
+const ID2REPO=[[/^harm|^hm-|harmony/i,'harmony'],[/^term|terminus/i,'terminus'],[/^chrd|^chord/i,'chord'],[/^aptr|aperture/i,'aperture'],[/^sky/i,'skymind'],[/^muse/i,'muse'],[/^lum|lumina/i,'lumina-constellation'],[/^locus|^lm\d/i,'locus'],[/^lin|lineage/i,'lineage'],[/^mint/i,'mint'],[/^hq|^infra|^lane|^planner/i,'moosenet-infrastructure'],[/^docs/i,'docs']];
+const repoOf=r=>{if(r.repo)return r.repo;const k=(r.card||'').split('-')[0].toUpperCase();if(KEY2REPO[k])return KEY2REPO[k];for(const[re,n]of ID2REPO)if(re.test(r.id||''))return n;return null};
+const col=r=>PC[r]||T.mute;
+const GX={precheck:141,agent:222,verify:308,review:391,merge:461},GORD=['precheck','agent','verify','review','merge'];
+const STG=s=>{s=(s||'').toLowerCase();if(/pre/.test(s))return'precheck';if(/verif|test|gate/.test(s))return'verify';if(/review/.test(s))return'review';if(/merg|integr/.test(s))return'merge';return s?'agent':null};
+const ROWS=44,PITCH=5,Y0=94.5,VX=118,VY=92,VW=366,VH=220;
+let D=null,VIEW='auto',CUR=null,VT=null,SCROLL=0,SEL=null,HIT=[],DIRTY=ApertureUI.markDirty(),lastRun=null,runStable=0;
+try{const v=localStorage.getItem('lanesView');if(['auto','active','idle'].includes(v))VIEW=v}catch(e){}
+// operator 19:13 PT: Studio embeds this page as the Harmony map: ?view=idle on Home, ?view=active on the Harmony tab; &embed=1 hides the view switch
+const EMB=Q.get('embed')==='1';if(['auto','active','idle'].includes(Q.get('view')))VIEW=Q.get('view');if(EMB)document.getElementById('seg').style.display='none';
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2,easeV=t=>1-Math.pow(1-t,3),cl=v=>Math.max(0,Math.min(1,v));
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+// ---------- model (persistent across polls; identity and row assignment never reset) ----------
+const M={rows:new Map(),dots:new Map(),cars:new Map()};
+function S(){return(D&&D.sections)||{}}
+function laneList(){const L=S().lanes;if(!L||!Array.isArray(L.running))return null;return L.running.map(r=>({...r,repo:repoOf(r),stage:STG(r.stage)}))}
+function assignRows(list){const live=new Set(list.map(r=>r.id));
+ for(const id of[...M.rows.keys()])if(!live.has(id)){const d=M.dots.get(id);if(!d||!d.moving)M.rows.delete(id)}
+ const used=new Set(M.rows.values());
+ const fresh=list.filter(r=>!M.rows.has(r.id)).sort((a,b)=>(a.repo||'~').localeCompare(b.repo||'~')||String(a.id).localeCompare(String(b.id)));
+ // keep project grouping: put a new lane after the last row of its project when free, else first free row
+ for(const r of fresh){let want=-1;for(const[id,i]of M.rows){const o=list.find(x=>x.id===id);if(o&&o.repo===r.repo)want=Math.max(want,i)}
+  let i=want+1;while(used.has(i))i++;if(want<0){i=0;while(used.has(i))i++}M.rows.set(r.id,i);used.add(i)}
+ // compact at rest: nothing moving -> close gaps in stable order (selection keeps its id)
+ if(![...M.dots.values()].some(d=>d.moving)){const ord=[...M.rows.entries()].sort((a,b)=>a[1]-b[1]);ord.forEach(([id],k)=>M.rows.set(id,k))}}
+function syncDots(list,now){for(const r of list){const gx=r.stage?GX[r.stage]:null,d=M.dots.get(r.id);
+  if(!d){M.dots.set(r.id,{x:gx??123,from:gx??123,to:gx??123,t0:now,dur:0,moving:false,known:gx!=null});continue}
+  if(gx!=null&&gx!==d.to){const cur=d.x;d.from=cur;d.to=gx;d.t0=now;d.dur=RM?0:Math.max(400,Math.min(1800,Math.abs(gx-cur)/28*1000));d.moving=d.dur>0;d.known=true}}
+ for(const id of[...M.dots.keys()])if(!list.some(r=>r.id===id))M.dots.delete(id)}
+function stepDots(now){for(const d of M.dots.values()){if(!d.moving){d.x=d.to;continue}const k=cl((now-d.t0)/d.dur);d.x=d.from+(d.to-d.from)*ease(k);if(k>=1){d.moving=false;d.x=d.to}}}
+function trains(){const L=S().lanes||{},w=L.lineage&&L.lineage.waiting;if(!Array.isArray(w))return null;const by={};for(const p of w){const r=p.repo||'?';(by[r]=by[r]||[]).push(p)}
+ return Object.entries(by).map(([repo,cars])=>({repo,cars:cars.sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')))})).sort((a,b)=>b.cars.length-a.cars.length||a.repo.localeCompare(b.repo))}
+function door(){const d=(S().lanes||{}).door;if(!d)return null;return{max:d.max,inflight:d.inflight||[],queue:d.queue||[],dep24:d.deploys_24h,deploys:d.deploys||[]}}
+const n=v=>v==null?'—':Number(v).toLocaleString();
+// ---------- drawing helpers ----------
+const cv=$('cv');let X,DPR=1;
+// r5: &crop=x,y,w,h shows only that logical region (Studio uses the map panel without the page title and footer cards)
+const CROP=(Q.get('crop')||'').split(',').map(Number);const HASCROP=CROP.length===4&&CROP.every(isFinite);
+function fit(){let s;if(HASCROP){const[cx,cy,cw,ch]=CROP;s=Math.min(innerWidth/cw,innerHeight/ch);$('stage').style.transform=`translate(${(innerWidth-cw*s)/2-cx*s}px,${(innerHeight-ch*s)/2-cy*s}px) scale(${s})`;$('stage').style.left='0px';$('stage').style.clipPath=`inset(${cy}px ${W-cx-cw}px ${H-cy-ch}px ${cx}px)`}
+ else{s=Math.min(innerWidth/W,innerHeight/H);$('stage').style.transform=`scale(${s})`;$('stage').style.left=Math.max(0,(innerWidth-W*s)/2)+'px'}DPR=Math.min(2,(devicePixelRatio||1)*s);cv.width=W*DPR;cv.height=H*DPR;X=cv.getContext('2d');DIRTY=ApertureUI.markDirty()}
+function txt(s,x,y,c,f,al='left',max){X.font=f;X.fillStyle=c;X.textAlign=al;X.textBaseline='alphabetic';if(max){let t=s;if(X.measureText(t).width>max){while(t.length>1&&X.measureText(t+'…').width>max)t=t.slice(0,-1);t+='…'}s=t}X.fillText(s,x,y);return s}
+function rr(x,y,w,h,r){X.beginPath();X.roundRect(x,y,w,h,r)}
+function path(pts,r=12){X.beginPath();X.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length-1;i++)X.arcTo(pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1],r);X.lineTo(pts[pts.length-1][0],pts[pts.length-1][1])}
+function stroke(pts,w,c=T.track,r=12){path(pts,r);X.lineWidth=ApertureUI.strokeWidth(X,w);X.strokeStyle=c;X.lineCap='round';X.lineJoin='round';X.stroke()}
+function hit(x,y,r,rows,id,rect){HIT.push({x,y,r,rows,id,rect})}
+// semantic station glyphs (glyphs.svg grammar)
+function glyph(kind,x,y,info){X.lineWidth=1.5;X.strokeStyle=T.mute;X.fillStyle=T.bg;
+ if(kind==='locus'){X.beginPath();X.arc(x,y,8,.35,Math.PI*2-.35);X.stroke();X.beginPath();X.moveTo(x+8,y);X.lineTo(x+3,y);X.stroke()}
+ else if(kind==='lanes'){X.beginPath();X.arc(x,y,8,0,7);X.fill();X.stroke();for(const k of[-3,0,3]){X.beginPath();X.moveTo(x-4,y+k);X.lineTo(x+4,y+k);X.lineWidth=1;X.stroke()}}
+ else if(kind==='yard'){X.beginPath();X.arc(x,y,8,0,7);X.fill();X.stroke();X.lineWidth=1.2;for(const k of[-2.5,2.5]){X.beginPath();X.moveTo(x-4.5,y+k);X.lineTo(x+4.5,y+k);X.stroke()}}
+ else if(kind==='merge'){X.beginPath();X.moveTo(x,y-8);X.lineTo(x+8,y);X.lineTo(x,y+8);X.lineTo(x-8,y);X.closePath();X.fill();X.stroke()}
+ else if(kind==='door'){const s=(info&&info.max)||0;X.beginPath();X.moveTo(x-6,y-8);X.lineTo(x-8,y-8);X.lineTo(x-8,y+8);X.lineTo(x-6,y+8);X.moveTo(x+6,y-8);X.lineTo(x+8,y-8);X.lineTo(x+8,y+8);X.lineTo(x+6,y+8);X.stroke();
+  for(let i=0;i<s;i++){const yy=y-5+i*(10/Math.max(1,s-1||1));const busy=info.inflight&&info.inflight[i];X.beginPath();X.moveTo(x-3.5,s===1?y:yy);X.lineTo(x+3.5,s===1?y:yy);X.lineWidth=busy?2:1;X.strokeStyle=busy?(busy.stale?T.amber:T.teal):T.dim;X.stroke()}}
+ else if(kind==='deploy'){X.beginPath();X.arc(x,y,8,0,7);X.fill();X.stroke();X.beginPath();X.moveTo(x-4,y+2.5);X.lineTo(x,y-2.5);X.lineTo(x+4,y+2.5);X.lineWidth=1.3;X.stroke()}
+ else if(kind==='lineage'){X.beginPath();X.arc(x,y,8,0,7);X.fill();X.stroke();X.beginPath();X.arc(x,y,4.5,0,7);X.lineWidth=1;X.stroke()}}
+// ---------- chrome: header + rail ----------
+function header(list,tq){txt('LANES',14,40,T.teal,'600 19px "Segoe UI"');X.save();X.font='600 19px "Segoe UI"';X.restore();
+ // letter-spaced title
+ X.font='600 19px "Segoe UI"';X.fillStyle=T.bg;X.fillRect(14,20,110,26);let xx=18;for(const ch of'LANES'){X.fillStyle=T.teal;X.fillText(ch,xx,40);xx+=X.measureText(ch).width+5}
+ txt(CUR==='active'?'TERRACED EXCHANGE · DENSE':'TERRACED EXCHANGE',120,39,T.mute,'500 9.5px "Segoe UI"');
+ const L=S().lanes,q=L&&L.queue,run=list?list.length:null,holds=q&&q.holds?q.holds.length:null;
+ const age=D&&D.ts?Math.round((Date.now()-Date.parse(D.ts))/1000):null;
+ txt(`${run==null?'running unknown':run+' running'} · ${q?n(q.total)+' queued':'queue unknown'} · ${holds==null?'holds unknown':holds+' hold'+(holds===1?'':'s')}${age!=null&&age>120?' · data '+Math.round(age/60)+' min old':''}`,14,58,T.mute,'500 9.5px "Segoe UI"',undefined,440)}
+function railCard(x,title,big,sub,tipRows){rr(x,366,160,54,8);X.fillStyle=T.glass;X.fill();X.strokeStyle=T.edge;X.lineWidth=1;X.stroke();
+ txt(title,x+10,381,T.mute,'600 7.5px "Segoe UI"');txt(big,x+10,399,T.ink,'500 12px "Segoe UI"',undefined,142);txt(sub,x+10,413,T.dim,'500 8px "Segoe UI"',undefined,142);hit(0,0,0,tipRows,'rail-'+title,[x,366,160,54])}
+function rail(list,trs){const L=S().lanes||{},q=L.queue,dr=door(),li=L.lineage||{};
+ railCard(14,'QUEUE',q?`${n(q.total)} card${q.total===1?'':'s'}`:'unavailable',q&&q.holds?`${q.holds.length} hold${q.holds.length===1?'':'s'}`:'holds unknown',q?[`queue ${n(q.total)}`,...(q.holds||[]).slice(0,2).map(h=>h.name)]:['queue source unavailable']);
+ if(CUR==='active')railCard(188,'LANES',list?`${list.length} running`:'unavailable',list&&list.length>ROWS?`${SCROLL+1}–${Math.min(list.length,SCROLL+ROWS)} / ${list.length}`:'44-row viewport',[list?`${list.length} lanes running`:'lane source unavailable']);
+ else railCard(188,'TRAINS',trs?`${trs.length} parked`:'unavailable',trs?trs.slice(0,3).map(t=>`${t.repo} ${t.cars.length}`).join(' · ')||'none loading':'',trs?trs.map(t=>`${t.repo} · ${t.cars.length} waiting`).slice(0,3):['train source unavailable']);
+ const busy=dr?dr.inflight.length:null,st=dr?dr.inflight.filter(j=>j.stale):[];
+ railCard(362,'BUILD / DEPLOY',dr?`door ${busy}/${n(dr.max)}${st.length?' · '+st.length+' stuck':''}`:'unavailable',dr?`${n(dr.dep24)} deploy${dr.dep24===1?'':'s'} / 24 h · queue ${dr.queue.length}`:'',dr?[`build door ${busy}/${dr.max}`,...dr.inflight.map(j=>`${j.module}${j.stale?' stuck':''} ${Math.round((j.held_s||0)/3600)} h`).slice(0,2)]:['door source unavailable']);
+ railCard(536,'LINEAGE',li.merged_6h!=null?`${n(li.merged_6h)} merged / 6 h`:'unavailable',li.open_total!=null?`backlog ${n(li.open_total)} · count only`:'',[`merged 6 h ${n(li.merged_6h)}`,`backlog ${n(li.open_total)} (not drawn)`])}
+// ---------- ACTIVE plane ----------
+function planeActive(list,trs,now){const L=S().lanes||{},li=L.lineage||{},dr=door();
+ txt('LOCUS',24,82,T.teal,'600 8px "Segoe UI"');
+ for(const g of GORD)txt(g==='precheck'?'PRE':g.toUpperCase(),GX[g],82,T.mute,'500 8px "Segoe UI"','center');
+ // locus column: real in-progress counts per project (aggregate, not row-aligned)
+ const lp=((L.locus||{}).projects||[]).map(p=>({key:p.key,repo:KEY2REPO[p.key]||p.key.toLowerCase(),ip:((p.states||[]).find(s=>/progress/i.test(s.name))||{}).n||0,open:p.open})).sort((a,b)=>b.ip-a.ip).slice(0,12);
+ lp.forEach((p,i)=>{const y=101+i*17;txt(p.repo.replace('moosenet-',''),24,y,col(p.repo),'500 8px "Segoe UI"',undefined,62);txt(String(p.ip),110,y,T.dim,'500 7.5px "Segoe UI"','right');
+  X.fillStyle=T.bed;X.fillRect(24,y+3,86,1.2);hit(0,0,0,[`${p.key} · ${p.repo}`,`${p.ip} in progress · ${n(p.open)} open`],'locus-'+p.key,[22,y-9,90,14])});
+ if(!lp.length)txt('Locus unavailable',24,101,T.dim,'500 8px "Segoe UI"');
+ // dense beds + gate grid
+ X.strokeStyle=T.grid;X.lineWidth=.6;for(const g of GORD){X.beginPath();X.moveTo(GX[g],VY-2);X.lineTo(GX[g],VY+VH);X.stroke()}
+ X.strokeStyle=T.track;X.lineWidth=1;X.beginPath();X.moveTo(118,VY-2);X.lineTo(118,VY+VH+2);X.stroke();
+ for(let i=0;i<ROWS;i++){const y=Y0+i*PITCH;X.strokeStyle=T.bed;X.lineWidth=.7;X.beginPath();X.moveTo(123,y);X.lineTo(478,y);X.stroke()}
+ // collector bundle -> MERGE, plus yard sidings and downstream terrace
+ stroke([[484,VY],[493,VY],[493,326]],1,T.track,2);
+ stroke([[252,326],[493,326]],2);
+ const ty=[107,135,163],tr=(trs||[]).slice(0,3);
+ tr.forEach((t,i)=>{const y=ty[i],ex=664-i*11;stroke([[505,y],[ex,y],[ex,326],[493,326]],1.5)});
+ if(!tr.length){stroke([[505,107],[664,107],[664,326],[493,326]],1.5,T.bed)}
+ stroke([[493,326],[614,326],[614,290]],2);stroke([[614,290],[614,244],[574,244]],2);stroke([[574,244],[534,244],[534,190]],2);
+ glyph('merge',493,326);glyph('door',614,290,dr||{});glyph('deploy',574,244);glyph('lineage',534,190);
+ txt('MERGE',505,330,T.mute,'500 8px "Segoe UI"');txt('DOOR',626,293,T.mute,'500 8px "Segoe UI"');txt('DEPLOY',586,247,T.mute,'500 8px "Segoe UI"');txt('LINEAGE',546,193,T.mute,'500 8px "Segoe UI"');
+ hit(493,326,12,['MERGE',`${trs?trs.reduce((a,t)=>a+t.cars.length,0):'—'} PRs waiting (6 h window)`],'st-merge');
+ hit(614,290,12,dr?['BUILD DOOR',`${dr.inflight.length}/${dr.max} slots busy · queue ${dr.queue.length}`,dr.inflight.map(j=>j.module+(j.stale?' (stuck)':'')).join(', ')||'idle']:['BUILD DOOR','source unavailable'],'st-door');
+ hit(574,244,12,['DEPLOY',dr?`${n(dr.dep24)} deploys in 24 h`:'source unavailable',dr&&dr.deploys[0]?`last ${dr.deploys[0].module} ${dr.deploys[0].age_h} h ago`:'no deploy-flight telemetry'],'st-deploy');
+ hit(534,190,12,['LINEAGE',`${n(li.merged_6h)} merged / 6 h`,`backlog ${n(li.open_total)} · count only`],'st-lineage');
+ txt('MERGE YARD',505,84,T.amber,'600 8px "Segoe UI"');
+ tr.forEach((t,i)=>{const y=ty[i];txt(`${t.repo.replace('moosenet-','')} · ${t.cars.length}`,505,y-6,T.mute,'500 7.5px "Segoe UI"',undefined,150);drawTrain(t,y,640-i*11,505)});
+ if(trs&&!trs.length)txt('no trains loading · nothing waiting to merge',505,100,T.dim,'500 8px "Segoe UI"',undefined,170);
+ if(trs&&trs.length>3)txt(`+${trs.length-3} more trains · hover rail`,505,178,T.dim,'500 7.5px "Segoe UI"');
+ if(!trs)txt('train source unavailable',505,100,T.dim,'500 8px "Segoe UI"');
+ txt(`${n(li.merged_6h)} merged / 6 h`,560,213,T.ink,'500 8.5px "Segoe UI"');
+ txt(dr&&dr.inflight.length?'':'no deploy-flight telemetry',560,226,T.dim,'500 7.5px "Segoe UI"');
+ // rows
+ if(!list){txt('lane source unavailable',240,200,T.dim,'500 9px "Segoe UI"','center');return}
+ for(const r of list){const i=M.rows.get(r.id);if(i==null)continue;const vi=i-SCROLL;if(vi<0||vi>=ROWS)continue;const y=Y0+vi*PITCH,d=M.dots.get(r.id),c=col(r.repo);
+  if(!d||!d.known){X.fillStyle=T.dim;X.fillRect(124,y-.5,3,1);continue}
+  X.strokeStyle=c;X.lineWidth=.8;X.beginPath();X.moveTo(123,y);X.lineTo(d.x,y);X.stroke();X.fillStyle=c;X.beginPath();X.arc(d.x,y,2,0,7);X.fill();
+  if((r.min||0)>180){X.strokeStyle=T.amber;X.lineWidth=.8;X.beginPath();X.arc(482,y,1.8,0,7);X.stroke()}
+  if(SEL===r.id){X.strokeStyle=T.ink;X.lineWidth=.6;X.strokeRect(121,y-2.5,360,5)}
+  hit(0,0,0,[`${r.card||'card unavailable'} · ${r.repo||'project unknown'}`,`${r.seat||'seat ?'} · ${r.stage||'stage ?'}${r.min!=null?' · '+r.min+' min':''}${r.pct!=null?' · '+r.pct+'%':''}`,r.id],'lane-'+r.id,[118,y-2.5,368,5])}
+ if(list.length>ROWS){const th=VH*ROWS/list.length,tyy=VY+VH*SCROLL/list.length;X.fillStyle=T.edge;X.fillRect(486,VY,2,VH);X.fillStyle=T.vio;X.fillRect(486,tyy,2,th)}
+ txt(`${list.length?list.length+' running · ':''}44 visible lane slots · 5 px pitch${list.length>ROWS?' · scroll for more':''}`,24,346,T.dim,'500 8px "Segoe UI"');
+ txt(`Backlog ${n(li.open_total)} · count only`,505,346,T.dim,'500 8px "Segoe UI"')}
+function drawTrain(t,y,head,minX){const c0=col(t.repo);let x=head;const cars=t.cars;
+ const fitN=Math.max(1,Math.floor((head-minX)/9));
+ cars.slice(0,fitN).forEach((p,k)=>{const lead=k===0,w=lead?9:6,h=lead?7:6;x-=w;X.fillStyle=col(p.repo||t.repo)||c0;rr(x,y-h/2,w,h,1.5);X.fill();
+  if(lead){X.fillStyle=T.bg;X.beginPath();X.moveTo(x+w,y-1.5);X.lineTo(x+w-2,y);X.lineTo(x+w,y+1.5);X.fill()}
+  hit(x+w/2,y,4,[`${t.repo} #${p.n}`,(p.title||'title unavailable'),p.at?`waiting ${Math.round((Date.now()-Date.parse(p.at))/60000)} min`:''],'car-'+t.repo+p.n);x-=3});
+ if(cars.length>fitN)txt('+'+(cars.length-fitN),x-2,y+3,T.dim,'500 7px "Segoe UI"','right')}
+// ---------- IDLE plane (Terraced Exchange overview) ----------
+const SI={locus:[64,140],lanes:[241,140],yard:[438,190],door:[605,190],deploy:[521,282],lineage:[269,282]};
+function planeIdle(list,trs){const L=S().lanes||{},q=L.queue,dr=door(),li=L.lineage||{};
+ const [lx,ly]=SI.locus,[nx,ny]=SI.lanes,[yx,yy]=SI.yard,[dx,dy]=SI.door,[px,py]=SI.deploy,[gx,gy]=SI.lineage;
+ stroke([[lx,ly],[nx,ny]],2);stroke([[nx,ny],[339,ny],[339,yy],[yx,yy]],2);stroke([[yx,yy],[dx,dy]],2);stroke([[563,yy],[563,py],[px,py]],2);stroke([[px,py],[gx,gy]],2);
+ // MERGE switch on yard->door route, distinct from sidings
+ const mx=508;X.fillStyle=T.bg;X.strokeStyle=T.mute;X.lineWidth=1.2;X.beginPath();X.moveTo(mx,yy-5);X.lineTo(mx+5,yy);X.lineTo(mx,yy+5);X.lineTo(mx-5,yy);X.closePath();X.fill();X.stroke();
+ hit(mx,yy,8,['MERGE switch',`${trs?trs.reduce((a,t)=>a+t.cars.length,0):'—'} PRs waiting`],'i-merge');
+ // sidings (trains park until their PR merges)
+ const tr=(trs||[]).slice(0,3);tr.forEach((t,i)=>{const y=yy+42+i*18,jx=476+i*10;stroke([[378,y],[jx,y],[jx,yy]],1.5,T.track,6);drawTrain(t,y,jx-8,380);txt(`${t.repo.replace('moosenet-','')} ${t.cars.length}`,376,y+3,T.dim,'500 7px "Segoe UI"','right',70)});
+ // running comb: short visible tracks hanging off LANES (one tooth per repo, dots parked, no detached motion)
+ if(list&&list.length){const by={};list.forEach(r=>{(by[r.repo||'?']=by[r.repo||'?']||[]).push(r)});const keys=Object.keys(by).sort();const cw=Math.min(16,110/Math.max(1,keys.length));
+  const x0=nx-((keys.length-1)*cw)/2;stroke([[x0,ny+44],[x0+(keys.length-1)*cw,ny+44]],1,T.track,2);stroke([[nx,ny+30],[nx,ny+44]],1,T.track,2);
+  keys.forEach((k,i)=>{const x=x0+i*cw,arr=by[k],nn=Math.min(arr.length,8);stroke([[x,ny+44],[x,ny+48+nn*7]],1,T.bed,2);
+   arr.slice(0,8).forEach((r,j)=>{X.fillStyle=col(r.repo);X.beginPath();X.arc(x,ny+51+j*7,2.2,0,7);X.fill();hit(x,ny+51+j*7,3.5,[`${r.card||'card unavailable'} · ${r.repo||'?'}`,`${r.seat||'seat ?'} · ${r.stage||'?'}`],'comb-'+r.id)});
+   if(arr.length>8)txt('+'+(arr.length-8),x,ny+51+8*7+3,T.dim,'500 6.5px "Segoe UI"','center')})}
+ // stations: name above, real value below
+ const st=(k,name,val,sub,tip)=>{const[x,y]=SI[k];glyph(k,x,y,k==='door'?dr||{}:null);txt(name,x,y-15,T.mute,'500 8px "Segoe UI"','center');txt(val,x,y+24,T.ink,'500 10px "Segoe UI"','center',120);if(sub)txt(sub,x,y+36,T.dim,'500 7.5px "Segoe UI"','center',120);hit(x,y,12,tip,'i-'+k)};
+ const ip=((L.locus||{}).projects||[]).reduce((a,p)=>a+(((p.states||[]).find(s=>/progress/i.test(s.name))||{}).n||0),0);
+ st('locus','LOCUS',q?`${n(q.total)} queued`:'unavailable',L.locus?`${n(ip)} in progress`:'',['LOCUS',q?`${n(q.total)} queued · ${(q.holds||[]).length} holds`:'queue unavailable',`${n(ip)} cards in progress`]);
+ st('lanes','LANES',list?`${list.length} running`:'unavailable','',['LANES',list?`${list.length} lanes running`:'lane source unavailable']);
+ const wt=trs?trs.reduce((a,t)=>a+t.cars.length,0):null;
+ st('yard','MERGE YARD',trs?`${trs.length} parked`:'unavailable',trs&&wt?`${wt} PRs waiting`:'',['MERGE YARD',trs?trs.map(t=>`${t.repo} ${t.cars.length}`).join(' · ')||'no trains loading':'train source unavailable']);
+ st('door','DOOR',dr?`${n(dr.max)} slot${dr.max===1?'':'s'}`:'unavailable',dr?`${dr.inflight.length} busy${dr.inflight.some(j=>j.stale)?' · stuck':''}`:'',dr?['BUILD DOOR',`${dr.inflight.length}/${dr.max} busy · queue ${dr.queue.length}`,...dr.inflight.map(j=>`${j.module}${j.stale?' stuck':''}`).slice(0,1)]:['BUILD DOOR','source unavailable']);
+ st('deploy','DEPLOY',dr?`${n(dr.dep24)} / 24h`:'unavailable','',['DEPLOY',dr?`${n(dr.dep24)} deploys in 24 h`:'source unavailable']);
+ st('lineage','LINEAGE',li.merged_6h!=null?`${n(li.merged_6h)} / 6h`:'unavailable','',['LINEAGE',`${n(li.merged_6h)} merged in 6 h`]);
+ if(trs&&!trs.length&&list&&!list.length&&q&&!q.total)txt('no trains loading · nothing waiting to merge',356,120,T.dim,'500 8.5px "Segoe UI"','center');
+ txt(`Backlog ${n(li.open_total)} · count only, never mapped`,30,342,T.dim,'500 8px "Segoe UI"')}
+// ---------- frame ----------
+function wantView(list){if(VIEW!=='auto')return VIEW;const run=list?list.length:null;
+ if(run==null)return CUR||'idle';const k=run>0?'active':'idle';if(k!==lastRun){lastRun=k;runStable=performance.now()}
+ return performance.now()-runStable>=2000||!CUR?k:CUR}
+function panel(){rr(14,66,684,290,12);X.fillStyle=T.glass;X.fill();X.strokeStyle=T.edge;X.lineWidth=1;X.stroke()}
+function frame(now,regions){if(regions?.includes('all'))DIRTY=true;const list=laneList(),trs=trains();
+ if(list){assignRows(list);syncDots(list,now)}stepDots(now);
+ const v=wantView(list);if(v!==CUR){if(CUR&&!RM)VT={from:CUR,t:now};CUR=v}
+ const moving=[...M.dots.values()].some(d=>d.moving)||!!VT;
+ if(document.hidden||(!DIRTY&&!moving)||!ApertureUI.due(now)){return moving}const apStarted=performance.now();DIRTY=false;HIT=[];
+ X.setTransform(DPR,0,0,DPR,0,0);X.clearRect(0,0,W,H);X.fillStyle=T.bg;X.fillRect(0,0,W,H);
+ header(list);panel();
+ X.save();rr(15,67,682,288,11);X.clip();
+ const k=VT?cl((now-VT.t)/240):1,ek=1-Math.pow(1-k,3),dir=CUR==='idle'?1:-1;
+ const draw=(p,ox)=>{X.save();X.translate(ox,0);p==='active'?planeActive(list,trs,now):planeIdle(list,trs);X.restore()};
+ if(VT&&k<1){const keep=HIT.length;draw(VT.from,-dir*ek*684);HIT.length=keep;draw(CUR,dir*(1-ek)*684)}else{VT=null;draw(CUR,0)}
+ X.restore();rail(list,trs);
+ for(const b of document.querySelectorAll('#seg i'))b.classList.toggle('on',b.dataset.v===VIEW);
+ ApertureUI.painted(now);ApertureUI.sample(performance.now()-apStarted,NaN,moving);return moving&&ApertureUI.bus.state==='active'}
+// ---------- interaction ----------
+const TIP=$('tip');let tipT=null,tipFor=null;
+function lp(e){const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]}
+function pick(mx,my){let best=null,bd=1e9;for(const h of HIT){if(h.rect){const[x,y,w,hh]=h.rect;if(mx>=x&&mx<x+w&&my>=y&&my<y+hh){const d=h.id.startsWith('lane-')?0:1;if(d<bd){bd=d;best=h}}continue}
+ const d=Math.hypot(h.x-mx,h.y-my);if(d<=h.r+2&&d+2<bd){bd=d+2;best=h}}return best}
+function showTip(h,e){if(!h){clearTimeout(tipT);tipFor=null;TIP.style.opacity=0;setTimeout(()=>{if(!tipFor)TIP.style.display='none'},80);return}
+ if(tipFor===h.id){place(e);return}tipFor=h.id;clearTimeout(tipT);tipT=setTimeout(()=>{TIP.innerHTML=h.rows.filter(Boolean).slice(0,3).map(s=>`<div>${String(s).replace(/[<&>]/g,c=>({'<':'&lt;','&':'&amp;','>':'&gt;'}[c]))}</div>`).join('');TIP.style.display='block';place(e);TIP.style.opacity=1},120)}
+function place(e){const tw=TIP.offsetWidth||200,th=TIP.offsetHeight||40;TIP.style.left=Math.max(12,Math.min(innerWidth-tw-12,e.clientX+14))+'px';TIP.style.top=Math.max(12,e.clientY+16+th>innerHeight-12?e.clientY-th-10:e.clientY+16)+'px'}
+addEventListener('mousemove',e=>{const[mx,my]=lp(e);showTip(pick(mx,my),e)});addEventListener('mouseleave',()=>showTip(null));
+addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('#seg i');if(b){VIEW=b.dataset.v;try{localStorage.setItem('lanesView',VIEW)}catch(_){}DIRTY=ApertureUI.markDirty();return}
+ const[mx,my]=lp(e),h=pick(mx,my);SEL=h&&h.id.startsWith('lane-')?h.id.slice(5):null;DIRTY=ApertureUI.markDirty()});
+addEventListener('wheel',e=>{const list=laneList();if(CUR!=='active'||!list||list.length<=ROWS)return;const[mx,my]=lp(e);if(mx<VX||mx>VX+VW+10||my<VY||my>VY+VH)return;e.preventDefault();SCROLL=Math.max(0,Math.min(list.length-ROWS,SCROLL+(e.deltaY>0?3:-3)));DIRTY=ApertureUI.markDirty()},{passive:false});
+addEventListener('keydown',e=>{const list=laneList();if(!list||!list.length)return;const ids=[...M.rows.entries()].sort((a,b)=>a[1]-b[1]).map(x=>x[0]);let i=Math.max(0,ids.indexOf(SEL));
+ if(e.key==='ArrowDown')i=Math.min(ids.length-1,i+1);else if(e.key==='ArrowUp')i=Math.max(0,i-1);else if(e.key==='Home')i=0;else if(e.key==='End')i=ids.length-1;else if(e.key==='Escape'){SEL=null;DIRTY=ApertureUI.markDirty();return}else return;
+ SEL=ids[i];const row=M.rows.get(SEL);if(row<SCROLL)SCROLL=row;if(row>=SCROLL+ROWS)SCROLL=row-ROWS+1;DIRTY=ApertureUI.markDirty()});
+let drag=null;addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY}});addEventListener('pointerup',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag=null;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5){VIEW=dx<0?'idle':'active';try{localStorage.setItem('lanesView',VIEW)}catch(_){}DIRTY=ApertureUI.markDirty()}});
+function a11y(){const list=laneList()||[];$('a11y').innerHTML=list.map(r=>`<li id="lane-${r.id}">${r.card||''} ${r.repo||''} ${r.seat||''} ${r.stage||''}</li>`).join('')}
+async function poll(){try{const s=Q.get('sample');const r=await(await fetch(s?'sample/'+s.replace(/[^a-z0-9-]/gi,'')+'.json':'/constellation.json',{cache:'no-store'})).json();if(r&&r.sections){if(JSON.stringify(D)!==JSON.stringify(r)){D=r;DIRTY=ApertureUI.markDirty();a11y()}}}catch(e){}}
+addEventListener('resize',fit);document.addEventListener('visibilitychange',()=>{DIRTY=ApertureUI.markDirty()});
+fit();poll();ApertureIdle.poll(poll,3000);addEventListener('aperture:quality-changed',()=>{DIRTY=ApertureUI.markDirty()});ApertureUI.onFrame(frame);
+</script><script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script></body></html>

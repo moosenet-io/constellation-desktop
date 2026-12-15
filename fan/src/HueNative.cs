@@ -59,7 +59,20 @@ static class HueNative {
     }
     static string Api(string path) { return "http://" + ip + "/api/" + key + "/" + path; }
     static string Put(string path, string body) { try { return Http("PUT", Api(path), body, 3000); } catch (Exception e) { Status = "hue: " + e.Message; loaded = DateTime.MinValue; return ""; } }
+    // ---------------- scope (operator 2026-12-08): moods/scenes/sync/routines drive the MAIN room only.
+    // The bedroom joins "all" only when bedroom_integration=on in fan\state\hue-scope.ini (default off).
+    // Explicit targets (g-<id>, l-<id>) from bedroom pages are always honoured.
+    static DateTime scopeAt = DateTime.MinValue; static bool bedroomIn; static string mainGroup = "1";
+    static void ScopeLoad() {
+        if ((DateTime.Now - scopeAt).TotalSeconds < 10) return; scopeAt = DateTime.Now; bool b = false; string mg = "1";
+        try { foreach (string l in File.ReadAllLines(Path.Combine(FanRoot, "state", "hue-scope.ini"))) { int i = l.IndexOf('='); if (i <= 0) continue; string k = l.Substring(0, i).Trim(), v = l.Substring(i + 1).Trim().ToLowerInvariant();
+            if (k == "main_group" && v.Length > 0) mg = v; else if (k == "bedroom_integration") b = v == "on" || v == "1" || v == "true"; } } catch (Exception) { }
+        bedroomIn = b; mainGroup = mg;
+    }
+    public static bool BedroomIn() { ScopeLoad(); return bedroomIn; }
+    public static string Scope(string target) { ScopeLoad(); return (target == "all" && !bedroomIn) ? "g-" + mainGroup : target; }
     static string StatePath(string target) {
+        target = Scope(target);
         if (target == "all") return "groups/0/action";
         if (target.StartsWith("l-")) return "lights/" + target.Substring(2) + "/state";
         return "groups/" + (target.Length > 2 ? target.Substring(2) : "0") + "/action";
@@ -140,6 +153,7 @@ static class HueNative {
         if (s <= 0) { x = 0.3127; y = 0.3290; } else { x = X / s; y = Y / s; }
     }
     public static string[] LightsOf(string target) {
+        target = Scope(target);
         if (target.StartsWith("l-")) return new[] { target.Substring(2) };
         Group g; if (target != "all" && Groups.TryGetValue(target.Length > 2 ? target.Substring(2) : "0", out g)) return g.Lights;
         return Lights.Keys.ToArray();
@@ -168,7 +182,7 @@ static class HueNative {
     public static readonly string[] RoutineNames = { "wake", "winddown", "movie", "focus", "party", "candle", "storm", "circadian", "goodnight", "away", "sunset", "sync" };
     static void StartRoutine(string name) {
         if (name == "sync") { Sync = !Sync; Status = Sync ? "following PC lighting" : "sync off"; return; }
-        if (Routine == name) { Routine = ""; routineGen++; Put("groups/0/action", "{\"effect\":\"none\"}"); return; }
+        if (Routine == name) { Routine = ""; routineGen++; Put(StatePath("all"), "{\"effect\":\"none\"}"); return; }
         int gen = ++routineGen; Routine = name; RoutineStart = DateTime.Now; RoutineMinutes = 0;
         new Thread(delegate () {
             try {
@@ -178,25 +192,25 @@ static class HueNative {
                         Put("groups/2/action", "{\"on\":true,\"bri\":1,\"ct\":500,\"transitiontime\":0}"); Thread.Sleep(1500);
                         Put("groups/2/action", "{\"bri\":254,\"ct\":233,\"transitiontime\":18000}"); Wait(gen, 30 * 60); break;
                     case "winddown": RoutineMinutes = 20;   // everything to dim warm over 20 min, then off
-                        Put("groups/0/action", "{\"on\":true,\"effect\":\"none\",\"ct\":454,\"bri\":120,\"transitiontime\":50}"); Thread.Sleep(6000);
-                        Put("groups/0/action", "{\"bri\":1,\"ct\":500,\"transitiontime\":12000}"); if (Wait(gen, 20 * 60)) Put("groups/0/action", "{\"on\":false,\"transitiontime\":100}"); break;
-                    case "movie": Put("groups/1/action", "{\"on\":true,\"effect\":\"none\",\"bri\":36,\"ct\":454,\"transitiontime\":40}"); Put("groups/2/action", "{\"on\":false,\"transitiontime\":40}"); break;
-                    case "focus": foreach (SceneInfo s in Scenes.Values.Where(x => x.Name == "Concentrate")) Put("groups/" + s.Group + "/action", "{\"scene\":\"" + s.Id + "\"}"); break;
-                    case "party": Put("groups/0/action", "{\"on\":true,\"bri\":254,\"sat\":254,\"effect\":\"colorloop\"}"); while (alive()) Thread.Sleep(500); break;
+                        Put(StatePath("all"), "{\"on\":true,\"effect\":\"none\",\"ct\":454,\"bri\":120,\"transitiontime\":50}"); Thread.Sleep(6000);
+                        Put(StatePath("all"), "{\"bri\":1,\"ct\":500,\"transitiontime\":12000}"); if (Wait(gen, 20 * 60)) Put(StatePath("all"), "{\"on\":false,\"transitiontime\":100}"); break;
+                    case "movie": Put("groups/1/action", "{\"on\":true,\"effect\":\"none\",\"bri\":36,\"ct\":454,\"transitiontime\":40}"); if (BedroomIn()) Put("groups/2/action", "{\"on\":false,\"transitiontime\":40}"); break;
+                    case "focus": foreach (SceneInfo s in Scenes.Values.Where(x => x.Name == "Concentrate" && (BedroomIn() || x.Group == Scope("all").Substring(2)))) Put("groups/" + s.Group + "/action", "{\"scene\":\"" + s.Id + "\"}"); break;
+                    case "party": Put(StatePath("all"), "{\"on\":true,\"bri\":254,\"sat\":254,\"effect\":\"colorloop\"}"); while (alive()) Thread.Sleep(500); break;
                     case "candle": {   // living room flicker: warm, random small brightness dips
                         Random rnd = new Random(); Put("groups/1/action", "{\"on\":true,\"effect\":\"none\",\"ct\":500,\"bri\":110,\"transitiontime\":20}");
                         string[] ls = LightsOf("g-1"); while (alive()) { string id = ls[rnd.Next(ls.Length)]; Put("lights/" + id + "/state", "{\"bri\":" + (60 + rnd.Next(90)) + ",\"transitiontime\":" + (2 + rnd.Next(4)) + "}"); Thread.Sleep(350 + rnd.Next(500)); } break; }
                     case "storm": {   // dim storm blue with lightning strikes
-                        Random rnd = new Random(); Put("groups/0/action", "{\"on\":true,\"effect\":\"none\",\"bri\":25,\"xy\":" + XyJson("#1A2A6C") + ",\"transitiontime\":30}");
+                        Random rnd = new Random(); Put(StatePath("all"), "{\"on\":true,\"effect\":\"none\",\"bri\":25,\"xy\":" + XyJson("#1A2A6C") + ",\"transitiontime\":30}");
                         string[] ls = LightsOf("all"); while (alive()) { Thread.Sleep(3000 + rnd.Next(9000)); if (!alive()) break; string id = ls[rnd.Next(ls.Length)];
                             Put("lights/" + id + "/state", "{\"bri\":254,\"ct\":153,\"transitiontime\":0}"); Thread.Sleep(90); Put("lights/" + id + "/state", "{\"bri\":25,\"xy\":" + XyJson("#1A2A6C") + ",\"transitiontime\":1}");
                             if (rnd.Next(3) == 0) { Thread.Sleep(160); Put("lights/" + id + "/state", "{\"bri\":200,\"ct\":153,\"transitiontime\":0}"); Thread.Sleep(70); Put("lights/" + id + "/state", "{\"bri\":25,\"xy\":" + XyJson("#1A2A6C") + ",\"transitiontime\":2}"); } } break; }
                     case "circadian": { int h = DateTime.Now.Hour; int k = h < 6 ? 2000 : h < 9 ? 3200 : h < 17 ? 5000 : h < 20 ? 3500 : 2400; int b = h < 6 ? 40 : h < 20 ? 254 : 140;
-                        Put("groups/0/action", "{\"on\":true,\"effect\":\"none\",\"ct\":" + (1000000 / k) + ",\"bri\":" + b + ",\"transitiontime\":40}"); break; }
+                        Put(StatePath("all"), "{\"on\":true,\"effect\":\"none\",\"ct\":" + (1000000 / k) + ",\"bri\":" + b + ",\"transitiontime\":40}"); break; }
                     case "sunset": RoutineMinutes = 2; ApplyPalette("all", Moods["sunset"], 1200, 200); Wait(gen, 120); break;
-                    case "goodnight": Put("groups/0/action", "{\"on\":false,\"effect\":\"none\",\"transitiontime\":100}");
+                    case "goodnight": Put(StatePath("all"), "{\"on\":false,\"effect\":\"none\",\"transitiontime\":100}");
                         try { File.AppendAllText(Path.Combine(NodeRoot, "ops", "control", "TRAY_CMD"), "overnight\r\n"); } catch (Exception) { } break;
-                    case "away": Put("groups/0/action", "{\"on\":false,\"effect\":\"none\",\"transitiontime\":20}"); break;
+                    case "away": Put(StatePath("all"), "{\"on\":false,\"effect\":\"none\",\"transitiontime\":20}"); break;
                 }
             } catch (Exception e) { Status = "routine " + name + ": " + e.Message; }
             finally { if (gen == routineGen && name != "party" && name != "candle" && name != "storm") Routine = ""; }
@@ -227,8 +241,8 @@ static class HueNative {
                 string op = S("op", "toggle"), target = S("target", "g-1"), val = S("value", ""), path = StatePath(target);
                 switch (op) {
                     case "toggle": resp = Put(path, "{\"on\":" + (IsOn(target) ? "false" : "true") + "}"); break;
-                    case "allon": resp = Put("groups/0/action", "{\"on\":true}"); break;
-                    case "alloff": Routine = ""; routineGen++; resp = Put("groups/0/action", "{\"on\":false,\"effect\":\"none\",\"transitiontime\":10}"); break;
+                    case "allon": resp = Put(StatePath("all"), "{\"on\":true}"); break;
+                    case "alloff": Routine = ""; routineGen++; resp = Put(StatePath("all"), "{\"on\":false,\"effect\":\"none\",\"transitiontime\":10}"); break;
                     case "bri": { int st = (int)Math.Round(double.Parse(val == "" ? "10" : val, IC) * 2.54); resp = Put(path, "{\"on\":true,\"bri_inc\":" + st + ",\"transitiontime\":3}"); break; }
                     case "briset": resp = Put(path, "{\"on\":true,\"bri\":" + Math.Max(1, Math.Min(254, (int)Math.Round(double.Parse(val, IC) * 2.54))) + ",\"transitiontime\":4}"); break;
                     case "color": resp = Put(path, "{\"on\":true,\"effect\":\"none\",\"xy\":" + XyJson(val) + ",\"transitiontime\":4}"); break;

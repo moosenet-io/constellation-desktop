@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><script src="aperture-idle.js"></script><meta charset="utf-8"><title>MooseNet wheel</title>
+<!-- MooseNet in-sim wheel (replaces Flow Pro's wheel; operator 2026-12-10 23:06 PT). Shown by the widget host (role 11) over MSFS on
+     Ctrl+Shift+Space or state\wheel-toggle. Keys: 1-8 pick a slice, Backspace = back, Esc = close, Shift+pick keeps the wheel open.
+     Everything it does goes through the same DeckHost endpoints as the panels page. -->
+<style>
+:root{--bg:#07060f;--ink:#f5f3ff;--mute:#a7a2c4;--dim:#cdc5de;--teal:#2be7df;--vio:#934bff;--pink:#f06acf;--amber:#f6c75f;--red:#ff5a6a;--green:#37e08a;--edge:#302a49}
+html,body{margin:0;height:100%;background:#07060f;color:var(--ink);font-family:"Arial Narrow","Arial Narrow",system-ui,sans-serif;overflow:hidden;user-select:none}
+svg{display:block;width:100vw;height:100vh}
+.sl path{fill:rgba(28,22,60,.92);stroke:var(--edge);stroke-width:1.5;transition:fill .12s}
+.sl:hover path,.sl.hot path{fill:rgba(147,75,255,.55)}
+.sl.on path{fill:rgba(43,231,223,.18)}
+.sl text{fill:var(--ink);font-size:15px;font-weight:700;letter-spacing:.08em;text-anchor:middle;pointer-events:none}
+.sl text.k{fill:var(--dim);font-size:11px;font-weight:600}
+.sl text.s{fill:var(--teal);font-size:11px;font-weight:600}
+#hub circle{fill:#0d0a20;stroke:var(--vio);stroke-width:2}
+#hub text{text-anchor:middle;fill:var(--ink)}
+</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-msfs.css"><link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="wheel"></script>
+<script src="aperture-ui.js"></script><script src="aperture-msfs.js"></script><script defer src="widget-host-frame.js"></script></head><body>
+<svg id="w" viewBox="-320 -320 640 640" role="menu" aria-label="MooseNet wheel"></svg>
+<script>
+const NS="http://www.w3.org/2000/svg",W=document.getElementById("w");
+const POST=(u,b)=>fetch(u,{method:"POST",headers:{"X-MooseNet":"desk","Content-Type":"application/json"},body:b?JSON.stringify(b):""}).then(r=>r.json()).catch(e=>({ok:false,error:String(e)}));
+const host=m=>{try{window.chrome.webview.postMessage(m)}catch(e){}};
+let S={},stack=[],msg="",msgAt=0;
+const act=(id,op)=>POST("/constellation/msfs/act?id="+encodeURIComponent(id)+"&op="+(op||"press"));
+const set=(k,v)=>POST("/constellation/msfs/setting?k="+k+"&v="+v);
+const st=id=>(S.states||{})[id];
+const onOff=id=>{const s=st(id);return s?(s.on?"ON":"OFF"):""};
+const tog=(id,label)=>({l:label,s:()=>onOff(id),on:()=>!!(st(id)||{}).on,go:()=>act(id,"toggle")});
+const cam=(id,label)=>({l:label,go:()=>act(id,"press")});
+function nextItem(){const c=S&&S.checklist;if(!c||!Array.isArray(c.phases))return null;for(const p of c.phases){if(!Array.isArray(p.items))return null;const i=p.items.findIndex(x=>!x.done);if(i>=0)return{p,i,it:p.items[i]}}return null}
+const MENUS={
+ root:()=>[
+  {l:"CAMERA",sub:"camera"},{l:"GSX",sub:"gsx"},{l:"LIGHTS",sub:"lights"},
+  {l:"CHECK",s:()=>{const n=nextItem();const c=S&&S.checklist;if(!c||!Array.isArray(c.phases)||c.phases.some(p=>!Array.isArray(p.items)))return "UNAVAILABLE";if(!c.phases.some(p=>p.items.length))return "EMPTY";return n?(n.it.t.length>18?n.it.t.slice(0,17)+"…":n.it.t):"ALL DONE"},go:async()=>{const n=nextItem();if(!n)return{ok:true};n.it.done=true;return POST("/constellation/msfs/checklist",S.checklist)}},
+  {l:"DIRECTOR",s:()=>((S.settings||{}).director||"off").toUpperCase(),sub:"director"},
+  {l:"LIFE",s:()=>((S.settings||{}).life||"off").toUpperCase(),on:()=>(S.settings||{}).life==="on",go:()=>set("life.mode",(S.settings||{}).life==="on"?"off":"on")},
+  {l:"SIM",sub:"sim"},{l:"FLIGHT",sub:"flight"}],
+ camera:()=>[cam("camera_cockpit","COCKPIT"),cam("camera_chase","CHASE"),cam("camera_drone","DRONE"),cam("camera_tail","TAIL"),cam("camera_wing_left","WING L"),cam("camera_reheat_nozzles","REHEAT"),cam("camera_main_gear_l","GEAR"),cam("camera_pax_window_l","CABIN")],
+ gsx:()=>{const g=S.gsx||{},it=(g.items||[]).map((t,i)=>t?{l:t.replace(/^Request /,"").slice(0,16).toUpperCase(),tip:t,go:()=>POST("/constellation/msfs/gsx?op=choose&n="+i)}:null).filter(Boolean).slice(0,7);
+   return g.found&&it.length?it.concat([{l:"MENU",go:()=>POST("/constellation/msfs/gsx?op=open"),keep:true}]):[{l:"OPEN GSX",go:()=>POST("/constellation/msfs/gsx?op=open"),keep:true},{l:"CREW",go:()=>POST("/constellation/msfs/gsx?op=crew")},{l:"PILOTS",go:()=>POST("/constellation/msfs/gsx?op=pilots")}]},
+ lights:()=>[tog("lights_beacon","BEACON"),tog("lights_strobe","STROBE"),tog("lights_nav","NAV"),tog("lights_landing","LANDING"),tog("lights_taxi","TAXI"),tog("lights_logo","LOGO"),tog("lights_seat_belts","BELTS"),tog("lights_cabin","CABIN")],
+ director:()=>[["off","OFF"],["on","AUTO"],["live","WHEN LIVE"]].map(([v,l])=>({l,on:()=>(S.settings||{}).director===v,go:()=>set("cam.director",v)})),
+ sim:()=>[{l:"PAUSE",go:()=>POST("/constellation/msfs/gsx?op=pause")},{l:"RATE +",go:()=>POST("/constellation/msfs/gsx?op=simrate%2B"),keep:true},{l:"RATE −",go:()=>POST("/constellation/msfs/gsx?op=simrate-"),keep:true},
+   {l:"⇩ PLAN",go:()=>POST("/constellation/msfs/plan")},{l:"CHARTS",go:()=>POST("/constellation/msfs/launch?app=navigraph")},{l:"ATC",go:()=>POST("/constellation/msfs/launch?app=beyondatc")},
+   {l:"GOVERNOR",s:()=>((S.governor||{}).mode||"").toUpperCase(),go:()=>{const m=(S.governor||{}).mode==="off"?"auto":"off";return set("gov.mode",m)}}],
+ flight:()=>[tog("flight_park_brake","PARK BRK"),tog("flight_gear","GEAR"),cam("flight_nose_visor_up","NOSE UP"),cam("flight_nose_visor_down","NOSE DN"),cam("flight_ap_disconnect","AP DISC"),cam("flight_at_disconnect","AT DISC"),cam("flight_thr_idle","THR IDLE")]
+};
+const TITLE={root:"MOOSENET",camera:"CAMERA",gsx:"GSX",lights:"LIGHTS",director:"DIRECTOR",sim:"SIM",flight:"FLIGHT"};
+let hot=-1,items=[];
+function el(t,a,...c){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);for(const x of c)if(x!=null)e.append(x);return e}
+function arc(a0,a1,r0,r1){const p=(a,r)=>[Math.sin(a)*r,-Math.cos(a)*r];const[x0,y0]=p(a0,r1),[x1,y1]=p(a1,r1),[x2,y2]=p(a1,r0),[x3,y3]=p(a0,r0),L=a1-a0>Math.PI?1:0;
+ return`M${x0} ${y0}A${r1} ${r1} 0 ${L} 1 ${x1} ${y1}L${x2} ${y2}A${r0} ${r0} 0 ${L} 0 ${x3} ${y3}Z`}
+function draw(){const m=stack[stack.length-1]||"root";items=MENUS[m]();W.textContent="";const n=items.length,g=0.012;
+ items.forEach((it,i)=>{const a0=i/n*2*Math.PI-Math.PI/n+g,a1=(i+1)/n*2*Math.PI-Math.PI/n-g,mid=(a0+a1)/2,tx=Math.sin(mid)*218,ty=-Math.cos(mid)*218;
+  const s=it.s?it.s():"",on=it.on?it.on():false;
+  const grp=el("g",{class:"sl"+(i===hot?" hot":"")+(on?" on":""),role:"menuitem",tabindex:"-1","aria-label":it.l},el("title",{},it.tip||((m==="root"&&it.l==="CHECK"&&nextItem())?"CHECK · "+nextItem().it.t:it.l+(s?" · "+s:""))),el("path",{d:arc(a0,a1,112,310)}),el("text",{x:tx,y:ty-(s?4:-2)},it.l),
+   s?el("text",{class:"s",x:tx,y:ty+14},s):null,el("text",{class:"k",x:Math.sin(mid)*290,y:-Math.cos(mid)*290+4},String(i+1)));
+  grp.addEventListener("mouseenter",()=>{hot=i;draw()});grp.addEventListener("click",e=>pick(i,e.shiftKey));W.append(grp)});
+ const f=S.flight||{},fresh=Date.now()-msgAt<2500;
+ W.append(el("g",{id:"hub"},el("circle",{r:104}),el("text",{y:-14,"font-size":"18","font-weight":"800","letter-spacing":"3"},TITLE[m]||m.toUpperCase()),
+  el("text",{y:10,"font-size":"11",fill:fresh?(msg.startsWith("✗")?"#ff5a6a":"#2be7df"):"#a7a2c4","letter-spacing":"1.5"},fresh?msg:((f.phase||"").toUpperCase()+(f.mach?" · M"+Number(f.mach).toFixed(2):""))),
+  el("text",{y:34,"font-size":"10",fill:"#cdc5de","letter-spacing":"1.5"},m==="root"?"ESC CLOSE":"⌫ BACK · ESC CLOSE")))}
+async function pick(i,keep){const it=items[i];if(!it)return;if(it.sub){stack.push(it.sub);hot=-1;draw();return}
+ const r=await it.go();msg=(r&&r.ok===false?"✗ "+(r.error||"failed"):"✓ "+it.l).slice(0,30);msgAt=Date.now();await poll();
+ if(!keep&&!it.keep&&!(r&&r.ok===false))setTimeout(close,350)}
+function close(){stack=[];hot=-1;host("Q:0")}
+document.addEventListener("keydown",e=>{const k=e.key;if(k==="Escape"){close();e.preventDefault()}else if(k==="Backspace"){if(stack.length){stack.pop();hot=-1;draw()}else close();e.preventDefault()}
+ else if(/^[1-8]$/.test(k))pick(+k-1,e.shiftKey);else if(k==="Enter"&&hot>=0)pick(hot,e.shiftKey);
+ else if(k==="ArrowRight"||k==="ArrowDown"){hot=(hot+1)%items.length;draw()}else if(k==="ArrowLeft"||k==="ArrowUp"){hot=(hot-1+items.length)%items.length;draw()}});
+async function poll(){try{const next=await (await fetch("/constellation/msfs.json",{cache:"no-store"})).json();S=next&&typeof next==="object"&&!Array.isArray(next)?next:{}}catch(e){}draw()}
+try{window.chrome.webview.addEventListener("message",e=>{if(e.data==="open"){stack=[];hot=-1;poll()}})}catch(e){}
+poll();ApertureIdle.poll(poll,1500);
+</script><script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script></body></html>

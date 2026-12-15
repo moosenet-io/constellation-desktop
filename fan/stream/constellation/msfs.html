@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en"><head><script src="aperture-idle.js"></script><meta charset="utf-8"><title>MSFS flight panels</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#07060f;--ink:#f5f3ff;--mute:#a7a2c4;--dim:#7a7598;--teal:#2be7df;--vio:#934bff;--pink:#f06acf;--amber:#f6c75f;--red:#ff5a6a;--green:#37e08a;--edge:#302a49;--card:rgba(22,19,48,.93)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:radial-gradient(90% 70% at 40% 20%,#141030,#07060f);color:var(--ink);font-family:"Arial Narrow","Arial Narrow",system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+#app{display:grid;height:100vh;gap:12px;padding:12px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) minmax(0,1fr)}
+body.portrait #app{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,.9fr) minmax(0,1fr) minmax(0,1fr)}
+.c{position:relative;border-radius:14px;padding:14px 16px;overflow:hidden;min-height:0;display:flex;flex-direction:column;background:radial-gradient(120% 90% at 30% 0,rgba(42,28,85,.95),rgba(22,19,48,.93) 62%,rgba(14,12,32,.93));box-shadow:inset 0 0 0 1px rgba(255,255,255,.07),0 10px 30px rgba(0,0,0,.35)}
+.c.hot{box-shadow:inset 0 0 0 1px rgba(43,231,223,.45),0 10px 30px rgba(0,0,0,.35)}
+.h{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex:none}
+.h b{font:700 13px "Arial Narrow",Arial,sans-serif;letter-spacing:.16em}
+.h i{font:600 10px "Arial Narrow",Arial,sans-serif;font-style:normal;letter-spacing:.12em;color:var(--dim)}
+.body{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#3a3360 transparent}
+#pCtl{grid-row:span 2}
+body.portrait #pCtl{grid-row:auto}
+#top{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px 16px}
+#pCtl{grid-column:3;grid-row:2/4}
+body.portrait #pCtl{grid-column:1/-1;grid-row:auto}
+#rail{display:flex;flex:1 1 520px;min-width:420px}
+.ph{flex:1;text-align:center;font:700 10px "Arial Narrow",Arial,sans-serif;letter-spacing:.12em;color:var(--dim);position:relative;padding-top:20px;white-space:nowrap}
+.ph:before{content:"";position:absolute;left:50%;top:3px;width:11px;height:11px;margin-left:-5.5px;border-radius:50%;background:#302a49}
+.ph:after{content:"";position:absolute;left:calc(50% + 9px);right:calc(-50% + 9px);top:8px;height:2px;background:#302a49}
+.ph:last-child:after{display:none}
+.ph.done{color:var(--mute)}.ph.done:before,.ph.done:after{background:var(--vio)}
+.ph.on{color:var(--teal)}.ph.on:before{background:var(--teal);box-shadow:0 0 0 5px rgba(43,231,223,.18)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;flex:none}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;font:700 10px "Arial Narrow",Arial,sans-serif;letter-spacing:.08em;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+.dot.ok{background:var(--green)}.dot.warn{background:var(--amber)}.dot.bad{background:var(--red)}
+.btn{padding:7px 12px;border-radius:9px;border:0;font:700 10px "Arial Narrow",Arial,sans-serif;letter-spacing:.12em;background:rgba(43,231,223,.12);color:#dffffd;box-shadow:inset 0 0 0 1px rgba(43,231,223,.4)}
+.btn:hover{background:rgba(43,231,223,.22)}
+.btn.ghost{background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);color:var(--mute)}
+/* data tiles */
+.k{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+.s{padding:8px 10px;border-radius:10px;background:rgba(29,24,50,.85);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}
+.s .v{font:700 24px "Arial Narrow",Arial,sans-serif;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.s .v small{font-size:12px;color:var(--mute);font-weight:600;margin-left:3px}
+.s .l{font:600 9px "Arial Narrow",Arial,sans-serif;letter-spacing:.14em;color:var(--mute);margin-top:3px}
+.s.na .v{color:var(--dim)}
+/* map */
+#map,#prof{width:100%;display:block}
+#mapwrap{flex:1;min-height:0;position:relative}
+#mapwrap canvas{position:absolute;inset:0;width:100%;height:100%}
+#profwrap{height:88px;flex:none;position:relative;margin-top:8px}
+#profwrap canvas{position:absolute;inset:0;width:100%;height:100%}
+.calm{color:var(--dim);font:600 12px "Arial Narrow",Arial,sans-serif;padding:14px 2px}
+/* controls */
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px;flex:none}
+.tab{padding:5px 9px;border-radius:999px;border:0;font:700 9.5px "Arial Narrow",Arial,sans-serif;letter-spacing:.1em;background:rgba(255,255,255,.04);color:var(--mute);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.tab[aria-selected=true]{background:rgba(147,75,255,.25);color:var(--ink);box-shadow:inset 0 0 0 1px rgba(147,75,255,.7)}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:7px}
+.key{position:relative;min-height:58px;padding:7px 8px 18px;border-radius:10px;border:0;text-align:left;background:rgba(29,24,50,.9);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);font:700 10.5px "Arial Narrow",Arial,sans-serif;letter-spacing:.04em;line-height:1.2}
+.key:hover{box-shadow:inset 0 0 0 1px rgba(43,231,223,.5)}
+.key .st{position:absolute;left:8px;bottom:5px;font:700 9px "Arial Narrow",Arial,sans-serif;letter-spacing:.1em;color:var(--dim)}
+.key.on{background:rgba(246,199,95,.14);box-shadow:inset 0 0 0 1px rgba(246,199,95,.6)}
+.key.on .st{color:var(--amber)}
+.key .vf{position:absolute;right:6px;top:5px;width:6px;height:6px;border-radius:50%;background:var(--pink)}
+.key.flash{animation:fl .5s}
+@keyframes fl{0%{background:rgba(43,231,223,.35)}100%{}}
+.key.err{box-shadow:inset 0 0 0 1px var(--red)}
+.key.press .st{color:var(--teal)}
+/* GSX */
+#gsxgrid{display:grid;grid-template-columns:minmax(150px,.9fr) minmax(0,1.1fr);gap:12px;flex:1;min-height:0}
+#plane{width:100%;height:100%;max-height:100%}
+.svc{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.05);font:600 12px "Arial Narrow",Arial,sans-serif}
+.svc .tag{margin-left:auto;font:700 9px "Arial Narrow",Arial,sans-serif;letter-spacing:.12em;padding:3px 7px;border-radius:999px;background:rgba(255,255,255,.06);color:var(--mute)}
+.tag.s5{background:rgba(43,231,223,.18);color:var(--teal)}.tag.s6{background:rgba(55,224,138,.16);color:var(--green)}.tag.s4{background:rgba(246,199,95,.16);color:var(--amber)}
+.menu>button{display:block;width:100%;text-align:left;margin:4px 0;padding:7px 10px;border-radius:8px;border:0;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);font:600 11.5px "Arial Narrow",Arial,sans-serif;color:var(--ink)}
+.menu>button:hover{background:rgba(43,231,223,.14)}
+.menu .t{font:700 10px "Arial Narrow",Arial,sans-serif;letter-spacing:.12em;color:var(--teal);margin:6px 0 2px}
+/* checklist */
+.tick{display:flex;align-items:flex-start;gap:9px;padding:6px 2px;font:600 12.5px "Arial Narrow",Arial,sans-serif;border-bottom:1px solid rgba(255,255,255,.04)}
+.tick input[type=checkbox]{width:16px;height:16px;margin:1px 0 0;accent-color:var(--teal);flex:none}
+.tick .lv{margin-left:auto;font:700 9px "Arial Narrow",Arial,sans-serif;letter-spacing:.1em;color:var(--dim);white-space:nowrap}
+.tick .lv.on{color:var(--amber)}
+.tick.done span.tx{color:var(--dim);text-decoration:line-through}
+.tick .note{display:block;font:500 10.5px "Arial Narrow",Arial,sans-serif;color:var(--dim);margin-top:2px}
+.tick input[type=text]{flex:1;background:rgba(0,0,0,.25);border:1px solid var(--edge);border-radius:6px;color:var(--ink);font:600 12px "Arial Narrow",Arial,sans-serif;padding:4px 6px}
+#nf input{display:block;width:100%;margin-top:4px;background:rgba(0,0,0,.3);border:1px solid var(--edge);border-radius:6px;color:var(--ink);font:600 14px "Arial Narrow",Arial,sans-serif;padding:5px 7px;text-transform:uppercase}
+.tick .x{border:0;background:none;color:var(--red);font:700 13px "Arial Narrow",Arial,sans-serif}
+#live{position:absolute;left:-9999px}
+/* phase emphasis: the panels that matter now get the hot edge */
+</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-msfs.css"><script src="aperture-ui.js"></script><script src="aperture-msfs.js"></script><link rel="stylesheet" href="cabin-card.css"><script defer src="widget-host-frame.js"></script></head>
+<body>
+<div id="app">
+  <section class="c" id="top" aria-label="Flight phase and bridge">
+    <div style="flex:none"><div style="font:700 13px 'Arial Narrow',Arial,sans-serif;letter-spacing:.16em">CONCORDE</div><div id="route" style="font:600 10px 'Arial Narrow',Arial,sans-serif;letter-spacing:.12em;color:var(--mute)">—</div></div>
+    <div id="rail" role="list" aria-label="Flight phase"></div>
+    <div class="chips" id="chips"></div>
+    <div class="chips">
+      <button class="btn ghost" id="dock" title="Move the panels to the other monitor (left: the service stack folds to the Core)">DOCK ⇄</button>
+      <button class="btn" data-launch="msfs" title="Start MSFS 2020 (Steam)">MSFS</button>
+      <button class="btn" id="newflt" title="Plan a new flight: SimBrief opens pre-filled, you press Generate">NEW FLIGHT</button>
+      <button class="btn ghost" data-launch="simbrief" title="Open SimBrief dispatch">SIMBRIEF</button>
+      <button class="btn" id="plan" title="Save the latest OFP as an MSFS flight plan (Routes\SimBrief Routes) — replaces SimBrief Downloader">⇩ PLAN</button>
+      <button class="btn" data-launch="navigraph" title="Navigraph Charts (imports the SimBrief route when your accounts are linked)">CHARTS</button>
+      <button class="btn ghost" id="volanta" title="Dock Volanta over the route panel (starts it if needed); press again to re-dock">VOLANTA ▣</button>
+      <button class="btn ghost" data-launch="beyondatc" title="BeyondATC (set msfs.app.beyondatc)">ATC</button>
+    </div>
+  </section>
+  <section class="c" id="pData" aria-label="Flight data"><div class="h"><b>FLIGHT DATA</b><i id="dataAge">—</i></div><div class="body"><div class="k" id="tiles"></div><div id="desc" style="margin-top:10px"></div><div id="gov" style="margin-top:10px"></div></div></section>
+  <section class="c" id="pMap" aria-label="Route map"><div class="h"><b>ROUTE</b><a href="plotter.html" style="color:var(--teal);font:700 10.5px Arial Narrow;letter-spacing:.12em;text-decoration:none;margin-left:10px" title="Full map with SIDs, STARs and approaches">PLOTTER ▸</a><a href="fms.html" style="color:var(--amber);font:700 10.5px Arial Narrow;letter-spacing:.12em;text-decoration:none;margin-left:10px" title="FMS / AFCS workbench: modes, selectors, leg list, ATC quick set, INS entry, diversions">FMS / AFCS ▸</a><i id="mapInfo">—</i></div><div id="mapwrap"><canvas id="map"></canvas></div><div id="profwrap"><canvas id="prof"></canvas></div><div id="cc" style="flex:none;margin-top:8px"></div><div id="rc" style="flex:none;margin-top:8px;border-top:1px solid var(--edge);padding-top:6px"></div></section>
+  <section class="c" id="pCtl" aria-label="Aircraft controls"><div class="h"><b>CONTROLS</b><i id="ctlInfo">—</i></div><div class="tabs" id="ctlTabs" role="tablist"></div><div id="dir" class="tabs" style="display:none" aria-label="Camera director"></div><div class="body"><div class="sw" id="keys"></div></div></section>
+  <section class="c" id="pGsx" aria-label="Ground services"><div class="h"><b>GSX<button class="cab-swap" id="gsxToCab" title="Cabin companion: passengers, crew mini-games, announcements">CABIN ▸</button></b><i id="gsxInfo">—</i></div>
+    <div id="gsxgrid"><svg id="plane" viewBox="0 0 160 300" aria-label="Concorde diagram with service points"></svg><div class="body"><div id="svcs"></div><div class="menu" id="menu"></div></div></div></section>
+  <section class="c" id="pCab" aria-label="Cabin companion"><div class="h"><b>CABIN<button class="cab-swap" id="cabToGsx" title="Back to ground services">GSX ▸</button></b><i id="cabInfo">â€”</i></div><div class="body" id="cabBody"></div></section>
+  <section class="c" id="pChk" aria-label="Checklist"><div class="h"><b>CHECKLIST</b><span><button class="btn ghost" id="chkEdit" title="Edit the checklist (saved to state\msfs\checklist.json)">EDIT</button> <button class="btn ghost" id="chkReset" title="Untick every item in this phase">RESET</button></span></div>
+    <div class="tabs" id="chkTabs" role="tablist"></div><div class="body" id="chk"></div></section>
+</div>
+<div id="live" aria-live="polite"></div>
+<div id="nf" style="display:none;position:fixed;inset:0;background:rgba(5,4,13,.7);z-index:9;place-items:center">
+ <form class="c" id="nfForm" style="width:min(560px,92vw);gap:8px">
+  <div class="h"><b>NEW FLIGHT · SIMBRIEF</b><i>OPENS PRE-FILLED · YOU PRESS GENERATE</i></div>
+  <div class="k" style="grid-template-columns:repeat(3,1fr)">
+   <label class="s">ORIGIN<input name="orig" required maxlength="4" placeholder="EGLL"></label>
+   <label class="s">DESTINATION<input name="dest" required maxlength="4" placeholder="KJFK"></label>
+   <label class="s">ALTERNATE<input name="altn" maxlength="4"></label>
+   <label class="s">DEP (UTC HHMM)<input name="dep" maxlength="4" placeholder="1030"></label>
+   <label class="s">PASSENGERS<input name="pax" inputmode="numeric" maxlength="3"></label>
+   <label class="s">FLIGHT NO.<input name="fltnum" maxlength="6" placeholder="BA1"></label>
+  </div>
+  <label class="s">ROUTE (optional — blank lets SimBrief choose)<input name="route" maxlength="400"></label>
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn ghost" id="nfCancel">CANCEL</button><button class="btn">OPEN IN SIMBRIEF</button></div>
+ </form></div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s), H=(t,a={},...k)=>{const e=document.createElement(t);for(const[n,v]of Object.entries(a)){if(n==="on")for(const[ev,f]of Object.entries(v))e.addEventListener(ev,f);else if(n in e&&n!=="style")e[n]=v;else e.setAttribute(n,v)}for(const c of k)if(c!=null)e.append(c);return e};
+const POST=(u,b)=>fetch(u,{method:"POST",headers:{"X-MooseNet":"desk","Content-Type":"application/json"},body:b?JSON.stringify(b):""}).then(r=>r.json()).catch(e=>({ok:false,error:String(e)}));
+const say=t=>{$("#live").textContent=t};
+const host=m=>{try{window.chrome.webview.postMessage(m)}catch(e){}};
+let MAP=null, S=null, grp=localStorageGet("msfs.grp")||"flight", chkPhase=null, editing=false;
+function localStorageGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function localStorageSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+const PHASES=[["prep","PREP"],["taxi","TAXI"],["takeoff","TAKE-OFF"],["climb","CLIMB"],["cruise","CRUISE"],["descent","DESCENT"],["approach","APPROACH"],["landed","LANDED"],["parked","PARKED"]];
+const HOT={preshow:["pChk","pGsx"],prep:["pChk","pGsx"],taxi:["pCtl","pChk"],takeoff:["pCtl","pData"],climb:["pCtl","pData"],cruise:["pMap","pData"],descent:["pMap","pChk"],approach:["pCtl","pChk"],landed:["pCtl","pGsx"],parked:["pGsx","pChk"]};
+const n=(v,d=0)=>v==null||isNaN(v)?null:Number(v).toFixed(d);
+function fit(){document.body.classList.toggle("portrait",innerHeight>innerWidth*1.1)}
+addEventListener("resize",()=>{fit();drawMap()});fit();
+
+// ---------- control map ----------
+fetch("/constellation/msfs/controls.json").then(r=>r.json()).then(m=>{MAP=m;buildTabs();buildKeys();poll()}).catch(()=>{$("#keys").append(H("div",{className:"calm"},"Control map missing (fan\\config\\msfs\\concorde-controls.json)."));poll()});
+function buildTabs(){const t=$("#ctlTabs");t.textContent="";for(const g of MAP.groups){if(!MAP.controls.some(c=>c.group===g.id))continue;
+  t.append(H("button",{className:"tab",role:"tab","aria-selected":String(g.id===grp),title:g.label+" controls",on:{click:()=>{grp=g.id;localStorageSet("msfs.grp",grp);buildTabs();buildKeys();paint()}}},g.label))}}
+function buildKeys(){const k=$("#keys");k.textContent="";for(const c of MAP.controls.filter(c=>c.group===grp)){
+  const b=H("button",{className:"key"+(c.kind==="press"?" press":""),id:"k_"+c.id,title:c.label+(c.note?" — "+c.note:"")+(c.verify?" (new: check once in the sim)":""),on:{click:()=>act(c,b)}},c.label,H("span",{className:"st"},c.kind==="press"?"PRESS":c.kind==="gauge"?"":"…"));
+  if(c.kind==="gauge")b.disabled=false;
+  if(c.verify)b.append(H("span",{className:"vf",title:"new control — check once in the sim"}));k.append(b)}}
+async function act(c,b){if(c.kind==="gauge")return;b.classList.remove("flash","err");void b.offsetWidth;const r=await POST("/constellation/msfs/act?id="+encodeURIComponent(c.id)+"&op=toggle");
+  b.classList.add(r.ok?"flash":"err");say(c.label+(r.ok?" sent":" failed: "+(r.error||"")));if(!r.ok)b.title=c.label+" — "+(r.error||"failed")}
+
+// ---------- poll ----------
+ApertureIdle.poll(poll,1000);
+async function poll(){try{S=await (await fetch("/constellation/msfs.json",{cache:"no-store"})).json();paint()}catch(e){}}
+function paint(){if(!S)return;const f=S.flight||{},d=S.data||{},b=S.bridge||{},p=S.plan;
+  // phase rail + hot panels
+  const ph=f.phase||"preshow",idx=PHASES.findIndex(x=>x[0]===ph),rail=$("#rail");rail.textContent="";
+  PHASES.forEach(([k,l],i)=>rail.append(H("div",{className:"ph"+(i<idx?" done":i===idx?" on":""),role:"listitem","aria-current":i===idx?"step":"false"},l)));
+  for(const id of ["pData","pMap","pCtl","pGsx","pChk"])$("#"+id).classList.toggle("hot",(HOT[ph]||[]).includes(id));
+  $("#route").textContent=p?(p.orig.icao+" → "+p.dest.icao+" · "+(p.callsign||"")):"no SimBrief plan";
+  // chips
+  const ch=$("#chips");ch.textContent="";
+  const chip=(cls,t,tip)=>ch.append(H("span",{className:"chip",title:tip},H("span",{className:"dot "+cls}),t));
+  chip(S.sim_running?"ok":"",S.sim_running?"MSFS":"MSFS OFF","Microsoft Flight Simulator process");
+  chip(b.connected?"ok":b.link_running?"warn":"bad",b.connected?"SIMCONNECT":"LINK "+(b.link_running?"WAITING":"DOWN"),"MooseNetFlight.exe: native SimConnect reads and events");
+  chip(b.wasm?"ok":b.connected?"warn":"",b.wasm?"WASM "+(b.wasm_version||""):"WASM —","MobiFlight WASM module: calculator code for scripted Concorde switches"+(b.connected&&!b.wasm?" — not answering yet":""));
+  {const pf=S.plan_file||{};chip(pf.state==="saved"?"ok":pf.state&&pf.state.startsWith("no OFP")?"":"warn",pf.state==="saved"?"PLAN "+pf.file:"PLAN "+(pf.state||"—").slice(0,24).toUpperCase(),pf.state==="saved"?"Saved to "+pf.folder+" · OFP "+pf.ofp:(pf.state||""))}
+  if(S.crash)chip("bad","CRASH "+new Date(S.crash).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}),"MSFS exited with an error report"+(S.settings&&S.settings.crashguard?" — relaunched":" — crash guard is off"));
+  // tiles
+  const T=[["ALT",n(d.alt_ft),"ft"],["IAS",n(d.ias_kt),"kt"],["MACH",n(d.mach,2),""],["GS",n(d.gs_kt),"kt"],["V/S",n(d.vs_fpm),"fpm"],["HDG",d.hdg_deg==null?null:String(Math.round(d.hdg_deg)%360).padStart(3,"0"),"°"],
+   ["WIND",d.wind_dir==null?null:String(Math.round(d.wind_dir)%360).padStart(3,"0")+"/"+Math.round(d.wind_kt),"kt"],["OAT",n(d.oat_c),"°C"],["TAT",n(d.tat_c),"°C"],["FUEL",d.fuel_kg==null?null:(d.fuel_kg/1000).toFixed(1),"t"],
+   ["FF",d.ff_kgh==null?null:(d.ff_kgh/1000).toFixed(1),"t/h"],["CG",n(d.cg_pct,1),"%"],["N2 AVG",d.n2_1==null?null:n((+d.n2_1+ +d.n2_2+ +d.n2_3+ +d.n2_4)/4),"%"],["REHEAT",d.reheat==null?null:Math.round(d.reheat)+"/4",""],
+   ["AP ALT",n(d.ap_alt),"ft"],["AP IAS",n(d.ap_ias),"kt"],["AP HDG",n(d.ap_hdg),"°"],["AGL",n(d.agl_ft),"ft"],["SIM RATE",d.sim_rate==null?null:"×"+(+d.sim_rate),""],
+   ["TO GO",f.dist_to_go_nm==null?null:n(f.dist_to_go_nm),"nm"],["ETA",f.eta_utc?new Date(f.eta_utc).toISOString().slice(11,16):null,"Z"]];
+  const tl=$("#tiles");if(tl.children.length!==T.length){tl.textContent="";for(const t of T)tl.append(H("div",{className:"s",title:t[0]},H("div",{className:"v"}),H("div",{className:"l"},t[0])))}
+  T.forEach((t,i)=>{const e=tl.children[i];e.classList.toggle("na",t[1]==null);e.firstChild.innerHTML=t[1]==null?"—":t[1]+(t[2]?"<small>"+t[2]+"</small>":"")});
+  $("#dataAge").textContent=b.connected?"LIVE · "+(b.native||0)+" NATIVE · "+(b.code||0)+" CODE":S.sim_running?"WAITING FOR SIMCONNECT":"SIM NOT RUNNING";
+  // keys
+  if(MAP){let on=0,known=0;for(const c of MAP.controls.filter(c=>c.group===grp)){const e=document.getElementById("k_"+c.id);if(!e)continue;const s=(S.states||{})[c.id];
+    const st=e.querySelector(".st");if(c.kind==="press"){continue}
+    if(!b.connected){st.textContent="NO SIM";e.classList.remove("on");continue}
+    if(!s){st.textContent=c.read?"WAITING":"";e.classList.remove("on");continue}known++;
+    if(c.kind==="gauge"){st.textContent=c.states&&c.states[Math.round(s.v)]||String(Math.round(s.v*10)/10);continue}
+    e.classList.toggle("on",!!s.on);st.textContent=s.on?"ON":"OFF";if(s.on)on++}
+    $("#ctlInfo").textContent=grp==="camera"?("SIM REPORTS · STATE "+(d.cam_state??"—")+" · TYPE "+(d.cam_type??"—")+" · INDEX "+(d.cam_idx??"—")):MAP.controls.filter(c=>c.group===grp).length+" CONTROLS"+(known?" · "+on+" ON":"")}
+  paintDir(grp);paintRc();paintDesc();paintCc();paintGov();paintGsx();paintChk();drawMap()}
+function paintDir(grp){const el=$("#dir");el.style.display=grp==="camera"?"":"none";if(grp!=="camera")return;const mode=(S.settings&&S.settings.director)||"off",c=S.camera||{},sig=mode+JSON.stringify(c)+JSON.stringify(S.settings)+JSON.stringify(S.life);if(el.dataset.sig===sig)return;el.dataset.sig=sig;el.textContent="";
+  el.append(H("i",{style:"align-self:center;padding:0 6px;font-style:normal;font-size:11px;letter-spacing:.12em;opacity:.7"},"DIRECTOR"));
+  for(const [m,l,t] of [["off","OFF","You fly the cameras"],["on","AUTO","Cuts by flight phase now"],["live","WHEN LIVE","Cuts only while the stream is live"]])
+    el.append(H("button",{className:"tab","aria-selected":String(mode===m),title:t,on:{click:async()=>{const r=await POST("/constellation/msfs/setting?k=cam.director&v="+m);say(r.ok?"Camera director "+l:"failed")}}},l));
+  el.append(H("i",{style:"align-self:center;padding:0 8px;font-style:normal;font-size:11px;letter-spacing:.08em;color:var(--teal)"},(c.state||"off").toUpperCase()+(c.shot?" · "+c.shot.toUpperCase():"")+(c.next_s!=null?" · NEXT "+c.next_s+"s":"")+(c.resumes_s!=null?" · "+c.resumes_s+"s":"")));
+  const lm=(S.settings&&S.settings.life)||"off",L=S.life||{};el.append(H("i",{style:"align-self:center;padding:0 6px 0 16px;font-style:normal;font-size:11px;letter-spacing:.12em;opacity:.7"},"COCKPIT LIFE"));
+  for(const [m,l] of [["off","OFF"],["on","ON"]])el.append(H("button",{className:"tab","aria-selected":String(lm===m),title:"Head movement from turbulence, G, touchdown and reheat (cockpit view only)",on:{click:async()=>{const r=await POST("/constellation/msfs/setting?k=life.mode&v="+m);say(r.ok?"Cockpit life "+l:"failed")}}},l));
+  if(lm==="on")el.append(H("i",{style:"align-self:center;padding:0 8px;font-style:normal;font-size:11px;letter-spacing:.08em;color:var(--teal)"},(L.state||"waiting for the flight link").toUpperCase()+(L.peak_mm?" · "+L.peak_mm+" MM":"")))}
+function paintRc(){const r=S.route,el=$("#rc");if(!r){el.textContent="";return}const sig=JSON.stringify(r);if(el.dataset.sig===sig||el.contains(document.activeElement))return;el.dataset.sig=sig;el.textContent="";
+  const sm="font-size:11px;letter-spacing:.08em";const lab=t=>H("i",{style:"font-style:normal;color:var(--dim);"+sm+";align-self:center;padding:0 6px"},t);
+  const tog=(k,l,t)=>{const on=r[k]==="on";return H("button",{className:"tab","aria-selected":String(on),title:t,on:{click:async()=>{const x=await POST("/constellation/msfs/setting?k=route."+k+"&v="+(on?"off":"on"));say(x.ok?l+(on?" off":" on"):"failed")}}},l+(on?" ON":" OFF"))};
+  const go=async(q,msg)=>{const x=await POST("/constellation/msfs/route?"+q);say(x.ok?msg:"✗ "+(x.error||"failed"))};
+  const row=(...c)=>H("div",{className:"tabs",style:"margin:3px 0;flex-wrap:wrap"},...c);
+  el.append(row(lab("ROUTE CHANGE · TEST"),tog("planload","A PLAN PUSH","Push the SimBrief .pln into the running sim (SimConnect FlightPlanLoad); INS mode flies the sim plan"),tog("lvars","B L:VAR SCAN","List the Concorde's L:vars to look for writable INS waypoints"),tog("lnav","C OUR LNAV","Our own navigation steers the HDG bug along the route; aircraft must be in HDG mode")));
+  if(r.planload==="on")el.append(row(lab("A"),H("button",{className:"tab",on:{click:()=>go("op=planload","Plan pushed to the sim")}},"PUSH PLAN TO SIM"),lab(r.plan_path?String(r.plan_path).split("\\").pop():"no plan downloaded")));
+  if(r.lvars==="on")el.append(row(lab("B"),H("button",{className:"tab",on:{click:()=>go("op=lvars","L:var scan requested")}},"SCAN L:VARS"),lab(r.lvars_count?r.lvars_count+" names · state\\msfs\\lvars.txt":"not scanned yet")));
+  if(r.lnav==="on"){const n=r.nav||{};
+    el.append(row(lab("C"),H("button",{className:"tab","aria-selected":String(!!n.engaged),on:{click:()=>go(n.engaged?"op=disengage":"op=engage",n.engaged?"LNAV disengaged":"LNAV engaged - put the AP in HDG mode")}},n.engaged?"DISENGAGE":"ENGAGE"),H("button",{className:"tab",on:{click:()=>go("op=reload","Route reloaded from the OFP")}},"RELOAD ROUTE"),
+      lab((n.mode||"off").toUpperCase()+(n.wp?" → "+n.wp+" "+n.dist_nm+" NM · XTE "+n.xte_nm:"")+(n.cmd_hdg_mag!=null?" · HDG "+n.cmd_hdg_mag+"°":"")+" · "+(r.route_points||0)+" PTS")));
+    const hdg=H("input",{type:"number",min:0,max:360,placeholder:"HDG","aria-label":"ATC heading",style:"width:64px;background:#140f2c;color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:3px 6px"});
+    const ins=H("input",{type:"text",placeholder:"after# lat lon NAME","aria-label":"Insert waypoint: index lat lon name",style:"width:190px;background:#140f2c;color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:3px 6px"});
+    el.append(row(lab("ATC"),hdg,H("button",{className:"tab",on:{click:()=>go("op=hdg&v="+encodeURIComponent(hdg.value),"Flying heading "+hdg.value)}},"FLY HDG"),H("button",{className:"tab",on:{click:()=>go("op=resume","Resuming own nav")}},"RESUME NAV"),
+      ins,H("button",{className:"tab",on:{click:()=>{const p=ins.value.trim().split(/\s+/);go("op=insert&i="+(+p[0]+1)+"&lat="+p[1]+"&lon="+p[2]+"&name="+encodeURIComponent(p[3]||"USR"),"Inserted")}}},"INSERT")));
+    const chips=row(lab("DIRECT"));(n.route||[]).forEach((id,i)=>chips.append(H("button",{className:"tab","aria-selected":String(i===n.active),title:"Click: direct to "+id+" · Shift+click: delete",on:{click:e=>e.shiftKey?go("op=delete&i="+i,"Deleted "+id):go("op=direct&i="+i,"Direct to "+id)}},i+" "+id)));
+    if((n.route||[]).length)el.append(chips);if(n.note)el.append(H("div",{className:"calm",style:sm+";padding:2px 6px"},n.note))}}
+function paintCc(){const c=S.concorde,el=$("#cc"),sig=JSON.stringify(c)+JSON.stringify(S.dispatch);if(el.dataset.sig===sig)return;el.dataset.sig=sig;el.textContent="";
+  const ds=S.dispatch;if(ds&&ds.state&&ds.state!=="generated")el.append(H("div",{className:"calm",style:"padding:4px 0;color:"+(ds.state==="login"||ds.state==="needs_you"||ds.state==="timeout"?"var(--amber)":"var(--teal)")},"SIMBRIEF DISPATCHER · "+ds.state.toUpperCase()+(ds.detail?" · "+ds.detail:"")));
+  if(!c||!c.model){el.append(H("div",{className:"calm",style:"padding:4px 0"},"Concorde check runs on the next SimBrief plan."));return}
+  const m=c.model,hm=v=>v==null?"—":Math.floor(v/60)+"h"+String(Math.round(v%60)).padStart(2,"0");
+  const row=H("div",{style:"display:flex;gap:6px;flex-wrap:wrap;align-items:center"});
+  row.append(H("span",{className:"chip",title:(c.issues||[]).map(i=>i.text).join("\n")||"All Concorde rules pass"},H("span",{className:"dot "+(c.ok?"ok":"warn")}),c.ok?"CONCORDE RULES OK":(c.issues.length+" RULE ISSUE"+(c.issues.length>1?"S":""))));
+  row.append(H("span",{className:"chip",title:"MooseNet Concorde profile vs SimBrief"},"BLOCK "+hm(m.block_min)+" (SB "+hm(m.simbrief_block_min)+")"));
+  row.append(H("span",{className:"chip",title:"Trip fuel: MooseNet model vs SimBrief; FOD = planned ramp fuel minus our trip and taxi"},"TRIP "+m.trip_t+" t (SB "+m.simbrief_trip_t+") · FOD "+(m.fod_t==null?"—":m.fod_t+" t")+" (SB "+m.simbrief_fod_t+")"));
+  if(c.corrected_route)row.append(H("button",{className:"btn",title:"Re-dispatch with the Concorde route ("+(c.cruise_points||[]).join(" ")+")"+(c.fuelfactor?" and fuel factor "+c.fuelfactor:""),on:{click:async()=>{const r=await POST("/constellation/msfs/reroute");say(r.ok?"Re-dispatching with Concorde route":(r.error||"failed"))}}},"REROUTE · CONCORDE RULES"));
+  el.append(row);(c.issues||[]).slice(0,3).forEach(i=>el.append(H("div",{className:"calm",style:"padding:2px 0;color:"+(i.soft?"var(--dim)":"var(--amber)")},"• "+i.text)))}
+function paintDesc(){const d=S.descent,el=$("#desc");const sig=JSON.stringify(d)+JSON.stringify(S.route&&[S.route.vnav,S.route.vnav_state]);if(el.dataset.sig===sig)return;el.dataset.sig=sig;el.textContent="";
+  if(!d||["no plan","no sim","on ground"].includes(d.state)){if(d&&d.state==="no plan")el.append(H("div",{className:"calm"},"Descent computer: needs a SimBrief plan."));return}
+  if(d.state==="error"){el.append(H("div",{className:"calm"},"Descent computer error: "+d.detail));return}
+  const col=d.state==="on profile"||d.state==="cruise"?"var(--teal)":d.state==="descend now"?"var(--amber)":"var(--red)";
+  const big=d.state==="cruise"?("TOD IN "+d.tod_in_nm+" NM · "+d.tod_in_min+" MIN"):d.state==="descend now"?"START DESCENT / DECEL NOW":(d.state.toUpperCase()+" "+(d.dev_ft>0?"+":"")+Math.round(d.dev_ft/100)*100+" FT ENERGY");
+  const row=(l,v)=>H("div",{style:"display:flex;justify-content:space-between;font-size:11.5px;padding:2px 0"},H("span",{style:"color:var(--dim);letter-spacing:.08em"},l),H("span",{},v));
+  el.append(H("div",{className:"h",style:"padding:0 0 4px"},H("b",{},"DESCENT"),H("i",{title:"Energy model "+d.model},d.model.startsWith("seed")?"SEED MODEL":"CALIBRATED")),
+    H("div",{style:"font:800 15px Arial Narrow;letter-spacing:.06em;color:"+col+";padding:2px 0 6px"},big),
+    row("LIMITING GATE",d.limiting_gate),row("GATE A",d.gate_a.name+" · "+d.gate_a.alt_ft+" ft / "+d.gate_a.kias+" kt · "+d.gate_a.dtg_nm+" nm out"),
+    row("GATE B",d.gate_b.name+" · "+d.gate_b.alt_ft+" ft / "+d.gate_b.kias+" kt"),row("TO GO · TOD AT",d.dtg_nm+" nm · "+d.tod_dtg_nm+" nm out"),
+    row("IDLE V/S · NOW",d.idle_vs_fpm+" · "+d.vs_fpm+" fpm"),row("WIND FACTOR",d.wind_factor+(d.wind_factor<1?" (headwind: start later)":d.wind_factor>1?" (tailwind: start earlier)":"")),
+    row("LANDING FUEL · WEIGHT",(d.fuel_land_kg/1000).toFixed(1)+" t · "+(d.wt_land_kg/1000).toFixed(1)+" t (MLW "+(d.mlw_kg/1000).toFixed(1)+")"));
+  for(const n of d.notes||[])el.append(H("div",{style:"color:var(--amber);font-size:11.5px;padding-top:3px"},"⚠ "+n));
+  if(!d.procs)el.append(H("div",{className:"calm",style:"font-size:11px;padding-top:3px"},"Gates use defaults until the plotter has fetched "+d.dest+"'s procedures from the sim."));
+  const r=S.route||{},on=r.vnav==="on",vs=r.vnav_state||{},go=async(q,m)=>{const x=await POST("/constellation/msfs/route?op="+q);say(x.ok?m:"✗ "+(x.error||"failed"))};
+  const bt=(l,t,f,sel)=>H("button",{className:"tab","aria-selected":String(!!sel),title:t,on:{click:f}},l);
+  el.append(H("div",{className:"tabs",style:"margin-top:8px;flex-wrap:wrap"},H("i",{style:"font-style:normal;color:var(--dim);font-size:11px;letter-spacing:.1em;align-self:center;padding-right:6px"},"AUTO DESCENT · TEST"),
+    bt(on?"ON":"OFF","Lets the autopilot fly the descent profile (VERT SPEED + altitude selector; thrust idle unless the autothrottle is armed)",async()=>{const x=await POST("/constellation/msfs/setting?k=route.vnav&v="+(on?"off":"on"));say(x.ok?"Auto descent "+(on?"off":"on"):"failed")},on),
+    on?bt("ARM","Starts the descent by itself at the top of descent",()=>go("vnav_arm","Auto descent armed"),vs.armed&&vs.stage===0):null,
+    on?bt("START NOW","Start the descent now",()=>go("vnav_now","Auto descent started")):null,
+    on?bt("DISARM","Stop; the autopilot stays in its current mode",()=>go("vnav_off","Auto descent disarmed")):null));
+  if(on&&vs.mode)el.append(H("div",{style:"font-size:11.5px;color:var(--teal);padding-top:4px"},String(vs.mode).toUpperCase()+(vs.note?" · "+vs.note:"")))}
+function paintGov(){const g=S.governor,el=$("#gov");const sig=JSON.stringify(g);if(el.dataset.sig===sig)return;el.dataset.sig=sig;el.textContent="";
+  const mode=g?g.mode:"auto",btn=(m,l,t)=>H("button",{className:"tab","aria-selected":String(mode===m),title:t,on:{click:async()=>{const r=await POST("/constellation/msfs/setting?k=gov.mode&v="+m);say(r.ok?"Governor "+l:"failed")}}},l);
+  el.append(H("div",{style:"display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px"},H("b",{style:"font:700 11px 'Arial Narrow',Arial,sans-serif;letter-spacing:.14em;margin-right:6px"},"PERFORMANCE GOVERNOR"),
+    btn("auto","AUTO","Control detail unless AutoFPS is running"),btn("on","ON","Always control"),btn("shadow","SHADOW","Compute only, never write"),btn("off","OFF","Stop and restore your settings"),
+    H("span",{style:"margin-left:auto;font:600 10px 'Arial Narrow',Arial,sans-serif;letter-spacing:.1em;color:var(--mute)"},g?(String(g.acting).toUpperCase()+" · "+(g.why||"")):"FLIGHT LINK NOT REPORTING")));
+  if(!g||!g.attached){el.append(H("div",{className:"calm"},g?g.why:"Starts with the sim."));return}
+  const T=[["TLOD",g.tlod,"→ "+g.tlod_target],["OLOD",g.olod,"→ "+g.olod_target],["FPS",g.fps==null?null:g.fps,g.fps_source],["GPU",g.gpu_pct==null?null:g.gpu_pct+"%",""],["VRAM",g.vram_pct==null?null:g.vram_pct+"%","10 GB"],["YOUR SETTING",g.orig_tlod+"/"+g.orig_olod,"restored on exit"]];
+  el.append(H("div",{className:"k"},...T.map(t=>H("div",{className:"s"+(t[1]==null?" na":""),title:t[0]+" "+(t[2]||"")},H("div",{className:"v",style:"font-size:18px"},t[1]==null?"—":String(t[1])),H("div",{className:"l"},t[0]+(t[2]?" · "+t[2]:""))))))}
+
+// ---------- GSX ----------
+const GS={0:"—",1:"AVAILABLE",2:"N/A",3:"BYPASSED",4:"REQUESTED",5:"ACTIVE",6:"DONE"};
+const GJ={deboard:"Deboard",catering:"Catering",refuel:"Refuel",board:"Board",push:"Push",deice:"De-ice",jetway:"Jetway",stairs:"Stairs",gpu:"GPU"};
+function gcmd(c,lbl){return POST("/constellation/msfs/gsx?op=ground&n="+encodeURIComponent(c)).then(r=>say(r.ok?lbl:"Ground command failed"))}
+function paintGround(gr){let g=$("#ground");if(!g){g=H("div",{id:"ground",style:"margin:6px 0 2px"});$("#svcs").before(g)}
+  const sig=JSON.stringify(gr&&[gr.provider,gr.jobs,gr.stand,gr.selected_stand,gr.stands]);if(g.dataset.sig===sig)return;g.dataset.sig=sig;g.textContent="";if(!gr)return;
+  if(gr.provider!=="active"){g.append(H("div",{style:"display:flex;gap:6px;align-items:center"},H("span",{className:"calm"},gr.provider==="off"?"Ground services are off.":"Yielding to GSX (Couatl running)."),gr.provider==="off"?H("button",{className:"btn ghost",on:{click:()=>POST("/constellation/msfs/setting?k=ground&v=on").then(()=>say("Ground on"))}},"TURN ON"):null));return}
+  const row=H("div",{style:"display:flex;gap:5px;flex-wrap:wrap"});
+  for(const j of(gr.jobs||[])){const busy=j.state&&j.state!=="idle"&&j.state!=="done",pct=j.target>0?Math.round(100*j.done/j.target):0;
+    row.append(H("button",{className:busy?"btn":"btn ghost",title:busy?("Cancel "+GJ[j.kind]+(j.note?" ("+j.note+")":"")):("Start "+GJ[j.kind]),on:{click:()=>busy?gcmd("cancel "+j.kind,"Cancelled "+GJ[j.kind]):gcmd(j.kind,GJ[j.kind]+" requested")}},(GJ[j.kind]||j.kind).toUpperCase()+(busy?" "+(j.target>0?pct+"%":"…"):j.state==="done"?" ✓":"")))}
+  g.append(row);if(gr.stands>0)g.append(H("div",{style:"margin-top:4px"},H("button",{className:"btn ghost",title:"Pick the arrival parking position",on:{click:()=>gcmd("menu open","Menu opened").then(()=>gcmd("menu choose 9","Parking list is in the menu"))}},"PARKING ("+gr.stands+")")))}
+function paintGsx(){const d=S.data||{},g=S.gsx||{},svc=$("#svcs");svc.textContent="";
+  const rows=[["Boarding",d.gsx_board,d.gsx_pax_board!=null?Math.round(d.gsx_pax_board)+" pax":""],["Catering",d.gsx_cater,""],["Refuel",d.gsx_fuel,""],["Pushback",d.gsx_push,""],["Deboarding",d.gsx_deboard,d.gsx_pax_deboard!=null?Math.round(d.gsx_pax_deboard)+" pax":""]];
+  for(const[l,v,x]of rows){const s=v==null?0:Math.round(v);svc.append(H("div",{className:"svc"},l,x?H("span",{style:"color:var(--dim);font-size:11px"},x):null,H("span",{className:"tag s"+s},GS[s]||String(s))))}
+  const gr=S.ground||null,gact=gr&&gr.provider==="active";
+  $("#gsxInfo").textContent=d.gsx_couatl>0?"COUATL RUNNING":gact?("MACH & MOOSE GROUND"+(gr.airport?" · "+gr.airport:"")+(gr.selected_stand||gr.stand?" · "+(gr.selected_stand||gr.stand):"")):gr&&gr.provider==="off"?"GROUND OFF":S.bridge&&S.bridge.connected?"GROUND STARTING":"—";
+  paintGround(gr);
+  const m=$("#menu"),sig=JSON.stringify(g);if(m.dataset.sig!==sig){m.dataset.sig=sig;m.textContent="";
+    m.append(H("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px"},
+      H("button",{className:"btn",title:"Open the GSX menu (same as the in-sim toolbar)",on:{click:()=>POST("/constellation/msfs/gsx?op=open").then(r=>say(r.ok?"GSX menu opened":"GSX failed"))}},"OPEN MENU"),
+      H("button",{className:"btn ghost",title:"Crew boards / deboards with passengers (toggle)",on:{click:()=>POST("/constellation/msfs/gsx?op=crew")}},"CREW"),
+      H("button",{className:"btn ghost",title:"Pilots board / deboard (toggle)",on:{click:()=>POST("/constellation/msfs/gsx?op=pilots")}},"PILOTS")));
+    if(!g.found)m.append(H("div",{className:"calm"},"GSX menu file not found — set msfs.gsx_menu in constellation.ini."));
+    else{if(g.title)m.append(H("div",{className:"t"},g.title.toUpperCase()));(g.items||[]).forEach((t,i)=>{if(t&&t.trim())m.append(H("button",{title:"Choose: "+t,on:{click:()=>POST("/constellation/msfs/gsx?op=choose&n="+i).then(r=>say(r.ok?"Chose "+t:"GSX failed"))}},(i+1)+"  "+t))})}}
+  drawPlane(d)}
+function drawPlane(d){const svg=$("#plane"),st=v=>v==null?0:Math.round(v),col=s=>s===5?"#2be7df":s===6?"#37e08a":s===4?"#f6c75f":"#6d6890";
+  const door=d.exit0==null?0:d.exit0, sig=[st(d.gsx_board),st(d.gsx_cater),st(d.gsx_fuel),st(d.gsx_push),st(d.gsx_deboard),Math.round(door),d.flaps_idx].join();if(svg.dataset.sig===sig)return;svg.dataset.sig=sig;
+  const pax=Math.max(st(d.gsx_board),st(d.gsx_deboard));
+  svg.innerHTML=`<defs><linearGradient id="fus" x1="0" x2="1"><stop offset="0" stop-color="#2a2450"/><stop offset=".5" stop-color="#3b3370"/><stop offset="1" stop-color="#2a2450"/></linearGradient></defs>
+  <path d="M80 6 C86 30 88 60 88 90 L88 150 L148 238 L148 252 L88 236 L88 262 L100 280 L100 288 L80 284 L60 288 L60 280 L72 262 L72 236 L12 252 L12 238 L72 150 L72 90 C72 60 74 30 80 6Z" fill="url(#fus)" stroke="#5a5190" stroke-width="1.2"/>
+  <path d="M80 6 L80 ${d.flaps_idx>=2?22:14}" stroke="${d.flaps_idx>=1?"#f6c75f":"#5a5190"}" stroke-width="3" stroke-linecap="round"><title>Nose / visor: step ${d.flaps_idx==null?"—":d.flaps_idx}</title></path>
+  <g><rect x="64" y="62" width="9" height="13" rx="2" fill="${door>5?"#f6c75f":col(pax)}"/><title>Forward left door (passengers) — ${door>5?"open":"closed"} · boarding ${GS[pax]}</title></g>
+  <g><rect x="87" y="70" width="8" height="11" rx="2" fill="${col(st(d.gsx_cater))}"/><title>Forward right service door — catering ${GS[st(d.gsx_cater)]}</title></g>
+  <g><rect x="87" y="205" width="8" height="11" rx="2" fill="${col(st(d.gsx_cater))}"/><title>Rear right service door — catering ${GS[st(d.gsx_cater)]}</title></g>
+  <g><circle cx="118" cy="214" r="7" fill="none" stroke="${col(st(d.gsx_fuel))}" stroke-width="2.5"/><title>Refuel point (right wing) — ${GS[st(d.gsx_fuel)]}</title></g>
+  <g><rect x="68" y="120" width="24" height="10" rx="3" fill="${col(st(d.gsx_board))}" opacity=".85"/><title>Hold — cargo ${d.gsx_cargo_pct==null?"—":Math.round(d.gsx_cargo_pct)+" %"}</title></g>
+  <g><path d="M80 0 L80 -2" /><circle cx="80" cy="${st(d.gsx_push)===5?2:-20}" r="5" fill="${col(st(d.gsx_push))}"/><title>Pushback — ${GS[st(d.gsx_push)]}</title></g>
+  <text x="80" y="298" fill="#7a7598" font-size="9" text-anchor="middle" font-family="Arial Narrow, Arial, sans-serif" font-weight="700" letter-spacing="1.5">CONCORDE · TOP VIEW</text>`}
+
+// ---------- checklist ----------
+let CHK=null,chkSig="";
+function paintChk(){const c=S.checklist;if(!c||!c.phases){$("#chk").innerHTML='<div class="calm">No checklist yet.</div>';return}
+  if(editing)return; const sig=JSON.stringify(c)+JSON.stringify(S.states)+grp;if(sig===chkSig)return;chkSig=sig;CHK=c;
+  const phMap={preshow:0,prep:0,taxi:3,takeoff:4,climb:5,cruise:6,descent:7,approach:8,landed:8,parked:9};
+  if(chkPhase==null||chkPhase>=c.phases.length)chkPhase=Math.min(c.phases.length-1,phMap[(S.flight||{}).phase]||0);
+  renderChk()}
+function renderChk(){const c=CHK,tabs=$("#chkTabs");tabs.textContent="";
+  c.phases.forEach((p,i)=>{const done=p.items.filter(x=>x.done).length;tabs.append(H("button",{className:"tab",role:"tab","aria-selected":String(i===chkPhase),title:p.name+" — "+done+"/"+p.items.length,on:{click:()=>{chkPhase=i;renderChk()}}},p.name.toUpperCase()+(done?" "+done+"/"+p.items.length:"")))});
+  const box=$("#chk");box.textContent="";const p=c.phases[chkPhase];
+  p.items.forEach((it,i)=>{const s=it.ctl&&(S.states||{})[it.ctl],ctl=MAP&&it.ctl?MAP.controls.find(x=>x.id===it.ctl):null;
+    if(editing){box.append(H("div",{className:"tick"},H("input",{type:"text",value:it.t,"aria-label":"Item text",on:{input:e=>{it.t=e.target.value}}}),H("button",{className:"x",title:"Remove item",on:{click:()=>{p.items.splice(i,1);renderChk()}}},"×")));return}
+    const lv=ctl?H("button",{className:"lv"+(s&&s.on?" on":""),style:"border:0;background:none;cursor:pointer",title:"Operate "+ctl.label,on:{click:()=>act(ctl,document.getElementById("k_"+ctl.id)||H("i"))}},ctl.kind==="gauge"?(s?(ctl.states&&ctl.states[Math.round(s.v)]||String(Math.round(s.v*10)/10)):"—"):s?(s.on?"ON":"OFF"):"—"):null;
+    box.append(H("label",{className:"tick"+(it.done?" done":"")},H("input",{type:"checkbox",checked:!!it.done,on:{change:e=>{it.done=e.target.checked;save()}}}),H("span",{className:"tx"},it.t,it.note?H("span",{className:"note"},it.note):null),lv))});
+  if(editing)box.append(H("div",{style:"display:flex;gap:6px;margin-top:8px"},H("button",{className:"btn ghost",on:{click:()=>{p.items.push({t:"New item"});renderChk()}}},"+ ITEM"),
+    H("button",{className:"btn ghost",on:{click:()=>{const nm=prompt("Phase name");if(nm){c.phases.push({name:nm,items:[]});chkPhase=c.phases.length-1;renderChk()}}}},"+ PHASE")))}
+async function save(){const r=await POST("/constellation/msfs/checklist",CHK);say(r.ok?"Checklist saved":"Checklist not saved: "+(r.error||""))}
+$("#chkEdit").addEventListener("click",async()=>{if(!CHK)return;editing=!editing;host(editing?"K:1":"K:0");$("#chkEdit").textContent=editing?"DONE":"EDIT";if(!editing){await save();chkSig=""}renderChk()});
+$("#chkReset").addEventListener("click",()=>{if(!CHK)return;CHK.phases[chkPhase].items.forEach(x=>delete x.done);save();renderChk()});
+const nfShow=v=>{$("#nf").style.display=v?"grid":"none";host(v?"K:1":"K:0");if(v)$("#nfForm").orig.focus()};
+$("#newflt").addEventListener("click",()=>nfShow(true));$("#nfCancel").addEventListener("click",()=>nfShow(false));
+$("#nfForm").addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target),b={};for(const[k,v]of f)if(v)b[k]=String(v).trim();
+  if(b.dep&&/^\d{4}$/.test(b.dep)){b.deph=b.dep.slice(0,2);b.depm=b.dep.slice(2);delete b.dep}
+  const r=await POST("/constellation/msfs/dispatch",b);say(r.ok?"SimBrief opened — press Generate":(r.error||"failed"));if(r.ok)nfShow(false)});
+$("#plan").addEventListener("click",async()=>{const r=await POST("/constellation/msfs/plan");say(r.ok?"Fetching the latest SimBrief plan":"failed")});
+$("#dock").addEventListener("click",async()=>{const cur=(S&&S.settings&&S.settings.dock)||"right",nx=cur==="right"?"left":"right";const r=await POST("/constellation/msfs/setting?k=dock&v="+nx);say(r.ok?"Panels move to the "+nx+" monitor":"Dock change failed")});
+$("#volanta").addEventListener("click",async()=>{const r=$("#pMap").getBoundingClientRect(),d=devicePixelRatio||1;
+  const q="app=volanta&x="+Math.round(window.screenX+r.left*d)+"&y="+Math.round(window.screenY+r.top*d)+"&w="+Math.round(r.width*d)+"&h="+Math.round(r.height*d);
+  const res=await POST("/constellation/msfs/dock?"+q);say(res.ok?"Volanta docked over the route panel":(res.error||"dock failed"));$("#volanta").title=res.ok?"Volanta docked — press to re-dock":(res.error||"failed")});
+document.querySelectorAll("[data-launch]").forEach(b=>b.addEventListener("click",async()=>{const r=await POST("/constellation/msfs/launch?app="+b.dataset.launch);say(r.ok?b.textContent+" opened":(r.error||"failed"));if(!r.ok)b.title=r.error||"failed"}));
+
+// ---------- map + vertical profile (SimBrief navlog + live position) ----------
+function drawMap(){if(!S)return;const cv=$("#map"),w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;const dpr=devicePixelRatio||1;cv.width=w*dpr;cv.height=h*dpr;const x=cv.getContext("2d");x.scale(dpr,dpr);
+  const p=S.plan,f=S.flight||{},d=S.data||{},fx=p&&p.fixes||[];const lat=d.lat!=null?+d.lat:f.lat,lon=d.lon!=null?+d.lon:f.lon;
+  const pts=fx.map(q=>[q.lat,q.lon]);if(p){pts.unshift([p.orig.lat,p.orig.lon]);pts.push([p.dest.lat,p.dest.lon])}
+  const all=pts.concat(lat!=null&&(lat||lon)?[[lat,lon]]:[]).concat((f.track||[]).map(t=>[t[0],t[1]]));
+  x.fillStyle="#0c0a1c";x.fillRect(0,0,w,h);
+  if(!all.length){x.fillStyle="#7a7598";x.font="600 12px Arial Narrow, Arial, sans-serif";x.fillText(p?"":"No SimBrief plan — plan in SimBrief, it loads here automatically.",12,22);$("#mapInfo").textContent="—";drawProf([],null);return}
+  let la0=Math.min(...all.map(q=>q[0])),la1=Math.max(...all.map(q=>q[0])),lo0=Math.min(...all.map(q=>q[1])),lo1=Math.max(...all.map(q=>q[1]));
+  if(lo1-lo0>180){/* dateline */}const k=Math.cos((la0+la1)/2*Math.PI/180)||1,pad=22,sw=Math.max(.5,(lo1-lo0)*k),sh=Math.max(.5,la1-la0),sc=Math.min((w-2*pad)/sw,(h-2*pad)/sh);
+  const P=(a,o)=>[w/2+((o-(lo0+lo1)/2)*k)*sc,h/2-(a-(la0+la1)/2)*sc];
+  // graticule
+  x.strokeStyle="rgba(255,255,255,.05)";x.lineWidth=1;const step=sh>40?10:sh>10?5:1;for(let a=Math.ceil(la0/step)*step;a<=la1;a+=step){const[,y]=P(a,lo0);x.beginPath();x.moveTo(0,y);x.lineTo(w,y);x.stroke()}
+  for(let o=Math.ceil(lo0/step)*step;o<=lo1;o+=step){const[X]=P(la0,o);x.beginPath();x.moveTo(X,0);x.lineTo(X,h);x.stroke()}
+  if(pts.length){x.strokeStyle="#934bff";x.lineWidth=2;x.setLineDash([]);x.beginPath();pts.forEach((q,i)=>{const[X,Y]=P(q[0],q[1]);i?x.lineTo(X,Y):x.moveTo(X,Y)});x.stroke();
+    x.font="700 9px Arial Narrow, Arial, sans-serif";let lx=-1e9,ly=-1e9;fx.forEach(q=>{const[X,Y]=P(q.lat,q.lon);x.fillStyle="#a7a2c4";x.beginPath();x.arc(X,Y,2.2,0,7);x.fill();if(Math.hypot(X-lx,Y-ly)>46){x.fillText(q.ident,X+4,Y-4);lx=X;ly=Y}});
+    for(const[a,lbl]of[[p.orig,p.orig.icao],[p.dest,p.dest.icao]]){const[X,Y]=P(a.lat,a.lon);x.fillStyle="#f06acf";x.beginPath();x.arc(X,Y,4.5,0,7);x.fill();x.font="700 11px Arial Narrow, Arial, sans-serif";x.fillText(lbl,X+7,Y+4)}}
+  const tr=f.track||[];if(tr.length>1){x.strokeStyle="#2be7df";x.lineWidth=2.5;x.beginPath();tr.forEach((t,i)=>{const[X,Y]=P(t[0],t[1]);i?x.lineTo(X,Y):x.moveTo(X,Y)});x.stroke()}
+  if(lat!=null&&(lat||lon)){const[X,Y]=P(lat,lon),hd=((d.hdg_deg!=null?+d.hdg_deg:f.hdg)||0)*Math.PI/180;x.save();x.translate(X,Y);x.rotate(hd);x.fillStyle="#f6c75f";x.beginPath();x.moveTo(0,-9);x.lineTo(5,7);x.lineTo(0,4);x.lineTo(-5,7);x.closePath();x.fill();x.restore();
+    if(d.wind_dir!=null&&d.wind_kt>2){const wd=(+d.wind_dir+180)*Math.PI/180,L=Math.min(40,8+d.wind_kt/3);x.strokeStyle="rgba(246,199,95,.7)";x.lineWidth=1.5;x.beginPath();x.moveTo(X+28,Y-28);x.lineTo(X+28+Math.sin(wd)*L,Y-28-Math.cos(wd)*L);x.stroke();
+      x.fillStyle="#f6c75f";x.font="700 9px Arial Narrow, Arial, sans-serif";x.fillText(Math.round(d.wind_kt)+" kt",X+34,Y-30)}}
+  $("#mapInfo").textContent=p?(Math.round(p.dist_nm)+" NM · FL"+p.cruise_fl+(f.dist_to_go_nm!=null?" · "+Math.round(f.dist_to_go_nm)+" TO GO":"")):"LIVE POSITION";
+  drawProf(fx,p,d,f)}
+function drawProf(fx,p,d,f){const cv=$("#prof"),w=cv.clientWidth,h=cv.clientHeight;if(!w)return;const dpr=devicePixelRatio||1;cv.width=w*dpr;cv.height=h*dpr;const x=cv.getContext("2d");x.scale(dpr,dpr);x.fillStyle="#0c0a1c";x.fillRect(0,0,w,h);
+  if(!p||!fx.length){x.fillStyle="#7a7598";x.font="600 11px Arial Narrow, Arial, sans-serif";x.fillText("Vertical profile appears with a SimBrief plan.",10,h/2+4);return}
+  const nm=(a,b,c,e)=>{const r=Math.PI/180,dl=(c-a)*r,dn=(e-b)*r,q=Math.sin(dl/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(dn/2)**2;return 3440*2*Math.atan2(Math.sqrt(q),Math.sqrt(1-q))};
+  const pts=[[0,p.orig.elev_ft||0]];let acc=0,pl=p.orig.lat,po=p.orig.lon;for(const q of fx){acc+=nm(pl,po,q.lat,q.lon);pl=q.lat;po=q.lon;pts.push([acc,q.alt_ft])}acc+=nm(pl,po,p.dest.lat,p.dest.lon);pts.push([acc,p.dest.elev_ft||0]);
+  const mx=Math.max(60000,...pts.map(q=>q[1])),X=v=>8+v/acc*(w-16),Y=v=>h-12-v/mx*(h-22);
+  x.strokeStyle="rgba(255,255,255,.06)";for(const a of[20000,40000,60000]){x.beginPath();x.moveTo(0,Y(a));x.lineTo(w,Y(a));x.stroke();x.fillStyle="#6d6890";x.font="600 9px Arial Narrow, Arial, sans-serif";x.fillText("FL"+a/100,w-38,Y(a)-2)}
+  x.strokeStyle="#934bff";x.lineWidth=2;x.beginPath();pts.forEach((q,i)=>i?x.lineTo(X(q[0]),Y(q[1])):x.moveTo(X(q[0]),Y(q[1])));x.stroke();
+  const D=S.descent;if(D&&D.tod_dtg_nm!=null&&D.tod_dtg_nm<acc){const tx=X(acc-D.tod_dtg_nm);x.strokeStyle="rgba(246,199,95,.8)";x.setLineDash([4,4]);x.beginPath();x.moveTo(tx,6);x.lineTo(tx,h-12);x.stroke();x.setLineDash([]);x.fillStyle="#f6c75f";x.font="700 9px Arial Narrow, Arial, sans-serif";x.fillText("TOD",tx+3,14)}
+  if(f&&f.dist_to_go_nm!=null&&d.alt_ft!=null){const at=Math.max(0,acc-f.dist_to_go_nm);x.fillStyle="#f6c75f";x.beginPath();x.arc(X(at),Y(+d.alt_ft),4,0,7);x.fill()}}
+</script>
+<script>(()=>{const k="msfs.cab";const set=v=>{document.body.classList.toggle("cab",v);try{localStorage.setItem(k,v?"1":"0")}catch(e){}};try{set(localStorage.getItem(k)==="1")}catch(e){};document.getElementById("gsxToCab").onclick=()=>set(true);document.getElementById("cabToGsx").onclick=()=>set(false)})()</script><script src="cabin-card.js"></script>
+</body></html>

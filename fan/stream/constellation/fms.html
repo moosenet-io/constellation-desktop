@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en"><head><script src="aperture-idle.js"></script><meta charset="utf-8"><title>Concorde FMS and AFCS</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* Mach & Moose Round 3 workbench (Codex R2 FMS + R3 AFCS/route control): Services-board density, live data only.
+   Every mode shows its own aircraft readback; a click is PENDING until the readback changes; nothing is inferred from HTTP 200. */
+:root{--bg:#0b0a1a;--glass:#161330;--inner:#1d1832;--edge:#39334e;--ink:#f5f3ff;--mute:#a59ebc;--dim:#77708f;--teal:#2be7df;--vio:#934bff;--pink:#f06acf;--amber:#f6c75f;--red:#ff5a6a;--green:#37e08a;
+ --f:"Arial Narrow","Roboto Condensed",Arial,sans-serif}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:radial-gradient(90% 70% at 40% 15%,#161034,#0b0a1a);color:var(--ink);font:700 14px var(--f);overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}button:disabled{cursor:not-allowed}
+#app{display:grid;height:100vh;gap:14px;padding:14px 16px;grid-template-columns:1fr 1fr 1fr;grid-template-rows:auto auto minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.8fr)}
+.c{border-radius:16px;padding:14px 16px;min-height:0;display:flex;flex-direction:column;background:linear-gradient(180deg,rgba(32,26,64,.94),rgba(20,17,44,.94));box-shadow:inset 0 0 0 1px var(--edge)}
+.h{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex:none;border-bottom:1px solid #2b2546;padding-bottom:8px}
+.h b{font:700 15px var(--f);letter-spacing:.14em;color:var(--teal)}.h b.v{color:var(--vio)}.h b.a{color:var(--amber)}.h b.p{color:var(--pink)}
+.h i{margin-left:auto;font:700 11px var(--f);font-style:normal;letter-spacing:.1em;color:var(--dim);text-align:right}
+.body{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#3a3360 transparent}
+#top{grid-column:1/-1;flex-direction:row;align-items:center;gap:14px;padding:12px 18px}
+#top .t{font:700 16px var(--f);letter-spacing:.14em;color:var(--teal)}#top .s{color:var(--mute);font-size:13px;letter-spacing:.06em}
+.nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.pill{height:30px;padding:0 16px;border-radius:15px;box-shadow:inset 0 0 0 1.5px var(--edge);font:700 12px var(--f);letter-spacing:.1em;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--ink)}
+.pill:hover{box-shadow:inset 0 0 0 1.5px var(--teal)}.pill.on{box-shadow:inset 0 0 0 1.5px var(--teal);color:var(--teal)}.pill.vi{box-shadow:inset 0 0 0 1.5px var(--vio)}.pill.am{box-shadow:inset 0 0 0 1.5px var(--amber);color:var(--amber)}
+.pill .d{width:8px;height:8px;border-radius:50%;background:var(--dim)}.pill.on .d{background:var(--teal)}
+#stats{grid-column:1/-1;display:grid;grid-template-columns:repeat(10,1fr);gap:10px}
+.st{border-radius:12px;background:linear-gradient(180deg,rgba(32,26,64,.94),rgba(20,17,44,.94));box-shadow:inset 0 0 0 1px var(--edge);padding:10px 14px}
+.st b{display:block;font:700 26px var(--f);color:var(--teal);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.st b.v{color:var(--vio)}.st b.a{color:var(--amber)}.st b.n{color:var(--dim)}
+.st span{font:700 11px var(--f);letter-spacing:.1em;color:var(--mute)}
+/* mode buttons: one per AFCS control, its own readback */
+.modes{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.md{position:relative;height:64px;border-radius:10px;background:#18142f;box-shadow:inset 0 0 0 1.5px var(--edge);text-align:left;padding:9px 12px 0 40px}
+.md .g{position:absolute;left:11px;top:11px;width:20px;height:20px;color:var(--mute)}
+.md .n{display:block;font:700 17px var(--f);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.md .k{display:block;font:700 10.5px var(--f);letter-spacing:.08em;color:var(--dim);margin-top:4px}
+.md .ic{position:absolute;right:11px;top:12px;font-size:16px;color:var(--dim)}
+.md:after{content:"";position:absolute;left:12px;right:12px;bottom:7px;height:3px;border-radius:2px;background:#2f2a48}
+.md:hover{box-shadow:inset 0 0 0 1.5px #6b62a0}
+.md.eng{background:linear-gradient(180deg,#123c45,#0f2b35);box-shadow:inset 0 0 0 1.5px var(--teal)}.md.eng .k,.md.eng .ic,.md.eng .g{color:var(--teal)}.md.eng:after{background:var(--teal)}
+.md.pend{box-shadow:inset 0 0 0 1.5px var(--amber)}.md.pend .k,.md.pend .ic{color:var(--amber)}.md.pend:after{background:repeating-linear-gradient(90deg,var(--amber) 0 8px,transparent 8px 13px)}
+.md.fail{box-shadow:inset 0 0 0 1.5px var(--red)}.md.fail .k,.md.fail .ic{color:var(--red)}
+.md.na{opacity:.55}.md.na .ic{color:var(--dim)}
+.md.stale .k{color:var(--amber)}
+.foot{margin-top:8px;font:700 11px var(--f);letter-spacing:.06em;color:var(--amber)}
+/* selectors */
+.sels{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sel{border-radius:12px;background:#17132d;box-shadow:inset 0 0 0 1px var(--edge);padding:10px 12px;display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center}
+.sel h6{grid-column:1/-1;margin:0;font:700 12px var(--f);letter-spacing:.1em;color:var(--amber)}
+.knob{width:46px;height:46px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#5a5670,#26233a 70%);box-shadow:0 3px 8px #0008,inset 0 0 0 2px #1a1729;position:relative}
+.knob:before{content:"";position:absolute;left:50%;top:5px;width:2px;height:12px;margin-left:-1px;background:#ddd;border-radius:1px}
+.knob button{position:absolute;top:0;width:50%;height:100%}.knob button:first-child{left:0}.knob button:last-child{right:0}
+.well{height:46px;border-radius:8px;background:#07060f;box-shadow:inset 0 0 0 1px #2a2545;display:flex;align-items:center;justify-content:flex-end;padding:0 12px;font:700 26px var(--f)}
+.well input{width:100%;background:none;border:0;color:var(--ink);font:inherit;text-align:right;outline:none}
+.sel .ac{grid-column:1/-1;display:flex;justify-content:space-between;font:700 12px var(--f);color:var(--teal)}.sel .ac em{font-style:normal;color:var(--dim)}
+.sel .ac.miss{color:var(--amber)}
+/* tables */
+table{width:100%;border-collapse:collapse}th{font:700 10.5px var(--f);letter-spacing:.1em;color:var(--dim);text-align:left;padding:4px 6px;position:sticky;top:0;background:#1b1736}
+td{padding:6px;border-top:1px solid #2a2546;font:700 13.5px var(--f);white-space:nowrap}
+tr.act td{background:rgba(43,231,223,.12);color:var(--teal)}tr.act td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
+tr.pass td{color:var(--dim)}
+td .mini{height:24px;padding:0 10px;border-radius:12px;box-shadow:inset 0 0 0 1.2px var(--edge);font:700 11px var(--f);letter-spacing:.06em}
+td .mini:hover{box-shadow:inset 0 0 0 1.2px var(--teal)}td .mini.del:hover{box-shadow:inset 0 0 0 1.2px var(--red)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+/* keypads */
+.pad{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:10px}
+.pad button{height:46px;border-radius:9px;background:#17132d;box-shadow:inset 0 0 0 1px var(--edge);font:700 20px var(--f)}
+.pad button:hover{box-shadow:inset 0 0 0 1px var(--teal)}.pad button.go{box-shadow:inset 0 0 0 1.5px var(--teal);color:var(--teal)}
+.tabs{display:flex;gap:8px}.tabs .pill{flex:1;justify-content:center}
+.big{height:58px;margin-top:10px;border-radius:10px;background:#07060f;box-shadow:inset 0 0 0 1px #2a2545;display:flex;align-items:center;justify-content:flex-end;padding:0 16px;font:700 34px var(--f)}
+.big.ok{box-shadow:inset 0 0 0 1.5px var(--teal)}.big.bad{box-shadow:inset 0 0 0 1.5px var(--red)}
+.kv{display:flex;justify-content:space-between;padding:5px 2px;border-top:1px solid #2a2546;font:700 13px var(--f)}.kv span{color:var(--mute)}
+.fuelw{display:grid;grid-template-columns:330px 1fr 1fr;gap:16px;height:100%}.tks{display:flex;gap:8px;align-items:flex-end;height:100%}.tk{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}.tk .b{width:100%;flex:1;min-height:60px;border-radius:6px;background:#100d22;box-shadow:inset 0 0 0 1px #2a2545;position:relative;overflow:hidden}.tk .b i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(180deg,#2be7df,#1a8f8a)}.tk.trim .b i{background:linear-gradient(180deg,#934bff,#5b2bb0)}.tk.low .b i{background:linear-gradient(180deg,#f6c75f,#a07a20)}.tk span{font:700 11px var(--f);color:var(--mute)}.tk em{font:700 11px var(--f);font-style:normal}
+.calm{color:var(--dim);font:700 13px var(--f);padding:8px 2px}
+/* journal */
+.j{display:grid;grid-template-columns:62px 1fr auto;gap:8px;padding:6px 2px;border-top:1px solid #2a2546;font:700 13px var(--f);align-items:center}
+.j small{color:var(--dim)}.j .s{font:700 11px var(--f);letter-spacing:.08em;padding:3px 8px;border-radius:9px;box-shadow:inset 0 0 0 1.2px currentColor}
+.s.PENDING{color:var(--amber)}.s.SENT{color:var(--vio)}.s.CONFIRMED{color:var(--teal)}.s.FAILED{color:var(--red)}.s.UNCONFIRMED{color:var(--amber)}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1d1832;box-shadow:inset 0 0 0 1px var(--teal),0 10px 30px #000a;border-radius:12px;padding:10px 18px;font:700 14px var(--f);opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:1}#toast.err{box-shadow:inset 0 0 0 1px var(--red),0 10px 30px #000a}
+@media (max-width:1700px){#stats{grid-template-columns:repeat(5,1fr)}#app{grid-template-columns:1fr 1fr;grid-template-rows:auto auto repeat(5,minmax(320px,auto));overflow:auto;height:auto}html,body{overflow:auto}}
+</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-msfs.css"><script src="aperture-ui.js"></script><script src="aperture-msfs.js"></script><script defer src="widget-host-frame.js"></script></head><body>
+<div id="app">
+ <section class="c" id="top"><div><div class="t">CONCORDE / FMS + AFCS WORKBENCH</div><div class="s" id="plan">no plan</div></div>
+  <div class="nav"><a class="pill" href="msfs.html">PANELS</a><a class="pill on" href="fms.html"><span class="d"></span>FMS / AFCS</a><a class="pill vi" href="plotter.html">PLOTTER ▸</a>
+   <button class="pill" id="tgSel" title="AFCS selector writes (HDG, ALT, IAS, V/S, Mach): off until tested in the sim"><span class="d"></span>SELECTORS</button>
+   <button class="pill" id="tgLnav" title="Route-change option C: our LNAV steers the HDG bug (AP must be in HDG HOLD)"><span class="d"></span>C OUR LNAV</button>
+   <span class="pill" id="link" title="Flight link / sim connection"><span class="d"></span>LINK</span></div></section>
+ <div id="stats"></div>
+ <section class="c"><div class="h"><b>CHANNELS / SERVO AUTHORITY</b><i>AP / A-THR READBACK</i></div><div class="body"><div class="modes" id="mCh"></div><div class="foot" id="chNote"></div></div></section>
+ <section class="c"><div class="h"><b>LATERAL / APPROACH MODES</b><i>ARMED ≠ ENGAGED</i></div><div class="body"><div class="modes" id="mLat"></div><div class="foot">A press is PENDING until the aircraft reports the change. No automatic mode press from LNAV.</div></div></section>
+ <section class="c"><div class="h"><b class="v">ROUTE / LNAV COMMAND</b><i id="lnInfo"></i></div><div class="body" id="lnav"></div></section>
+ <section class="c"><div class="h"><b class="a">SELECTORS / SELECTED ≠ ACTUAL</b><i id="selInfo"></i></div><div class="body"><div class="sels" id="sels"></div></div></section>
+ <section class="c"><div class="h"><b>VERTICAL / SPEED MODES</b><i>OWN READBACK PER MODE</i></div><div class="body"><div class="modes" id="mVert"></div></div></section>
+ <section class="c"><div class="h"><b class="v">ACTIVE ROUTE / LEG LIST</b><i id="legInfo"></i></div><div class="body"><table><thead><tr><th>SEQ</th><th>FIX</th><th>DIST NM</th><th>BRG</th><th>ETE</th><th></th></tr></thead><tbody id="legs"></tbody></table></div></section>
+ <section class="c"><div class="h"><b class="a">ATC QUICK SET</b><i>TYPE OR DICTATE · EXPLICIT SEND</i></div><div class="body" id="atc"></div></section>
+ <section class="c"><div class="h"><b>SELECTED / ACTUAL / CHANGE JOURNAL</b><i>CONFIRMED = AIRCRAFT READBACK</i></div><div class="body" id="jr"></div></section>
+ <section class="c"><div class="h"><b class="v">INS COORDINATE ENTRY · DIVERSIONS</b><i id="divInfo"></i></div><div class="body"><div id="insE"></div><div id="div" style="margin-top:12px"></div></div></section>
+ <section class="c" style="grid-column:1/-1"><div class="h"><b class="p">FUEL / CG MANAGER</b><i id="fuInfo"></i></div><div class="body" id="fuel"></div></section>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),H=(t,a={},...k)=>{const e=document.createElement(t);for(const[n,v]of Object.entries(a)){if(n==="on")for(const[ev,f]of Object.entries(v))e.addEventListener(ev,f);else if(n in e&&n!=="style")e[n]=v;else e.setAttribute(n,v)}for(const c of k)if(c!=null)e.append(c);return e};
+const POST=u=>fetch(u,{method:"POST",headers:{"X-MooseNet":"desk"}}).then(r=>r.json()).catch(e=>({ok:false,error:String(e)}));
+const esc=s=>String(s??"");let S=null,AP=[],toastT=0;
+function toast(m,bad){const t=$("#toast");t.textContent=m;t.className="on"+(bad?" err":"");clearTimeout(toastT);toastT=setTimeout(()=>t.className="",3200)}
+const num=(v,d=0)=>v==null||v===""||isNaN(+v)?null:(+v).toFixed(d);
+const D=()=>(S&&S.data)||{};
+// ---- AFCS modes (ids are the exact mapped controls; Codex R3 afcs/modes.json + the Concorde control map) ----
+const GLY={ap:'<path d="M4 18V3h7l5 15M7 12h7" fill="none" stroke="currentColor" stroke-width="1.8"/>',athr:'<path d="M3 18V8l4-5 4 5v10M13 18V11l3-4 3 4v7" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+ off:'<path d="M4 4l12 12M16 4L4 16" stroke="currentColor" stroke-width="1.8"/>',hdg:'<path d="M10 3a7 7 0 1 0 7 7M10 3l3 2-3 2" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+ nav:'<path d="M3 17L17 3M10 3h7v7" fill="none" stroke="currentColor" stroke-width="1.8"/>',vert:'<path d="M10 2v16M6 6l4-4 4 4M6 14l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+ alt:'<path d="M3 15h14M10 3v9M6 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8"/>',spd:'<path d="M3 15a7 7 0 0 1 14 0M10 15l4-5" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+ mach:'<path d="M2 6l6 4-6 4M9 6l6 4-6 4" fill="none" stroke="currentColor" stroke-width="1.8"/>',land:'<path d="M3 17h14M6 13l4-9 4 9" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+ wind:'<path d="M2 7h11a3 3 0 1 0-3-3M2 12h14a3 3 0 1 1-3 3" fill="none" stroke="currentColor" stroke-width="1.8"/>'};
+const CH=[["afcs_ap1","AP1","ap"],["afcs_ap2","AP2","ap"],["afcs_at1","A/THR 1","athr"],["afcs_at2","A/THR 2","athr"],["afcs_fd1","FD 1","ap"],["afcs_fd2","FD 2","ap"],["afcs_ap_disen_gage","DISCONNECT","off"]];
+const LAT=[["afcs_modes_hdg_hld","HDG HOLD","hdg"],[null,"HDG SEL","hdg"],["afcs_modes_trk_hld","TRACK","hdg"],["afcs_modes_i_n_s","INS","nav"],["afcs_rad_ins","RAD | INS","nav"],["afcs_modes_v_o_r_l_o_c","VOR / LOC","nav"],["afcs_modes_glide","GLIDE","vert"],["afcs_modes_land","LAND","land"],["afcs_modes_back_beam","BACK BEAM","nav"]];
+const VERT=[["afcs_modes_alt_acq","ALT ACQ","alt"],["afcs_modes_alt_hold","ALT HOLD","alt"],["afcs_modes_ias_hold","IAS HOLD","spd"],["afcs_modes_i_a_s_acq","IAS ACQ","spd"],["afcs_modes_mach_hold","MACH HOLD","mach"],["afcs_modes_vert_speed","V/S","vert"],
+ ["afcs_modes_max_climb","MAX CLIMB","alt"],["afcs_modes_max_cruise","MAX CRUISE","mach"],["afcs_modes_pitch_hold","PITCH HOLD","vert"],["afcs_modes_mach_pitch","MACH PITCH","mach"],["afcs_modes_i_a_s_pitch","IAS PITCH","spd"],[null,"DESCEND","vert"],["afcs_modes_turb","TURB","wind"],["afcs_modes_go_around","GO AROUND","land"]];
+const PEND={};   // id -> {was, at}
+function modeState(id){if(!id)return{c:"na",k:"NO BINDING",i:"⊘"};if(!S||!S.bridge||!S.bridge.connected)return{c:"na",k:"NO SIM LINK",i:"⊘"};
+ const st=(S.states||{})[id];if(!st||st.on==null)return{c:"na",k:"NO READBACK",i:"⊘"};const p=PEND[id];
+ if(p){if(st.on!==p.was){delete PEND[id];J.add({what:id,label:p.label,val:st.on?"ON":"OFF",state:"CONFIRMED"})}else if(Date.now()-p.at<5000)return{c:"pend"+(st.on?" eng":""),k:"PENDING · WAIT",i:"…"};else{delete PEND[id];J.add({what:id,label:p.label,val:"no change",state:"UNCONFIRMED"})}}
+ return st.on?{c:"eng",k:"ENGAGED",i:"✓"}:{c:"",k:"OFF",i:"—"}}
+function modeBtn([id,label,g]){const b=H("button",{className:"md",title:label+(id?" · "+id:" · no verified binding in the Concorde control map")});b.innerHTML=`<svg class=g viewBox="0 0 20 20">${GLY[g]||""}</svg><span class=n>${label}</span><span class=k></span><span class=ic></span>`;
+ b.dataset.id=id||"";b.addEventListener("click",async()=>{if(!id){toast(label+": no binding (Codex R3: future until verified)",true);return}const st=(S&&S.states||{})[id];if(!st||st.on==null){toast(label+": no aircraft readback",true);return}
+  PEND[id]={was:st.on,at:Date.now(),label};paintModes();const r=await POST("/constellation/msfs/act?id="+encodeURIComponent(id)+"&op=toggle");
+  J.add({what:id,label,val:st.on?"→ OFF":"→ ON",state:r.ok?"SENT":"FAILED",err:r.error});if(!r.ok){delete PEND[id];toast(label+": "+(r.error||"failed"),true)}paintModes()});return b}
+function buildModes(){for(const[el,list]of[["#mCh",CH],["#mLat",LAT],["#mVert",VERT]]){const c=$(el);c.textContent="";list.forEach(m=>c.append(modeBtn(m)))}}
+function paintModes(){document.querySelectorAll(".md").forEach(b=>{const s=modeState(b.dataset.id);b.className="md "+s.c;b.querySelector(".k").textContent=s.k;b.querySelector(".ic").textContent=s.i});
+ const d=D();$("#chNote").textContent=d.ap_master==null?"AP master readback unavailable":"AP MASTER "+(+d.ap_master?"ON":"OFF")+" · DISCONNECT stays pending until the aircraft reports it"}
+// ---- journal: requested vs aircraft readback ----
+const J={rows:[],add(r){r.t=new Date();this.rows.unshift(r);this.rows=this.rows.slice(0,40);paintJ()}};
+function paintJ(){const el=$("#jr");el.textContent="";const d=D();
+ const pairs=[["HDG / °M",d.ap_hdg,d.hdg_deg,0],["ALT / ft",d.ap_alt,d.alt_ft,0],["IAS / kt",d.ap_ias,d.ias_kt,0],["V/S / fpm",null,d.vs_fpm,0],["MACH",null,d.mach,2]];
+ for(const[l,s,a,dp]of pairs){const sv=num(s,dp),av=num(a,dp),dl=sv!=null&&av!=null?(+sv-+av):null;el.append(H("div",{className:"kv"},H("span",{},l),H("b",{},(sv??"sel —")+" / "+(av??"—")),H("b",{style:"color:var(--amber);min-width:70px;text-align:right"},dl==null?"":(dl>0?"Δ+":"Δ")+dl.toFixed(dp))))}
+ el.append(H("div",{className:"calm",style:"padding-top:10px"},"Selected V/S and Mach have no aircraft readback yet: they show SENT, never CONFIRMED."));
+ if(!J.rows.length)el.append(H("div",{className:"calm"},"No changes this session."));
+ for(const r of J.rows)el.append(H("div",{className:"j",title:r.err||""},H("small",{},r.t.toTimeString().slice(0,8)),H("span",{},r.label+" "+r.val),H("span",{className:"s "+r.state},r.state)))}
+// confirm selector writes against the aircraft's own selected values
+const SELP={};function checkSel(){const d=D(),now=Date.now();for(const k in SELP){const p=SELP[k],rb={hdg:d.ap_hdg,alt:d.ap_alt,ias:d.ap_ias}[k];
+ const dv=rb==null?null:k==="hdg"?Math.abs(((+rb-p.v)+540)%360-180):Math.abs(+rb-p.v);if(dv!=null&&dv<=(k==="hdg"?1:k==="alt"?60:2)){J.add({what:k,label:p.label,val:p.v,state:"CONFIRMED"});delete SELP[k]}
+ else if(now-p.at>8000){J.add({what:k,label:p.label,val:p.v+(rb==null?" (no readback)":" (aircraft "+Math.round(rb)+")"),state:"UNCONFIRMED"});delete SELP[k]}}}
+async function apset(k,v,label){if(!S||!S.route||S.route.apset!=="on"){toast("Selectors are OFF: switch SELECTORS on in the header first",true);return}
+ const r=await POST("/constellation/msfs/route?op=apset&k="+k+"&v="+encodeURIComponent(v));J.add({what:k,label,val:v,state:r.ok?"SENT":"FAILED",err:r.error});
+ if(r.ok&&["hdg","alt","ias"].includes(k))SELP[k]={v:+v,at:Date.now(),label};if(!r.ok)toast(label+": "+(r.error||"failed"),true);else toast(label+" "+v+" sent")}
+// ---- selectors (knob halves step; the well takes a typed value + Enter) ----
+const SEL=[["hdg","HEADING","°M",1,"ap_hdg","hdg_deg",0],["alt","ALTITUDE","ft",100,"ap_alt","alt_ft",0],["vs","VERTICAL SPEED","ft/min",100,null,"vs_fpm",0],["ias","IAS","kt",1,"ap_ias","ias_kt",0],["mach","MACH","M",0.01,null,"mach",2]];
+const SELV={};
+function buildSels(){const el=$("#sels");el.textContent="";for(const[k,l,u,step,sk,ak,dp]of SEL){const inp=H("input",{inputMode:"decimal","aria-label":l+" target",placeholder:"—"});
+ const go=v=>{inp.value=v;SELV[k]=v};const stepBy=dir=>{const cur=inp.value!==""?+inp.value:(sk&&D()[sk]!=null?+D()[sk]:D()[ak]!=null?+D()[ak]:0);let v=+(cur+dir*step).toFixed(dp);if(k==="hdg")v=((v%360)+360)%360;go(v);apset(k,v,l)};
+ inp.addEventListener("keydown",e=>{if(e.key==="Enter"&&inp.value!==""){apset(k,inp.value,l);inp.blur()}});inp.addEventListener("focus",()=>inp.select());
+ const kn=H("div",{className:"knob",title:"left half: −"+step+" · right half: +"+step},H("button",{"aria-label":l+" down",on:{click:()=>stepBy(-1)}}),H("button",{"aria-label":l+" up",on:{click:()=>stepBy(1)}}));
+ el.append(H("div",{className:"sel"},H("h6",{},l),kn,H("div",{className:"well"},inp),H("div",{className:"ac","data-k":k},H("em",{},u),H("span",{},"ACTUAL —"))))}}
+function paintSels(){const d=D();for(const[k,l,u,step,sk,ak,dp]of SEL){const row=document.querySelector(`.ac[data-k="${k}"]`);if(!row)continue;const a=num(d[ak],dp),s=sk?num(d[sk],dp):null;
+ row.lastChild.textContent=(s!=null?"SELECTED "+s+" · ":"")+"ACTUAL "+(a??"—");row.className="ac"+(sk?"":" miss");row.title=sk?"":"no selected-value readback for "+l+": writes show SENT only"}
+ const on=S&&S.route&&S.route.apset==="on";$("#selInfo").textContent=on?"WRITES ON · TEST":"WRITES OFF (header toggle)"}
+// ---- ATC quick set keypad ----
+let AT={k:"hdg",v:""};
+function buildAtc(){const el=$("#atc");el.textContent="";const tabs=H("div",{className:"tabs"});for(const[k,l]of[["hdg","HDG °M"],["alt","ALT ft"],["ias","IAS kt"],["vs","V/S fpm"],["mach","MACH"]])tabs.append(H("button",{className:"pill"+(AT.k===k?" on":""),on:{click:()=>{AT={k,v:""};buildAtc()}}},l));
+ const big=H("div",{className:"big",id:"atcV"},AT.v||"—");const pad=H("div",{className:"pad"});
+ const key=(t,f,cls)=>pad.append(H("button",{className:cls||"",on:{click:f}},t));for(const n of"12345")key(n,()=>{AT.v+=n;big.textContent=AT.v});for(const n of"67890")key(n,()=>{AT.v+=n;big.textContent=AT.v});
+ key("±",()=>{AT.v=AT.v.startsWith("-")?AT.v.slice(1):"-"+AT.v;big.textContent=AT.v||"—"});key(".",()=>{if(!AT.v.includes(".")){AT.v+=".";big.textContent=AT.v}});key("⌫",()=>{AT.v=AT.v.slice(0,-1);big.textContent=AT.v||"—"});key("CLR",()=>{AT.v="";big.textContent="—"});
+ key("SEND",()=>{if(AT.v===""||isNaN(+AT.v)){big.className="big bad";return}big.className="big ok";apset(AT.k,AT.v,{hdg:"HEADING",alt:"ALTITUDE",ias:"IAS",vs:"V/S",mach:"MACH"}[AT.k]);AT.v=""},"go");
+ el.append(tabs,big,pad,H("div",{className:"calm"},"Typing or dictation fills the field; nothing is sent until SEND. Keyboard: digits, Backspace, Enter."))}
+addEventListener("keydown",e=>{if(e.target.tagName==="INPUT")return;if(/^[0-9.]$/.test(e.key)){AT.v+=e.key}else if(e.key==="-"){AT.v=AT.v.startsWith("-")?AT.v.slice(1):"-"+AT.v}else if(e.key==="Backspace"){AT.v=AT.v.slice(0,-1)}else if(e.key==="Enter"){const b=[...document.querySelectorAll("#atc .go")][0];if(b)b.click();return}else return;const v=$("#atcV");if(v)v.textContent=AT.v||"—"});
+// ---- LNAV (route-change option C) ----
+async function rt(q,msg){const r=await POST("/constellation/msfs/route?"+q);r.ok?toast(msg):toast(r.error||"failed",true);return r}
+function paintLnav(){const el=$("#lnav"),r=(S&&S.route)||{},n=r.nav||{},sig=JSON.stringify([r.lnav,n]);if(el.dataset.sig===sig)return;el.dataset.sig=sig;el.textContent="";
+ $("#lnInfo").textContent=r.lnav==="on"?((n.mode||"off").toUpperCase()+" · "+(r.route_points||0)+" PTS"):"OPTION C OFF";
+ if(r.lnav!=="on"){el.append(H("div",{className:"calm"},"Our LNAV (route-change option C) is switched off. Turn on C OUR LNAV in the header to steer the HDG bug along the plan; the AP must be in HDG HOLD."));return}
+ const st=(l,v,c)=>H("div",{className:"st",style:"padding:8px 12px"},H("b",{className:c||"",style:"font-size:22px"},v??"—"),H("span",{},l));
+ el.append(H("div",{style:"display:grid;grid-template-columns:repeat(4,1fr);gap:8px"},st("NEXT FIX",n.wp,"a"),st("DISTANCE",n.dist_nm!=null?n.dist_nm+" nm":null),st("XTE",n.xte_nm!=null?n.xte_nm+" nm":null,"a"),st("COMMAND",n.cmd_hdg_mag!=null?n.cmd_hdg_mag+"°M":null)));
+ const hdg=(S.states||{}).afcs_modes_hdg_hld;el.append(H("div",{className:"calm",style:"color:"+(hdg&&hdg.on?"var(--teal)":"var(--amber)")},hdg&&hdg.on?"Aircraft in HDG HOLD: our commands are being flown.":"Aircraft is not reporting HDG HOLD: commanded heading is NOT being flown."));
+ el.append(H("div",{className:"row"},H("button",{className:"pill"+(n.engaged?" on":""),on:{click:()=>rt(n.engaged?"op=disengage":"op=engage",n.engaged?"LNAV disengaged":"LNAV engaged")}},n.engaged?"DISENGAGE":"ENGAGE"),
+  H("button",{className:"pill",on:{click:()=>rt("op=reload","Route reloaded from the OFP")}},"RELOAD ROUTE"),H("button",{className:"pill am",on:{click:()=>rt("op=resume","Resuming own nav")}},"RESUME NAV"),
+  H("button",{className:"pill vi",on:{click:()=>{const v=prompt("Fly heading (ATC vector), °M");if(v!=null&&v!=="")rt("op=hdg&v="+encodeURIComponent(v),"Vector "+v+"°")}}},"ATC VECTOR")));
+ if(n.note)el.append(H("div",{className:"calm"},n.note));el.append(H("div",{className:"calm"},"These change OUR heading-command route, not the aircraft's INS route. Procedure legs (RF, holds, vertical constraints) are not flown by LNAV."))}
+// ---- leg list ----
+const R=x=>x*Math.PI/180,gc=(a,b,c,d)=>{const p=Math.sin(R(c-a)/2)**2+Math.cos(R(a))*Math.cos(R(c))*Math.sin(R(d-b)/2)**2;return 3440.065*2*Math.asin(Math.min(1,Math.sqrt(p)))};
+const brg=(a,b,c,d)=>{const y=Math.sin(R(d-b))*Math.cos(R(c)),x=Math.cos(R(a))*Math.sin(R(c))-Math.sin(R(a))*Math.cos(R(c))*Math.cos(R(d-b));return(Math.atan2(y,x)*180/Math.PI+360)%360};
+function paintLegs(){const tb=$("#legs"),p=(S&&S.plan)||null,n=((S&&S.route)||{}).nav||{},d=D(),sig=JSON.stringify([p&&p.fixes&&p.fixes.length,p&&p.orig,n.route,n.active,Math.round((d.lat||0)*20),Math.round((d.lon||0)*20)]);if(tb.dataset.sig===sig)return;tb.dataset.sig=sig;tb.textContent="";
+ const fx=(p&&p.fixes)||[];$("#legInfo").textContent=fx.length?(p.orig&&p.orig.icao||"?")+" → "+(p.dest&&p.dest.icao||"?")+" · "+fx.length+" FIXES":"NO PLAN";
+ if(!fx.length){tb.append(H("tr",{},H("td",{colSpan:6,className:"calm"},"No plan: generate a SimBrief flight on the PANELS page.")));return}
+ const ids=n.route||[],lnavOn=((S.route||{}).lnav==="on");let prev=d.lat!=null?{lat:+d.lat,lon:+d.lon}:null,act=n.active!=null?n.active:-1,gs=+d.gs_kt||0;
+ fx.forEach((f,i)=>{const li=ids.indexOf(f.ident);const dist=prev?gc(prev.lat,prev.lon,f.lat,f.lon):null,b=prev?brg(prev.lat,prev.lon,f.lat,f.lon):null;
+  const isAct=li>=0&&li===act,pass=li>=0&&act>=0&&li<act;if(!pass)prev={lat:f.lat,lon:f.lon};
+  const tr=H("tr",{className:isAct?"act":pass?"pass":""},H("td",{},String(i+1).padStart(2,"0")),H("td",{},f.ident),H("td",{},pass||dist==null?"—":dist.toFixed(0)),H("td",{},pass||b==null?"—":b.toFixed(0)+"°"),H("td",{},pass||!gs||dist==null?"—":Math.round(dist/gs*60)+" min"),H("td",{}));
+  if(lnavOn&&li>=0&&!pass)tr.lastChild.append(H("button",{className:"mini",title:"Direct to "+f.ident+" (our LNAV)",on:{click:()=>rt("op=direct&i="+li,"Direct to "+f.ident)}},"DIRECT"),H("span",{}," "),H("button",{className:"mini del",title:"Delete "+f.ident+" from our LNAV route",on:{click:()=>{if(confirmDel(f.ident))rt("op=delete&i="+li,"Deleted "+f.ident)}}},"DEL"));
+  tb.append(tr)})}
+let delAt={};function confirmDel(id){const now=Date.now();if(delAt[id]&&now-delAt[id]<3000){delete delAt[id];return true}delAt[id]=now;toast("Click DEL again within 3 s to delete "+id);return false}
+// ---- INS coordinate entry (DDMMN DDDMMW) -> insert after the active leg of our LNAV ----
+let CO="";
+function parseCo(s){const m=/^(\d{2})(\d{2})([NS])\s?(\d{3})(\d{2})([EW])$/.exec(s.replace(/\s+/g," ").trim().replace(" ",""));if(!m)return null;const lat=(+m[1]+m[2]/60)*(m[3]==="S"?-1:1),lon=(+m[4]+m[5]/60)*(m[6]==="W"?-1:1);return lat<=90&&Math.abs(lon)<=180&&+m[2]<60&&+m[5]<60?{lat,lon}:null}
+function buildIns(){const el=$("#insE");el.textContent="";const big=H("div",{className:"big",id:"coV",style:"font-size:28px"},CO||"DDMMN DDDMMW");const pad=H("div",{className:"pad"});
+ const set=v=>{CO=v;big.textContent=CO||"DDMMN DDDMMW";big.className="big"+(parseCo(CO)?" ok":"")};
+ for(const k of["7","8","9","N","S","4","5","6","E","W","1","2","3","0","⌫"])pad.append(H("button",{on:{click:()=>set(k==="⌫"?CO.replace(/ $/,"").slice(0,-1):CO+k+(/^\d{4}[NS]$/.test(CO+k)?" ":""))}},k));
+ pad.append(H("button",{on:{click:()=>set("")}},"CLR"),H("button",{className:"go",style:"grid-column:span 4",on:{click:async()=>{const c=parseCo(CO);if(!c){big.className="big bad";toast("Enter DDMMN DDDMMW, e.g. 5610N 02030W",true);return}
+  const r=(S&&S.route)||{},n=r.nav||{};if(r.lnav!=="on"){toast("Insert needs C OUR LNAV switched on",true);return}const at=(n.active!=null?n.active:0)+1,nm=CO.replace(/\s/g,"").slice(0,2)+CO.replace(/\s/g,"").slice(5,8);
+  const res=await rt("op=insert&i="+at+"&lat="+c.lat.toFixed(4)+"&lon="+c.lon.toFixed(4)+"&name="+encodeURIComponent(nm),"Inserted "+CO+" after the active leg");J.add({what:"insert",label:"INSERT "+CO,val:"@"+at,state:res.ok?"SENT":"FAILED",err:res.error});if(res.ok)set("")}}},"INSERT AFTER ACTIVE LEG"));
+ el.append(big,pad)}
+// ---- diversions: nearest airports meeting the Concorde landing rule (8,000 ft) from our own airport index ----
+function paintDiv(){const el=$("#div"),d=D();if(d.lat==null||!AP.length){el.textContent="";el.append(H("div",{className:"calm"},AP.length?"No aircraft position.":"Airport index not loaded."));return}
+ const key=Math.round(d.lat*4)+","+Math.round(d.lon*4);if(el.dataset.k===key)return;el.dataset.k=key;el.textContent="";const min=(S.concorde&&S.concorde.rule&&S.concorde.rule.landing_min_ft)||8000;
+ const list=AP.filter(a=>a[6]>=min&&a[3]>=2).map(a=>({a,d:gc(+d.lat,+d.lon,a[1],a[2])})).sort((x,y)=>x.d-y.d).slice(0,6);$("#divInfo").textContent="LAND ≥ "+min.toLocaleString()+" FT · OURAIRPORTS";
+ const t=H("table",{},H("thead",{},H("tr",{},H("th",{},"AIRPORT"),H("th",{},"RANGE"),H("th",{},"LONGEST RWY"),H("th",{},"ELEV"))),H("tbody"));
+ for(const x of list)t.lastChild.append(H("tr",{title:x.a[4]||""},H("td",{},x.a[0]+" "+String(x.a[4]||"").slice(0,22)),H("td",{},Math.round(x.d)+" nm"),H("td",{},(+x.a[6]).toLocaleString()+" ft"),H("td",{},x.a[5]!=null?Math.round(x.a[5])+" ft":"—")));
+ el.append(t,H("div",{className:"calm"},"Screening only: each airport's longest runway; check the landing runway itself on the PLOTTER."))}
+// ---- header + stats ----
+function paintTop(){const p=S.plan,ok=S.bridge&&S.bridge.connected;$("#plan").textContent=p&&p.orig?(p.orig.icao||"?")+" → "+(p.dest&&p.dest.icao||"?")+" · "+((S.flight&&S.flight.phase)||"").toUpperCase():"no plan";
+ const L=$("#link");L.className="pill"+(ok?" on":"");L.lastChild.textContent=ok?"SIM LINKED":S.sim_running?"SIM · NO LINK":"SIM NOT RUNNING";
+ const r=S.route||{};$("#tgSel").className="pill"+(r.apset==="on"?" on":"");$("#tgLnav").className="pill"+(r.lnav==="on"?" on":"");
+ const d=D(),de=S.descent||{},cards=[["MACH",num(d.mach,2)],["ALTITUDE",d.alt_ft!=null?Math.round(d.alt_ft).toLocaleString()+" ft":null,"v"],["IAS",num(d.ias_kt)!=null?num(d.ias_kt)+" kt":null],["ACTUAL HDG",num(d.hdg_deg)!=null?num(d.hdg_deg)+"°":null],
+  ["SELECTED HDG",num(d.ap_hdg)!=null?num(d.ap_hdg)+"°M":null,"v"],["V/S",num(d.vs_fpm)!=null?num(d.vs_fpm)+" fpm":null],["GROUND SPEED",num(d.gs_kt)!=null?num(d.gs_kt)+" kt":null],["WIND",d.wind_kt!=null?num(d.wind_dir)+"° / "+num(d.wind_kt)+" kt":null,"v"],
+  ["FUEL",d.fuel_kg!=null?(d.fuel_kg/1000).toFixed(1)+" t":null,"a"],["TOD",de.tod_in_nm!=null?(de.tod_in_nm>0?Math.round(de.tod_in_nm)+" nm":"PAST"):null,"a"]];
+ const el=$("#stats");el.textContent="";for(const[l,v,c]of cards)el.append(H("div",{className:"st",title:v==null?l+": no live value":""},H("b",{className:v==null?"n":c||""},v??"—"),H("span",{},l)))}
+async function setting(k,v,msg){const r=await POST("/constellation/msfs/setting?k="+k+"&v="+v);r.ok?toast(msg):toast(r.error||"failed",true);poll(true)}
+$("#tgSel").addEventListener("click",()=>{const on=S&&S.route&&S.route.apset==="on";setting("route.apset",on?"off":"on",on?"Selector writes OFF":"Selector writes ON (test): HDG, ALT, IAS, V/S, Mach")});
+$("#tgLnav").addEventListener("click",()=>{const on=S&&S.route&&S.route.lnav==="on";setting("route.lnav",on?"off":"on",on?"Our LNAV OFF":"Our LNAV ON: engage it in the ROUTE card")});
+// ---- fuel / CG manager (DeckHost FuelTick: advise by default; AUTO sets the trim-panel switches itself) ----
+function paintFuel(){const el=$("#fuel"),f=(S&&S.fuel)||{},mode=f.mode||"advise",sig=JSON.stringify(f).replace(/"updated":"[^"]*"/,"");if(el.dataset.sig===sig)return;el.dataset.sig=sig;el.textContent="";
+ $("#fuInfo").textContent=(f.state||"—").toUpperCase()+" · SWITCH VALUES LEARNED FROM FLOW";
+ const L=H("div",{});const mb=H("div",{className:"row",style:"margin-top:0"});for(const[m,l]of[["off","OFF"],["advise","ADVISE"],["auto","AUTO"]])mb.append(H("button",{className:"pill"+(mode===m?" on":""),on:{click:()=>setting("fuel.mode",m,"Fuel manager "+l)}},l));
+ const st=(l,v,c)=>H("div",{className:"st",style:"padding:6px 10px;margin-top:8px"},H("b",{className:c||"",style:"font-size:22px"},v??"—"),H("span",{},l));
+ L.append(mb,H("div",{style:"display:grid;grid-template-columns:1fr 1fr;gap:8px"},st("CG",f.cg!=null?f.cg+" %":null),st("TARGET",f.cg_target!=null?f.cg_target+" %":null,"v"),st("ERROR",f.cg_error!=null?(f.cg_error>0?"+":"")+f.cg_error:null,"a"),st("LATERAL",f.lateral_kg!=null?f.lateral_kg+" kg":null)));
+ const tk=f.tanks_kg||{},T=H("div",{className:"tks"}),cap={"9":12000,"10":12000,"11":11000};const mx=Math.max(4000,...Object.values(tk).map(Number));
+ for(const n of["9","10","11","5A","5","6","1","2","3","4","8","7","7A"]){const v=tk[n],trim=["9","10","11"].includes(n),low=["1","2","3","4"].includes(n)&&v!=null&&v<1500;
+  T.append(H("div",{className:"tk"+(trim?" trim":"")+(low?" low":""),title:"Tank "+n+(v!=null?": "+v+" kg":": no reading")},H("em",{},v!=null?(v/1000).toFixed(1):"—"),H("div",{className:"b"},H("i",{style:"height:"+(v!=null?Math.min(100,v/(cap[n]||mx)*100):0)+"%"})),H("span",{},n)))}
+ const R=H("div",{});R.append(H("div",{className:"kv"},H("span",{},"PHASE"),H("b",{},(f.phase||"—").toUpperCase()+(f.source?" · "+f.source+" → "+f.dest:""))),H("div",{className:"kv"},H("span",{},"FLOW"),H("b",{},f.flow||"—")));
+ for(const w of f.warnings||[])R.append(H("div",{className:"calm",style:"color:var(--red)"},"⚠ "+w));
+ R.append(H("div",{className:"calm",style:"padding-bottom:2px"},mode==="auto"?"Setting these switches now:":"Would set (ADVISE):"));for(const a of(f.actions||[]).slice(0,10))R.append(H("div",{className:"calm",style:"padding:1px 2px;color:var(--ink)"},"• "+a));
+ if(!(f.actions||[]).length)R.append(H("div",{className:"calm"},f.note||"Nothing to move."));
+ el.append(H("div",{className:"fuelw"},L,T,R))}
+function paint(){if(!S)return;paintFuel();paintTop();paintModes();paintSels();paintLnav();paintLegs();paintDiv();checkSel();if(Date.now()-(paint.j||0)>3000){paint.j=Date.now();paintJ()}}
+let pollT=0;async function poll(once){try{S=await(await fetch("/constellation/msfs.json",{cache:"no-store"})).json();paint()}catch(e){}if(!once){clearTimeout(pollT);/* scheduled by ApertureIdle */}}
+buildModes();buildSels();buildAtc();buildIns();paintJ();
+fetch("geo/airports.json").then(r=>r.json()).then(a=>{AP=Array.isArray(a)?a:(a.rows||[]);if(S)paintDiv()}).catch(()=>{});poll();ApertureIdle.poll(poll,1000);
+</script></body></html>

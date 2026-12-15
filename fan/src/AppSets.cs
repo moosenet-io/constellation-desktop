@@ -90,6 +90,9 @@ class Worker {
 // ~3 ms per frame vs ~150 ms for a GameSense bitmap, so the keyboard can follow the canvas at full frame rate.
 static class ApexDirect {
     static HidSharp.HidStream hs; static int flen; static DateTime lastTry = DateTime.MinValue; public static bool Failed;
+    // 2026-12-08: a stalled write jammed the Apex firmware. Now: <=12 frames/s, unchanged frames skipped,
+    // and a failure backs off and retries (20 s, then 2 min) instead of giving up until restart.
+    static DateTime retryAt = DateTime.MinValue, lastSend = DateTime.MinValue; static int fails; static long lastSum = -1;
     // [row, col] on the 22x6 GameSense grid -> HID usage (full-size ANSI)
     static readonly int[,] Map = {
         {0,0,0x29},{0,2,0x3A},{0,3,0x3B},{0,4,0x3C},{0,5,0x3D},{0,6,0x3E},{0,7,0x3F},{0,8,0x40},{0,9,0x41},{0,10,0x42},{0,11,0x43},{0,12,0x44},{0,13,0x45},{0,15,0x46},{0,16,0x47},{0,17,0x48},
@@ -100,7 +103,7 @@ static class ApexDirect {
         {5,0,0xE0},{5,1,0xE3},{5,2,0xE2},{5,6,0x2C},{5,10,0xE6},{5,11,0xE7},{5,12,0x65},{5,13,0xE4},{5,15,0x50},{5,16,0x51},{5,17,0x4F},{5,18,0x62},{5,20,0x63}
     };
     public static bool Open() {
-        if (hs != null) return true; if (Failed || (DateTime.Now - lastTry).TotalSeconds < 15) return false; lastTry = DateTime.Now;
+        if (hs != null) return true; if ((Failed && DateTime.Now < retryAt) || (DateTime.Now - lastTry).TotalSeconds < 15) return false; lastTry = DateTime.Now;
         try {
             foreach (HidSharp.HidDevice d in HidSharp.DeviceList.Local.GetHidDevices(0x1038, 0x1612)) {
                 int fl = 0; try { fl = d.GetMaxFeatureReportLength(); } catch (Exception) { } if (fl < 600) continue;
@@ -113,8 +116,11 @@ static class ApexDirect {
         if (!Open()) return false;
         int n = Map.GetLength(0); byte[] b = new byte[flen]; b[0] = 0; b[1] = 0x3A; b[2] = (byte)n;
         for (int i = 0; i < n; i++) { Rgb c = grid[Map[i, 0] * 22 + Map[i, 1]]; int o = 3 + i * 4; b[o] = (byte)Map[i, 2]; b[o + 1] = c.R; b[o + 2] = c.G; b[o + 3] = c.B; }
-        try { hs.SetFeature(b); return true; }
-        catch (Exception e) { Log.W("apex send: " + e.Message + " - back to GameSense"); try { hs.Dispose(); } catch (Exception) { } hs = null; Failed = true; return false; }
+        long sum = 0; for (int i = 3; i < 3 + n * 4; i++) sum = sum * 31 + b[i];
+        double since = (DateTime.Now - lastSend).TotalMilliseconds;
+        if (since < 30 || (sum == lastSum && since < 2000)) return true;
+        try { hs.SetFeature(b); lastSend = DateTime.Now; lastSum = sum; if (fails > 0) { Log.W("apex: direct lighting back"); fails = 0; } Failed = false; return true; }
+        catch (Exception e) { fails++; Log.W("apex send: " + e.Message + " - pause, retry in " + (fails < 5 ? "20 s" : "2 min")); try { hs.Dispose(); } catch (Exception) { } hs = null; Failed = true; retryAt = DateTime.Now.AddSeconds(fails < 5 ? 20 : 120); lastSum = -1; return false; }
     }
 }
 
@@ -124,14 +130,15 @@ static class ApexDirect {
 // Both are written gently (only changed zones, <= 10 frames/s) so the mouse never has to service a flood of reports.
 static class SsDirect {
     static HidSharp.HidStream mouse, mat; static int mouseLen, matFeat, matOut; static DateTime lastTry = DateTime.MinValue, lastMouse = DateTime.MinValue, lastMat = DateTime.MinValue;
-    static Rgb[] sentMouse = new Rgb[10]; static string sentMat = ""; public static bool MouseOk { get { return mouse != null; } } public static bool MatOk { get { return mat != null; } }
+    static DateTime lastMouseWarn = DateTime.MinValue; static Rgb[] sentMouse = new Rgb[10]; static string sentMat = ""; public static bool MouseOk { get { return mouse != null; } } public static bool MatOk { get { return mat != null; } }
     static readonly byte[][] Flags = { new byte[] { 0x01, 0x00 }, new byte[] { 0x00, 0x02 }, new byte[] { 0x02, 0x00 }, new byte[] { 0x04, 0x00 }, new byte[] { 0x08, 0x00 }, new byte[] { 0x10, 0x00 }, new byte[] { 0x20, 0x00 }, new byte[] { 0x40, 0x00 }, new byte[] { 0x80, 0x00 }, new byte[] { 0x00, 0x01 } };
     public static void Open() {
         if ((mouse != null && mat != null) || (DateTime.Now - lastTry).TotalSeconds < 15) return; lastTry = DateTime.Now;
         try {
             if (mouse == null) foreach (HidSharp.HidDevice d in HidSharp.DeviceList.Local.GetHidDevices(0x1038, 0x183C)) {
                 if (d.DevicePath.ToLowerInvariant().IndexOf("mi_00") < 0) continue; int ol = 0; try { ol = d.GetMaxOutputReportLength(); } catch (Exception) { } if (ol < 8) continue;
-                HidSharp.HidStream s; if (d.TryOpen(out s)) { mouse = s; mouseLen = ol; for (int i = 0; i < 10; i++) sentMouse[i] = new Rgb(1, 2, 3); Log.W("steelseries: Rival 5 direct (10 zones)"); break; } }
+                HidSharp.HidStream s; if (d.TryOpen(out s)) { mouse = s; mouseLen = ol; for (int i = 0; i < 10; i++) sentMouse[i] = new Rgb(1, 2, 3); Log.W("steelseries: Rival 5 direct (10 zones)"); break; }
+                if ((DateTime.Now - lastMouseWarn).TotalMinutes > 5) { lastMouseWarn = DateTime.Now; Log.W("rival5: open failed on " + d.DevicePath.Substring(Math.Max(0, d.DevicePath.Length - 40)) + " (in use by another app?)"); } }
             if (mat == null) foreach (HidSharp.HidDevice d in HidSharp.DeviceList.Local.GetHidDevices(0x1038, 0x150D)) {
                 int fl = 0, ol = 0; try { fl = d.GetMaxFeatureReportLength(); ol = d.GetMaxOutputReportLength(); } catch (Exception) { } if (fl < 500) continue;
                 HidSharp.HidStream s; if (d.TryOpen(out s)) { mat = s; matFeat = fl; matOut = ol; Log.W("steelseries: QcK Prism direct (2 zones)"); break; } }
@@ -139,11 +146,13 @@ static class SsDirect {
     }
     static bool Near(Rgb a, Rgb b) { return Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) < 6; }
     public static void Mouse(Rgb[] z) {   // z: 10+ zone colours in Rival order (wheel, logo, strips top->bottom L/R)
-        if (mouse == null || (DateTime.Now - lastMouse).TotalMilliseconds < 100) return; lastMouse = DateTime.Now;
+        if (mouse == null || (DateTime.Now - lastMouse).TotalMilliseconds < 50) return; lastMouse = DateTime.Now;
         try {
             for (int i = 0; i < 10 && i < z.Length; i++) {
                 if (Near(z[i], sentMouse[i])) continue;
-                byte[] b = new byte[mouseLen]; b[0] = 0; b[1] = 0x21; b[2] = Flags[i][0]; b[3] = Flags[i][1]; b[4] = z[i].R; b[5] = z[i].G; b[6] = z[i].B;
+                int pad = i == 0 ? 0 : (i == 1 ? 9 : i - 1);   // rivalcfg: the colour sits after one zero triplet per zone index (wheel 0, strips 1-8, logo 9)
+                int o = 4 + pad * 3; if (o + 2 >= mouseLen) continue;
+                byte[] b = new byte[mouseLen]; b[0] = 0; b[1] = 0x21; b[2] = Flags[i][0]; b[3] = Flags[i][1]; b[o] = z[i].R; b[o + 1] = z[i].G; b[o + 2] = z[i].B;
                 mouse.Write(b); sentMouse[i] = z[i];
             }
         } catch (Exception e) { Log.W("rival5: " + e.Message); try { mouse.Dispose(); } catch (Exception) { } mouse = null; }

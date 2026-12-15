@@ -1,4 +1,4 @@
-﻿// MooseNet Deck host - runs the Stream Deck XL from Peter's existing Elgato profiles (ProfilesV3, read-only) and hosts the
+﻿// MooseNet Deck host - runs the Stream Deck XL from operator's existing Elgato profiles (ProfilesV3, read-only) and hosts the
 // existing Stream Deck plugins over the public Stream Deck SDK WebSocket protocol, so Spotify, Hue, Streamlabs, Discord,
 // Volume Controller, Advanced Launcher, Lorby AAO, FlightTracker... keep working without the Elgato app.
 // Built-in actions implemented natively: hotkey (up to 4 strokes), multi-action routines (+ delays), folders (open child /
@@ -131,7 +131,33 @@ static class DeckHost {
     // ---------------- deck HID ----------------
     static HidStream hs; static HidDevice dev; static int outLen;
     static bool Open() { foreach (HidDevice d in DeviceList.Local.GetHidDevices(0x0FD9, 0x006C)) { HidStream s; if (d.TryOpen(out s)) { dev = d; hs = s; outLen = d.GetMaxOutputReportLength(); hs.ReadTimeout = 30; return true; } } return false; }
-    static void Brightness(int pct) { try { byte[] r = new byte[dev.GetMaxFeatureReportLength()]; r[0] = 0x03; r[1] = 0x08; r[2] = (byte)Math.Max(0, Math.Min(100, pct)); hs.SetFeature(r); } catch (Exception) { } }
+    static DateTime nightBriAt = DateTime.MinValue;
+    static bool Brightness(int pct) { try { byte[] r = new byte[dev.GetMaxFeatureReportLength()]; r[0] = 0x03; r[1] = 0x08; r[2] = (byte)Math.Max(0, Math.Min(100, pct)); hs.SetFeature(r); return true; } catch (Exception e) { Log("brightness " + pct + ": " + e.Message); return false; } }
+    // ---- overnight page (operator 2026-12-09 12:04 PT): while control\OVERNIGHT exists the deck shows ONLY the power buttons
+    // light.txt deck_night_keys=normal (default, one key) | normal,high ; deck_night_brightness=30 (0-100)
+    static volatile bool nightNow = false; static string nightKeys = "normal";
+    static int NightKeyAt(int k) { bool both = nightKeys.Contains("high"); if (k == 11) return 1; if (both && k == 12) return 2; return 0; }   // 1 normal, 2 high power
+    static byte[] NightKey(int k, bool pressed) {
+        int kind = NightKeyAt(k);
+        using (Bitmap b = new Bitmap(96, 96)) {
+            using (Graphics g = Graphics.FromImage(b)) {
+                g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; g.Clear(Color.Black);
+                if (kind != 0) {
+                    Color c = kind == 1 ? Color.FromArgb(124, 245, 196) : Color.FromArgb(255, 196, 107);
+                    using (GraphicsPath rp = RoundRect(new RectangleF(6, 6, 84, 84), 16)) {
+                        if (pressed) using (SolidBrush f = new SolidBrush(Color.FromArgb(90, c))) g.FillPath(f, rp);
+                        using (Pen rim = new Pen(Color.FromArgb(pressed ? 255 : 150, c), 2f)) g.DrawPath(rim, rp); }
+                    using (Pen p = new Pen(c, 5f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) {
+                        if (kind == 1) { g.DrawArc(p, 30, 22, 36, 36, -55, 290); g.DrawLine(p, 48, 16, 48, 38); }   // power glyph
+                        else { PointF[] bolt = { new PointF(53, 14), new PointF(36, 44), new PointF(49, 44), new PointF(42, 66), new PointF(62, 34), new PointF(49, 34) }; using (SolidBrush bf = new SolidBrush(c)) g.FillPolygon(bf, bolt); } }
+                    using (Font f = new Font("Segoe UI", 12, FontStyle.Bold, GraphicsUnit.Pixel)) using (SolidBrush br = new SolidBrush(Color.FromArgb(230, 245, 243, 255)))
+                        g.DrawString(kind == 1 ? "Normal" : "High power", f, br, new RectangleF(0, 68, 96, 20), new StringFormat { Alignment = StringAlignment.Center });
+                }
+            }
+            b.RotateFlip(RotateFlipType.Rotate180FlipNone);
+            using (MemoryStream ms = new MemoryStream()) { b.Save(ms, jpeg, jq); return ms.ToArray(); }
+        }
+    }
     static readonly object hidLock = new object();
     static void SendImage(int key, byte[] jpg) {
         lock (hidLock) {
@@ -373,7 +399,7 @@ static class DeckHost {
                                 using (Pen rim = new Pen(Color.FromArgb(150, 255, 255, 255), 1.2f)) g.DrawPath(rim, rp); } }
                         else { using (SolidBrush sc = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillRectangle(sc, 0, 0, 96, 96); g.DrawImage(an.Frames[f], 0, 0, 96, 96); }
                         if (an.Frames.Count > 1) delay = an.Delays[f];
-                        else if (Shine && !live && S(st, "Image") != null) {   // static picture: a light sweep every ~8 s, staggered per key
+                        else if (Shine && !live && !faceMode && S(st, "Image") != null) {   // static picture: a light sweep every ~8 s, staggered per key
                             long ms = (long)(DateTime.Now - DateTime.Today).TotalMilliseconds + (a.Context.GetHashCode() & 0x1FFF); long ph = ms % 8000;
                             if (ph < 700) { float x = -60 + 216 * ph / 700f;
                                 using (LinearGradientBrush lb = new LinearGradientBrush(new PointF(x, 0), new PointF(x + 40, 40), Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0, 255, 255, 255))) {
@@ -397,6 +423,7 @@ static class DeckHost {
                     }
                     if ((DateTime.Now - a.Flash).TotalMilliseconds < 1200) { using (SolidBrush br = new SolidBrush(Color.FromArgb(170, a.FlashOk ? Color.FromArgb(0, 170, 90) : Color.FromArgb(200, 30, 40)))) g.FillEllipse(br, 30, 30, 36, 36); using (Pen p = new Pen(Color.White, 4f)) { if (a.FlashOk) g.DrawLines(p, new[] { new PointF(38, 48), new PointF(46, 56), new PointF(60, 40) }); else { g.DrawLine(p, 40, 40, 56, 56); g.DrawLine(p, 56, 40, 40, 56); } } }
                 }
+                if (a == null && key >= 0) DeckGadget.Paint(g, key);   // Deck canvas: gadgets only on free keys (DeckGadget.cs)
                 if (pressed) using (Pen p = new Pen(Color.FromArgb(43, 231, 223), 4f)) g.DrawRectangle(p, 2, 2, 91, 91);
             }
             b.RotateFlip(RotateFlipType.Rotate180FlipNone);
@@ -563,18 +590,86 @@ static class DeckHost {
     }
 
     // ---------------- navigation + built-in actions ----------------
-    static readonly object pageLock = new object(); static DPage cur; static DProfile curProf; static Stack<DPage> folderStack = new Stack<DPage>();
+    static readonly object pageLock = new object(); static DPage cur; static DProfile curProf, homeProf; static Stack<DPage> folderStack = new Stack<DPage>();
+    // devices widget (operator 2026-12-09 22:49): what the deck shows + where it is, for /constellation/devices.json
+    static Dictionary<string, object> DeckInfoNow(int bri) {
+        DProfile pr; DPage pg; lock (pageLock) { pr = curProf; pg = cur; }
+        var d = new Dictionary<string, object> { { "model", "Stream Deck XL" }, { "cols", 8 }, { "rows", 4 }, { "brightness", bri }, { "night", nightNow }, { "fps", deckFps }, { "canvas", canvasOn }, { "face_ver", faceVer } }; faceWanted = DateTime.Now;
+        if (pr != null) { d["profile"] = pr.Name; var ids = pr.PageOrder.Where(id => pr.Pages.ContainsKey(id)).ToList(); ids.AddRange(pr.Pages.Keys.Where(id => !ids.Contains(id)).OrderBy(id => pr.Pages[id].Name ?? id)); d["pages"] = ids.Select(id => pr.Pages[id].Name ?? "").Where(n => n != "").Distinct().Select(n => (object)n).ToArray(); }
+        if (pg != null) { d["page"] = pg.Name; d["keys"] = pg.Keys.Select(a => (object)(a == null ? "" : (a.Name ?? ""))).ToArray(); }
+        d["profiles"] = profiles.Values.Select(x => (object)x.Name).OrderBy(x => x).ToArray(); d["depth"] = folderStack.Count;
+        return d;
+    }
+    static void VirtualPress(DPage page) {   // key taps from the devices widget: same path as a physical press (down, then up)
+        DAction va; while (StreamNative.VAct.TryDequeue(out va)) { DAction aa = va; ThreadPool.QueueUserWorkItem(delegate { try { Run(aa, true, false); Thread.Sleep(60); Run(aa, false, false); } catch (Exception e) { Log("widget act " + aa.Uuid + ": " + e.Message); } }); }   // controls widget
+        int vk; while (StreamNative.VPress.TryDequeue(out vk)) {
+            if (vk < 0 || vk >= 32 || nightNow) continue; DAction a = page.Keys[vk]; if (a == null) continue; dirty[vk] = true;
+            DAction aa = a; ThreadPool.QueueUserWorkItem(delegate { try { Run(aa, true, false); Thread.Sleep(90); Run(aa, false, false); } catch (Exception e) { Log("vpress " + aa.Uuid + ": " + e.Message); } });
+        }
+    }
+    // widget key faces (operator 2026-12-10: "no need to show the background of the deck on the widget"): each key rendered once WITHOUT the
+    // lighting canvas, gadgets or shine sweep, only when that key's content changes; served as /deck-face.png, version in devices.json face_ver
+    static byte[][] faceImg = new byte[32][]; static string[] faceSig = new string[32]; static int faceVer = 0; static DateTime[] faceAt = new DateTime[32]; static DateTime faceWanted = DateTime.MinValue;
+    [ThreadStatic] static bool faceMode; static byte[] faceSheet; static int faceSheetVer = -1; static readonly object faceLock = new object();
+    static void FaceTick(DPage page) {
+        if (nightNow || page == null || (DateTime.Now - faceWanted).TotalSeconds > 10) return;
+        long slot = DateTime.Now.Ticks / (5 * TimeSpan.TicksPerSecond);
+        for (int k = 0; k < 32; k++) { DAction a = page.Keys[k];
+            string sig = (page.Id ?? page.Name) + "|" + (a == null ? "-" : a.Context + "|" + a.State + "|" + (a.TitleOverride ?? "") + "|" + (a.ImgOverride ?? "").GetHashCode() + "|" + ((DateTime.Now - a.Flash).TotalMilliseconds < 1200 ? 1 : 0) + "|" + (DeckNative.Handles(a) ? slot : 0));
+            if (sig == faceSig[k]) continue;
+            string pg = (page.Id ?? page.Name) + "|"; bool flashNow = a != null && (DateTime.Now - a.Flash).TotalMilliseconds < 1200;
+            if (faceSig[k] != null && faceSig[k].StartsWith(pg) && !flashNow && (DateTime.Now - faceAt[k]).TotalSeconds < 5) continue;   // churny plugin keys: at most every 5 s
+            faceAt[k] = DateTime.Now;
+            int fd; faceMode = true; try { faceImg[k] = Render(a, 0, false, out fd, -1); } catch (Exception) { } finally { faceMode = false; }
+            faceSig[k] = sig; faceVer++; }
+    }
+    public static byte[] FaceSheetNow() {
+        faceWanted = DateTime.Now;
+        lock (faceLock) {
+            if (faceSheet != null && faceSheetVer == faceVer) return faceSheet;
+            int v = faceVer;
+            try { using (Bitmap sheet = new Bitmap(8 * 100, 4 * 100)) { using (Graphics sg = Graphics.FromImage(sheet)) { sg.Clear(Color.FromArgb(0, 0, 0, 0));
+                    for (int k = 0; k < 32; k++) { byte[] jb = faceImg[k]; if (jb == null) continue; using (MemoryStream ms = new MemoryStream(jb)) using (Bitmap kb = new Bitmap(ms)) { kb.RotateFlip(RotateFlipType.Rotate180FlipNone);
+                        using (GraphicsPath rp = new GraphicsPath()) { RectangleF rr = new RectangleF((k % 8) * 100 + 2, (k / 8) * 100 + 2, 96, 96); float d = 28; rp.AddArc(rr.X, rr.Y, d, d, 180, 90); rp.AddArc(rr.Right - d, rr.Y, d, d, 270, 90); rp.AddArc(rr.Right - d, rr.Bottom - d, d, d, 0, 90); rp.AddArc(rr.X, rr.Bottom - d, d, d, 90, 90); rp.CloseFigure();
+                            Region old = sg.Clip; sg.SetClip(rp); sg.DrawImage(kb, rr); sg.Clip = old; } } } }
+                using (MemoryStream o = new MemoryStream()) { sheet.Save(o, ImageFormat.Png); faceSheet = o.ToArray(); faceSheetVer = v; } } } catch (Exception) { }
+            return faceSheet;
+        }
+    }
     static bool[] dirty = new bool[32]; static int[] frame = new int[32]; static DateTime[] nextFrame = new DateTime[32]; static bool[] pressedKey = new bool[32];
     static void Dirty(DAction a) { lock (pageLock) if (cur != null) for (int i = 0; i < 32; i++) if (cur.Keys[i] == a) dirty[i] = true; }
     static void Show(DProfile prof, DPage page) {
         if (page == null) return;
         DPage old; lock (pageLock) old = cur;
-        if (old != null) foreach (DAction a in old.Keys) if (a != null) SendTo(a, "willDisappear");
-        lock (pageLock) { cur = page; curProf = prof; for (int i = 0; i < 32; i++) { dirty[i] = true; frame[i] = 0; nextFrame[i] = DateTime.MinValue; } }
-        foreach (DAction a in page.Keys) if (a != null) { object st; lock (store) if (StoreSection("settings").TryGetValue(a.Context, out st) && st is Dictionary<string, object>) a.Settings = (Dictionary<string, object>)st; allCtx[a.Context] = a; }
-        HashSet<string> started = new HashSet<string>(); foreach (DAction a in page.Keys) if (a != null) { string pu = PluginOf(a); if (pu != null && started.Add(pu)) EnsurePlugin(pu); SendTo(a, "willAppear"); }
-        Log("show " + prof.Name + " / " + (page.Name ?? page.Id));
-        try { File.WriteAllText(Path.Combine(Root, "state", "deck-status.txt"), "profile=" + prof.Name + "\r\npage=" + (page.Name ?? page.Id) + "\r\nupdated=" + DateTime.Now.ToString("s") + "\r\n"); } catch (Exception) { }
+        // a key that fails to notify its plugin must never block navigation (Back/Home were stuck on the Hue "Classic" page)
+        if (old != null) foreach (DAction a in old.Keys) if (a != null) { try { SendTo(a, "willDisappear"); } catch (Exception e) { Log("willDisappear " + a.Uuid + ": " + e.Message); } }
+        lock (pageLock) { cur = page; curProf = prof ?? curProf ?? homeProf; for (int i = 0; i < 32; i++) { dirty[i] = true; frame[i] = 0; nextFrame[i] = DateTime.MinValue; } }
+        foreach (DAction a in page.Keys) if (a != null && a.Context != null) { try { object st; lock (store) if (StoreSection("settings").TryGetValue(a.Context, out st) && st is Dictionary<string, object>) a.Settings = (Dictionary<string, object>)st; allCtx[a.Context] = a; } catch (Exception e) { Log("settings " + a.Uuid + ": " + e.Message); } }
+        HashSet<string> started = new HashSet<string>(); foreach (DAction a in page.Keys) if (a != null) { try { string pu = PluginOf(a); if (pu != null && started.Add(pu)) EnsurePlugin(pu); SendTo(a, "willAppear"); } catch (Exception e) { Log("willAppear " + a.Uuid + ": " + e.Message); } }
+        { bool sv = false; foreach (DAction a in page.Keys) if (a != null && a.Uuid != null && (a.Uuid.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) >= 0 || a.Uuid.IndexOf("media", StringComparison.OrdinalIgnoreCase) >= 0)) { sv = true; break; } SpotifyNative.Visible = sv; }
+        DProfile shown = curProf; Log("show " + (shown != null ? shown.Name : "?") + " / " + (page.Name ?? page.Id));
+        try { File.WriteAllText(Path.Combine(Root, "state", "deck-status.txt"), "profile=" + (shown != null ? shown.Name : "?") + "\r\npage=" + (page.Name ?? page.Id) + "\r\nupdated=" + DateTime.Now.ToString("s") + "\r\n"); } catch (Exception) { }
+    }
+    // pages the operator disabled (state\deck-hidden-pages.txt, one page name per line); folder keys to them do nothing
+    static bool HiddenPage(DPage pg) {
+        try { string f = Path.Combine(Root, "state", "deck-hidden-pages.txt"); if (!File.Exists(f)) return false;
+              foreach (string l in File.ReadAllLines(f)) if (l.Trim() != "" && (string.Equals(l.Trim(), pg.Name, StringComparison.OrdinalIgnoreCase) || string.Equals(l.Trim(), pg.Id, StringComparison.OrdinalIgnoreCase))) { Log("folder to hidden page " + pg.Name + " ignored"); return true; } } catch (Exception) { }
+        return false;
+    }
+    // live Deck mirror for stream overlays (/deck.png): only rendered while an overlay asks for it; cached 700 ms
+    static byte[][] lastImg = new byte[32][]; static byte[] liveSheet; static DateTime liveSheetAt = DateTime.MinValue; static readonly object liveLock = new object();
+    public static byte[] LiveSheet() {
+        lock (liveLock) {
+            if (liveSheet != null && (DateTime.Now - liveSheetAt).TotalMilliseconds < 700) return liveSheet;
+            try { DPage dp; lock (pageLock) dp = cur; if (dp == null) return liveSheet;
+                using (Bitmap sheet = new Bitmap(8 * 100, 4 * 100)) { using (Graphics sg = Graphics.FromImage(sheet)) { sg.Clear(Color.FromArgb(0, 0, 0, 0));
+                    for (int k = 0; k < 32; k++) { byte[] jb = lastImg[k]; if (jb == null) continue; /* copy of what the device last got: no drawing on this thread */ using (MemoryStream ms = new MemoryStream(jb)) using (Bitmap kb = new Bitmap(ms)) { kb.RotateFlip(RotateFlipType.Rotate180FlipNone);
+                        using (GraphicsPath rp = new GraphicsPath()) { RectangleF rr = new RectangleF((k % 8) * 100 + 2, (k / 8) * 100 + 2, 96, 96); float d = 28; rp.AddArc(rr.X, rr.Y, d, d, 180, 90); rp.AddArc(rr.Right - d, rr.Y, d, d, 270, 90); rp.AddArc(rr.Right - d, rr.Bottom - d, d, d, 0, 90); rp.AddArc(rr.X, rr.Bottom - d, d, d, 90, 90); rp.CloseFigure();
+                            Region old = sg.Clip; sg.SetClip(rp); sg.DrawImage(kb, rr); sg.Clip = old; } } } }
+                    using (MemoryStream o = new MemoryStream()) { sheet.Save(o, ImageFormat.Png); liveSheet = o.ToArray(); liveSheetAt = DateTime.Now; } }
+            } catch (Exception) { }
+            return liveSheet;
+        }
     }
     static DPage PageByIndex(DProfile p, int idx1) { if (p.PageOrder.Count == 0) return null; int i = Math.Max(0, Math.Min(p.PageOrder.Count - 1, idx1 - 1)); DPage pg; return p.Pages.TryGetValue(p.PageOrder[i], out pg) ? pg : null; }
     static void Hotkey(Dictionary<string, object> s) {
@@ -592,9 +687,9 @@ static class DeckHost {
         if (StreamNative.Handles(a)) { if (down) { StreamNative.Run(a); lock (pageLock) for (int k = 0; k < 32; k++) dirty[k] = true; } return; }
         if (SpotifyNative.Handles(a)) { if (down) { SpotifyNative.Run(a); lock (pageLock) for (int k = 0; k < 32; k++) dirty[k] = true; } return; }
         if (HueNative.Handles(a)) { if (down) { HueNative.Run(a); Dirty(a); lock (pageLock) for (int k = 0; k < 32; k++) dirty[k] = true; } return; }
-        if (a.Uuid == "net.moosenet.folder") { if (down) { DPage pg; string pid = S(a.Settings, "page") ?? ""; if (curProf.Pages.TryGetValue(pid, out pg)) { folderStack.Push(cur); Show(curProf, pg); } } return; }
-        if (a.Uuid == "net.moosenet.back") { if (down) { if (folderStack.Count > 0) Show(curProf, folderStack.Pop()); else Show(curProf, First(curProf)); } return; }
-        if (a.Uuid == "net.moosenet.home") { if (down) { folderStack.Clear(); Show(curProf, First(curProf)); } return; }
+        if (a.Uuid == "net.moosenet.folder") { if (down) { DPage pg; string pid = S(a.Settings, "page") ?? ""; if ((curProf ?? homeProf).Pages.TryGetValue(pid, out pg) && !HiddenPage(pg)) { folderStack.Push(cur); Show(curProf, pg); } } return; }
+        if (a.Uuid == "net.moosenet.back") { if (down) { if (folderStack.Count > 0) Show(curProf, folderStack.Pop()); else Show(curProf ?? homeProf, First(curProf ?? homeProf)); } return; }
+        if (a.Uuid == "net.moosenet.home") { if (down) { folderStack.Clear(); Show(curProf ?? homeProf, First(curProf ?? homeProf)); } return; }
         if (a.Uuid == "net.moosenet.profile") { if (down) { DProfile p; string id = (S(a.Settings, "profile") ?? "").ToUpperInvariant(); if (profiles.TryGetValue(id, out p) || (p = profiles.Values.FirstOrDefault(x => string.Equals(x.Name, S(a.Settings, "name"), StringComparison.OrdinalIgnoreCase))) != null) { folderStack.Clear(); Show(p, First(p)); } } return; }
         if (DeckNative.Handles(a)) { if (down) { DeckNative.Run(a); lock (pageLock) for (int k = 0; k < 32; k++) dirty[k] = true; } return; }
         string u = a.Uuid;
@@ -739,6 +834,7 @@ static class DeckHost {
         string startName = args.SkipWhile(x => x != "--profile").Skip(1).FirstOrDefault() ?? "Home";
         DProfile home = profiles.Values.FirstOrDefault(p => string.Equals(p.Name, startName, StringComparison.OrdinalIgnoreCase)) ?? profiles.Values.FirstOrDefault();
         if (home == null) { Log("no profiles"); return 1; }
+        homeProf = home;   // fallback so Back/Home always work (a page shown without a profile left curProf null)
         Show(home, First(home));
         try { File.WriteAllLines(Path.Combine(Root, "state", "deck-profiles.txt"), profiles.Values.Select(pr => pr.Name).OrderBy(n => n).ToArray()); } catch (Exception) { }
         string lastPick = File.Exists(Path.Combine(Root, "state", "deck-profile.txt")) ? File.ReadAllText(Path.Combine(Root, "state", "deck-profile.txt")).Trim() : "";
@@ -746,10 +842,13 @@ static class DeckHost {
         DateTime flightCheck = DateTime.MinValue;
         string quit = Path.Combine(Root, "state", "deck-quit");
         while (true) {
-            if (File.Exists(quit)) { try { File.Delete(quit); } catch (Exception) { } break; }
+            if (File.Exists(quit)) { try { File.Delete(quit); } catch (Exception) { } StreamNative.TrayShutdown(); break; }
             if ((DateTime.Now - lastState).TotalSeconds > 1) {
                 lastState = DateTime.Now; EnsureAudioServer();
                 if (!force && Process.GetProcessesByName("StreamDeck").Length > 0) { Log("Elgato app started - handing the deck back"); break; }
+                if (StreamNative.DeckSheet == null) StreamNative.DeckSheet = LiveSheet;
+                if (StreamNative.DeckFace == null) StreamNative.DeckFace = FaceSheetNow;
+                if (StreamNative.DeckInfo == null) StreamNative.DeckInfo = () => DeckInfoNow(lastBri);
                 // debug: state\deck-dump -> state\deck-sheet.png (what each key shows, as the user sees it)
                 if (File.Exists(Path.Combine(Root, "state", "deck-dump"))) {
                     try { File.Delete(Path.Combine(Root, "state", "deck-dump")); DPage dp; lock (pageLock) dp = cur;
@@ -770,18 +869,27 @@ static class DeckHost {
                 try { string ct = Path.Combine(Root, "state", "stream-concorde"); if (File.Exists(ct)) { File.Delete(ct); ThreadPool.QueueUserWorkItem(delegate { StreamNative.BuildConcorde(); }); } } catch (Exception) { }
                 try { if ((DateTime.Now - flightCheck).TotalSeconds > 15) { flightCheck = DateTime.Now; string fx = Path.Combine(Root, "bin", "simconnect", "MooseNetFlight.exe");
                         string cx = Path.Combine(Root, "bin", "webview2", "MooseNetConstellation.exe");
-                        if (File.Exists(cx) && !File.Exists(Path.Combine(Root, "state", "constellation-off")) && Process.GetProcessesByName("MooseNetConstellation").Length == 0) { Process.Start(new ProcessStartInfo(cx) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(cx) }); Log("started MooseNetConstellation"); }
+                        if (File.Exists(cx) && !File.Exists(Path.Combine(Root, "state", "constellation-off")) && Process.GetProcessesByName("MooseNetConstellation").Length == 0) { Process.Start(new ProcessStartInfo(cx) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(cx) }); Log("started MooseNetConstellation"); }
                         if (File.Exists(fx) && !File.Exists(Path.Combine(Root, "state", "flight-off")) && Process.GetProcessesByName("MooseNetFlight").Length == 0) { Process.Start(new ProcessStartInfo(fx) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(fx) }); Log("started MooseNetFlight"); } } } catch (Exception e) { Log("flight link: " + e.Message); }
                 try { string vt = Path.Combine(Root, "state", "stream-vod"); if (File.Exists(vt)) { File.Delete(vt); ThreadPool.QueueUserWorkItem(delegate { StreamNative.SetupVodTrack(); }); } } catch (Exception) { }
                 try { string fc = Path.Combine(Root, "state", "stream-fixcam"); if (File.Exists(fc)) { File.Delete(fc); ThreadPool.QueueUserWorkItem(delegate { StreamNative.FixCameras(); }); } } catch (Exception) { }
                 try { string sb = Path.Combine(Root, "state", "stream-build"); if (File.Exists(sb)) { File.Delete(sb); ThreadPool.QueueUserWorkItem(delegate { StreamNative.Build(); }); } } catch (Exception) { }
                 try { string sl = Path.Combine(Root, "state", "spotify-link"); if (File.Exists(sl)) { File.Delete(sl); SpotifyNative.StartLink(); } } catch (Exception) { }
+                // one-shot: state\stream-optimize -> apply game-friendly Streamlabs source settings (result in logs\stream-build.log)
+                try { string so = Path.Combine(Root, "state", "stream-optimize"); if (File.Exists(so)) { File.Delete(so); System.Threading.ThreadPool.QueueUserWorkItem(delegate { Log("stream optimize: " + StreamNative.Optimize()); }); } } catch (Exception) { }
                 // page picked by name (state\deck-page.txt, one-shot): tray / tooling jump to e.g. "Music"
                 try { string pf = Path.Combine(Root, "state", "deck-page.txt"); if (File.Exists(pf)) { string wantPg = File.ReadAllText(pf).Trim(); File.Delete(pf);
                       DPage pg = curProf.Pages.Values.FirstOrDefault(x => string.Equals(x.Name, wantPg, StringComparison.OrdinalIgnoreCase)); if (pg != null) { folderStack.Clear(); if (pg != First(curProf)) folderStack.Push(First(curProf)); Show(curProf, pg); } } } catch (Exception) { }
                 bool night = File.Exists(Path.Combine(Node, "ops", "control", "OVERNIGHT"));
-                int bri = 80; try { foreach (string l in File.ReadAllLines(Path.Combine(Root, "state", "light.txt"))) { if (l.StartsWith("deck_brightness=")) int.TryParse(l.Substring(16), out bri); if (l.StartsWith("deck_canvas=")) canvasOn = l.Substring(12).Trim() != "0"; if (l.StartsWith("deck_fps=")) { int fp; if (int.TryParse(l.Substring(9).Trim(), out fp)) deckFps = Math.Max(1, Math.Min(30, fp)); } if (l.StartsWith("deck_shine=")) Shine = l.Substring(11).Trim() != "0"; } } catch (Exception) { }
-                int want = night ? 0 : (bri <= 0 ? 80 : bri); if (want != lastBri) { Brightness(want); lastBri = want; }
+                int bri = 80; try { foreach (string l in File.ReadAllLines(Path.Combine(Root, "state", "light.txt"))) { if (l.StartsWith("deck_brightness=")) int.TryParse(l.Substring(16), out bri); if (l.StartsWith("deck_canvas=")) canvasOn = l.Substring(12).Trim() != "0"; if (l.StartsWith("deck_fps=")) { int fp; if (int.TryParse(l.Substring(9).Trim(), out fp)) deckFps = Math.Max(1, Math.Min(30, fp)); } if (l.StartsWith("deck_shine=")) Shine = l.Substring(11).Trim() != "0"; } } catch (Exception) { } if (File.Exists(Path.Combine(Root, "state", "game-quiet.flag"))) canvasOn = false;   // game quiet: static keys, no canvas animation
+                int nightBri = 30; string nk = "normal";
+                try { foreach (string l in File.ReadAllLines(Path.Combine(Root, "state", "light.txt"))) { if (l.StartsWith("deck_night_brightness=")) int.TryParse(l.Substring(22), out nightBri); if (l.StartsWith("deck_night_keys=")) nk = l.Substring(16).Trim().ToLowerInvariant(); } } catch (Exception) { }
+                if (night != nightNow || nk != nightKeys) { nightNow = night; nightKeys = nk; lock (pageLock) for (int dk = 0; dk < 32; dk++) dirty[dk] = true; Log(night ? "overnight page on (" + nk + ")" : "overnight page off"); }
+                int want = night ? Math.Max(5, Math.Min(100, nightBri)) : (bri <= 0 ? 80 : bri);
+                if (want != lastBri || (DateTime.Now - nightBriAt).TotalSeconds > 30) {   // re-assert every 30 s: survives replug / USB wake
+                    if (Brightness(want)) { lastBri = want; nightBriAt = DateTime.Now; }
+                    else { lastBri = -1; try { hs.Dispose(); } catch (Exception) { } if (Open() && Brightness(want)) { lastBri = want; nightBriAt = DateTime.Now; lock (pageLock) for (int dk = 0; dk < 32; dk++) dirty[dk] = true; Log("deck reopened after a stale handle"); } }
+                }
                 // application monitoring for plugins (applicationDidLaunch / Terminate)
                 string fg = ""; try { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); fg = Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant() + ".exe"; } catch (Exception) { }
                 if (fg != lastFg) {
@@ -794,23 +902,31 @@ static class DeckHost {
             // render dirty + animated keys
             PullCanvas(); SpotifyNative.Poll(); HueNative.Poll(); HueNative.SyncTick(); StreamNative.Poll(); DateTime rs = DateTime.Now; int sentN = 0;
             DPage page; lock (pageLock) page = cur;
+            { bool[] fm = new bool[32]; for (int fk = 0; fk < 32; fk++) fm[fk] = page.Keys[fk] == null;
+              bool regionChanged = DeckGadget.SetPage(page.Id ?? page.Name, fm);
+              if (DeckGadget.Tick(Root, nightNow) || regionChanged) foreach (int gk in DeckGadget.Keys) dirty[gk] = true; }
             for (int k = 0; k < 32; k++) {
                 DAction a = page.Keys[k];
                 bool flashing = a != null && (DateTime.Now - a.Flash).TotalMilliseconds < 1300;
                 if (dirty[k] || flashing || (nextFrame[k] != DateTime.MinValue && DateTime.Now >= nextFrame[k])) {
-                    int d; byte[] img = Render(a, frame[k], pressedKey[k], out d, k); sentN++;
+                    int d = 0; byte[] img = nightNow ? NightKey(k, pressedKey[k]) : Render(a, frame[k], pressedKey[k], out d, k); sentN++; lastImg[k] = img;
                     try { SendImage(k, img); } catch (Exception e) { Log("hid: " + e.Message); Thread.Sleep(500); if (!Open()) return 1; }
                     dirty[k] = false; if (d > 0) { nextFrame[k] = DateTime.Now.AddMilliseconds(d); frame[k]++; } else nextFrame[k] = DateTime.MinValue;
                 }
             }
             if (sentN >= 16) { cvFrames++; cvMs += (DateTime.Now - rs).TotalMilliseconds; }
             if ((DateTime.Now - cvStat).TotalSeconds >= 60) { if (cvFrames > 0) Log(string.Format(System.Globalization.CultureInfo.InvariantCulture, "canvas: {0:0.0} fps, {1:0.0} ms per full frame (target {2})", cvFrames / 60.0, cvMs / cvFrames, deckFps)); cvFrames = 0; cvMs = 0; cvStat = DateTime.Now; }
+            FaceTick(page);
+            VirtualPress(page);
             // input
             try {
                 int n = hs.Read(input);
                 if (n > 4 && input[0] == 0x01) for (int k = 0; k < 32 && 4 + k < n; k++) {
                     bool down = input[4 + k] != 0; DAction a = page.Keys[k];
-                    if (down != pressedKey[k]) { pressedKey[k] = down; dirty[k] = true; if (a != null) { DAction aa = a; bool dd = down; ThreadPool.QueueUserWorkItem(delegate { try { Run(aa, dd, false); } catch (Exception e) { Log("run " + aa.Uuid + ": " + e.Message); } }); } }
+                    if (down != pressedKey[k] && nightNow) { pressedKey[k] = down; dirty[k] = true; int nkind = NightKeyAt(k);
+                        if (down && nkind != 0) { DeckNative.TrayCmdPublic(nkind == 1 ? "normal" : "highpower"); Log("overnight page: " + (nkind == 1 ? "normal" : "high power") + " pressed"); }
+                        continue; }
+                    if (down != pressedKey[k]) { pressedKey[k] = down; dirty[k] = true; if (a != null) { DAction aa = a; bool dd = down; ThreadPool.QueueUserWorkItem(delegate { try { Run(aa, dd, false); } catch (Exception e) { Log("run " + aa.Uuid + ": " + e.Message + " @ " + (e.StackTrace ?? "").Split('\n')[0].Trim()); } }); } }
                 }
             } catch (TimeoutException) { } catch (Exception e) { Log("read: " + e.Message); Thread.Sleep(500); if (!Open()) break; }
         }

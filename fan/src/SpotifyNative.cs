@@ -54,7 +54,7 @@ static class SpotifyNative {
         byte[] b = body == null ? (method == "GET" || method == "DELETE" && body == null ? null : new byte[0]) : Encoding.UTF8.GetBytes(body);
         if (b != null) { r.ContentType = contentType ?? "application/json"; r.ContentLength = b.Length; if (b.Length > 0) using (Stream s = r.GetRequestStream()) s.Write(b, 0, b.Length); }
         try { using (HttpWebResponse w = (HttpWebResponse)r.GetResponse()) using (StreamReader sr = new StreamReader(w.GetResponseStream())) return ((int)w.StatusCode) + " " + sr.ReadToEnd(); }
-        catch (WebException e) { HttpWebResponse w = e.Response as HttpWebResponse; if (w == null) throw; using (StreamReader sr = new StreamReader(w.GetResponseStream())) return ((int)w.StatusCode) + " " + sr.ReadToEnd(); }
+        catch (WebException e) { HttpWebResponse w = e.Response as HttpWebResponse; if (w == null) throw; if ((int)w.StatusCode == 429) { int ra; lastRetryAfter = int.TryParse(w.Headers["Retry-After"], out ra) ? ra : 60; } using (StreamReader sr = new StreamReader(w.GetResponseStream())) return ((int)w.StatusCode) + " " + sr.ReadToEnd(); }
     }
     static string Form(params string[] kv) { StringBuilder sb = new StringBuilder(); for (int i = 0; i + 1 < kv.Length; i += 2) { if (sb.Length > 0) sb.Append('&'); sb.Append(kv[i]).Append('=').Append(Uri.EscapeDataString(kv[i + 1])); } return sb.ToString(); }
     static bool TakeTokens(string resp) {
@@ -110,7 +110,13 @@ static class SpotifyNative {
         }) { IsBackground = true }.Start();
     }
     // ---------------- api helpers ----------------
-    static string Api(string method, string path, string body) { string t = Token(); if (t == null) return "401 not linked"; return Http(method, path.StartsWith("http") ? path : "https://api.spotify.com/v1/" + path, body, "application/json", t); }
+    static DateTime blockedUntil = DateTime.MinValue; static int lastRetryAfter;
+    static string Api(string method, string path, string body) {
+        if (DateTime.Now < blockedUntil) return "429 backing off until " + blockedUntil.ToString("HH:mm:ss");
+        string t = Token(); if (t == null) return "401 not linked";
+        string r = Http(method, path.StartsWith("http") ? path : "https://api.spotify.com/v1/" + path, body, "application/json", t);
+        if (r.StartsWith("429")) { int wait = Math.Max(30, Math.Min(43200, lastRetryAfter)); blockedUntil = DateTime.Now.AddSeconds(wait); Status = "Spotify rate limit: paused " + wait + " s"; SLog("429 on " + method + " " + path + ": Retry-After " + lastRetryAfter + " s, pausing " + wait + " s"); }
+        return r; }
     static Dictionary<string, object> J(string resp) { int sp = resp.IndexOf(' '); return resp.StartsWith("2") && sp > 0 && resp.Length > sp + 1 ? Js.Deserialize<Dictionary<string, object>>(resp.Substring(sp + 1)) : null; }
     static object P(object o, params string[] path) { foreach (string k in path) { Dictionary<string, object> d = o as Dictionary<string, object>; if (d == null || !d.ContainsKey(k)) return null; o = d[k]; } return o; }
     static string Str(object o, params string[] path) { object v = P(o, path); return v == null ? "" : Convert.ToString(v); }
@@ -118,11 +124,13 @@ static class SpotifyNative {
     static string ImgOf(object o) { System.Collections.ArrayList im = Arr(o, "images"); if (im.Count == 0) im = Arr(o, "album", "images"); if (im.Count == 0) return ""; return Str(im[Math.Min(1, im.Count - 1)], "url"); }
     static string DeviceId() {
         try { Dictionary<string, object> d = J(Api("GET", "me/player/devices", null)); if (d == null) return null; string best = null;
+            SLog("devices: " + string.Join(", ", Arr(d, "devices").Cast<object>().Select(o => Str(o, "name") + "/" + Str(o, "type") + (Convert.ToBoolean(P(o, "is_active")) ? "*" : "")).ToArray()) + (Arr(d, "devices").Count == 0 ? "(none)" : ""));
             foreach (object o in Arr(d, "devices")) { string id = Str(o, "id"); if (Convert.ToBoolean(P(o, "is_active"))) return id; if (Str(o, "type") == "Computer" || best == null) best = id; } return best; } catch (Exception) { return null; }
     }
     static string WithDevice(string method, string path, string body) {
         string r = Api(method, path, body);
-        if (r.StartsWith("404")) { string dev = DeviceId(); if (dev != null) r = Api(method, path + (path.Contains("?") ? "&" : "?") + "device_id=" + dev, body); }
+        if (r.StartsWith("404")) { string dev = DeviceId(); if (dev != null) r = Api(method, path + (path.Contains("?") ? "&" : "?") + "device_id=" + dev, body); else SLog(method + " " + path + " -> 404 and no Spotify device found"); }
+        if (!r.StartsWith("2")) { SLog(method + " " + path + " -> " + Clip(r)); Status = "Spotify: " + Clip(r, 60); }
         return r;
     }
     static string PlayContext(string uri) { return WithDevice("PUT", "me/player/play", "{\"context_uri\":\"" + uri + "\"}"); }
@@ -130,8 +138,33 @@ static class SpotifyNative {
 
     // ---------------- library (every 10 min) + search ----------------
     static DateTime libAt = DateTime.MinValue; static volatile bool libBusy;
+    // ---- API budget (2026-12-09: Spotify locked the app ~8 h for QUOTA_EXCEEDED) ----
+    // Library 6 h, searches 7 days, both persisted to state\spotify-cache.json so restarts cost nothing.
+    // Poll: 8 s on a Spotify page while playing, 20 s on a Spotify page, 60 s off-page while playing, 5 min idle. Any key press polls at once.
+    const double LibraryHours = 6, SearchHours = 168;
+    public static volatile bool Visible;
+    static double PollEvery() { return Visible ? (Playing ? 8 : 20) : (Playing ? 60 : 300); }
+    static string CacheFile { get { return Path.Combine(FanRoot, "state", "spotify-cache.json"); } }
+    static bool cacheLoaded; static readonly object cacheLock = new object();
+    public class CacheDoc { public List<Item> Mine, Followed, TopArtists, Recent; public string UserId; public DateTime LibAt; public Dictionary<string, List<Item>> Search; public Dictionary<string, DateTime> SearchAt; }
+    static void LoadCache() {
+        if (cacheLoaded) return; cacheLoaded = true;
+        try { if (!File.Exists(CacheFile)) return; CacheDoc c = Js.Deserialize<CacheDoc>(File.ReadAllText(CacheFile));
+            if (c == null) return; if (c.Mine != null) Mine = c.Mine; if (c.Followed != null) Followed = c.Followed; if (c.TopArtists != null) TopArtists = c.TopArtists; if (c.Recent != null) Recent = c.Recent;
+            if (!string.IsNullOrEmpty(c.UserId)) userId = c.UserId; libAt = c.LibAt.ToLocalTime();
+            if (c.Search != null && c.SearchAt != null) foreach (var kv in c.Search) { DateTime t; if (c.SearchAt.TryGetValue(kv.Key, out t)) { searchCache[kv.Key] = kv.Value; searchAt[kv.Key] = t.ToLocalTime(); } }
+            SLog("cache loaded: " + Mine.Count + " mine, " + searchCache.Count + " searches, library age " + Math.Round((DateTime.Now - libAt).TotalHours, 1) + " h");
+        } catch (Exception e) { SLog("cache load failed: " + e.Message); }
+    }
+    static void SaveCache() {
+        try { lock (cacheLock) { CacheDoc c = new CacheDoc { Mine = Mine, Followed = Followed, TopArtists = TopArtists, Recent = Recent, UserId = userId, LibAt = libAt.ToUniversalTime(),
+                Search = new Dictionary<string, List<Item>>(searchCache), SearchAt = searchAt.Where(kv => searchCache.ContainsKey(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value.ToUniversalTime()) };
+            string tmp = CacheFile + ".tmp"; File.WriteAllText(tmp, Js.Serialize(c)); if (File.Exists(CacheFile)) File.Delete(CacheFile); File.Move(tmp, CacheFile); } }
+        catch (Exception e) { SLog("cache save failed: " + e.Message); }
+    }
     static void LoadLibrary() {
-        if (libBusy || (DateTime.Now - libAt).TotalMinutes < 10) return; libBusy = true; libAt = DateTime.Now;
+        LoadCache();
+        if (libBusy || (DateTime.Now - libAt).TotalHours < LibraryHours) return; libBusy = true; libAt = DateTime.Now;
         ThreadPool.QueueUserWorkItem(delegate {
             try {
                 Dictionary<string, object> me = J(Api("GET", "me", null)); if (me != null) userId = Str(me, "id");
@@ -140,6 +173,7 @@ static class SpotifyNative {
                     foreach (object o in Arr(d, "items")) { if (o == null) continue; Item it = new Item { Name = Str(o, "name"), Uri = Str(o, "uri"), Owner = Str(o, "owner", "id"), Image = ImgOf(o), Sub = Str(o, "tracks", "total") + " tracks" };
                         if (it.Owner == userId) mine.Add(it); else fol.Add(it); }
                     next = Str(d, "next"); }
+                if (mine.Count == 0 && fol.Count == 0) { libAt = DateTime.Now.AddHours(-LibraryHours).AddMinutes(15); Status = "library: Spotify unavailable, keeping cached lists"; return; }   // blocked/offline: keep what we have, retry in 15 min
                 Mine = mine; Followed = fol;
                 Dictionary<string, object> ta = J(Api("GET", "me/top/artists?limit=24&time_range=medium_term", null));
                 if (ta != null) TopArtists = Arr(ta, "items").Cast<object>().Select(o => new Item { Name = Str(o, "name"), Uri = Str(o, "uri"), Image = ImgOf(o), Sub = "artist radio" }).ToList();
@@ -149,17 +183,18 @@ static class SpotifyNative {
                         Item it = Mine.Concat(Followed).FirstOrDefault(x => x.Uri == key); if (it == null) it = new Item { Name = cu.Contains(":playlist:") ? "Playlist" : Str(o, "track", "album", "name"), Uri = key, Image = ImgOf(P(o, "track")), Sub = Str(Arr(o, "track", "artists").Cast<object>().FirstOrDefault(), "name") };
                         rec.Add(it); }
                     Recent = rec; }
-                Status = "library: " + Mine.Count + " mine, " + Followed.Count + " followed";
+                Status = "library: " + Mine.Count + " mine, " + Followed.Count + " followed"; SaveCache(); SLog("library refreshed (" + Mine.Count + " mine, " + Followed.Count + " followed); next in " + LibraryHours + " h");
             } catch (Exception e) { Status = "library: " + e.Message; } finally { libBusy = false; }
         });
     }
     static void SLog(string m) { try { File.AppendAllText(Path.Combine(FanRoot, "logs", "spotify.log"), DateTime.Now.ToString("s") + " " + m + "\r\n"); } catch (Exception) { } }
     public static List<Item> Search(string q) {
-        List<Item> l; DateTime at; if (searchCache.TryGetValue(q, out l) && searchAt.TryGetValue(q, out at) && (DateTime.Now - at).TotalHours < 24) return l;
+        LoadCache();
+        List<Item> l; DateTime at; if (searchCache.TryGetValue(q, out l) && searchAt.TryGetValue(q, out at) && (DateTime.Now - at).TotalHours < SearchHours) return l;
         if (searchAt.TryGetValue(q, out at) && (DateTime.Now - at).TotalSeconds < 60) return l ?? new List<Item>(); searchAt[q] = DateTime.Now;
         ThreadPool.QueueUserWorkItem(delegate {
             try { string raw = Api("GET", "search?type=playlist&limit=10&q=" + Uri.EscapeDataString(q), null); Dictionary<string, object> d = J(raw); if (d == null) { SLog("search \"" + q + "\" -> " + (raw == null ? "null" : raw.Length > 160 ? raw.Substring(0, 160) : raw)); return; }
-                searchCache[q] = Arr(d, "playlists", "items").Cast<object>().Where(o => o != null).Select(o => new Item { Name = Str(o, "name"), Uri = Str(o, "uri"), Owner = Str(o, "owner", "display_name"), Image = ImgOf(o), Sub = Str(o, "owner", "display_name") }).ToList(); searchAt[q] = DateTime.Now; SLog("search \"" + q + "\" -> " + searchCache[q].Count); } catch (Exception e) { SLog("search \"" + q + "\" error " + e.Message); }
+                searchCache[q] = Arr(d, "playlists", "items").Cast<object>().Where(o => o != null).Select(o => new Item { Name = Str(o, "name"), Uri = Str(o, "uri"), Owner = Str(o, "owner", "display_name"), Image = ImgOf(o), Sub = Str(o, "owner", "display_name") }).ToList(); searchAt[q] = DateTime.Now; SaveCache(); SLog("search \"" + q + "\" -> " + searchCache[q].Count); } catch (Exception e) { SLog("search \"" + q + "\" error " + e.Message); }
         });
         return l ?? new List<Item>();
     }
@@ -181,15 +216,18 @@ static class SpotifyNative {
 
     // ---------------- run ----------------
     static string Set(DAction a, string k, string d) { object v; return a.Settings != null && a.Settings.TryGetValue(k, out v) && v != null ? Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) : d; }
+    // Fallback when the Web API refuses (rate limit / no device): Windows media keys drive the Spotify desktop app directly.
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    static void MediaKey(byte vk) { try { keybd_event(vk, 0, 1, UIntPtr.Zero); keybd_event(vk, 0, 3, UIntPtr.Zero); SLog("media key 0x" + vk.ToString("X2") + " (API unavailable)"); } catch (Exception) { } }
     public static void Run(DAction a) {
         if (!Linked || (NeedsRelink && a.Uuid == "net.moosenet.spotify" && Set(a, "op", "") == "relink")) { StartLink(); return; }
         string op = a.Uuid == "net.moosenet.spotify" ? Set(a, "op", "now") : a.Uuid == "net.moosenet.spotify.now" ? "now" : a.Uuid.Replace("com.barraider.spotify", "br-");
         string r = "";
         try {
             switch (op) {
-                case "now": case "play": case "br-playpause": r = WithDevice("PUT", Playing ? "me/player/pause" : "me/player/play", null); Playing = !Playing; break;
-                case "next": case "br-next": r = WithDevice("POST", "me/player/next", null); break;
-                case "prev": case "br-previous": case "br-prev": r = WithDevice("POST", "me/player/previous", null); break;
+                case "now": case "play": case "br-playpause": r = WithDevice("PUT", Playing ? "me/player/pause" : "me/player/play", null); if (!r.StartsWith("2")) MediaKey(0xB3); Playing = !Playing; break;
+                case "next": case "br-next": r = WithDevice("POST", "me/player/next", null); if (!r.StartsWith("2")) MediaKey(0xB0); break;
+                case "prev": case "br-previous": case "br-prev": r = WithDevice("POST", "me/player/previous", null); if (!r.StartsWith("2")) MediaKey(0xB1); break;
                 case "seekback": case "seekfwd": { int pos = Math.Max(0, Pos() + (op == "seekfwd" ? 15000 : -15000)); r = WithDevice("PUT", "me/player/seek?position_ms=" + pos, null); ProgressMs = pos; ProgressAt = DateTime.Now; break; }
                 case "volup": case "voldown": case "br-volup": case "br-voldown": {
                     int step = int.Parse(Set(a, "volumeStep", Set(a, "step", "8"))); int vol = Math.Max(0, Math.Min(100, (Volume < 0 ? 50 : Volume) + (op.EndsWith("up") ? step : -step)));
@@ -218,6 +256,17 @@ static class SpotifyNative {
                     else { SleepAt = DateTime.Now.AddMinutes(min); SleepLights = Set(a, "lights", "0") == "1"; if (SleepLights) HueNative.RunRoutine("winddown"); Status = "sleep in " + min + " min"; } r = "200"; break; }
                 case "relink": StartLink(); return;
                 case "safe": SafeMode = !SafeMode; r = "200"; break;
+                case "mypick": {   // random pick from the user's own playlists by name (names "A|B|C", optional uris "spotify:playlist:x|...")
+                    Func<string, string> norm = x => new string((x ?? "").ToLowerInvariant().Where(ch => char.IsLetterOrDigit(ch)).ToArray());
+                    HashSet<string> want = new HashSet<string>(Set(a, "names", "").Split('|').Select(norm).Where(x => x != ""));
+                    List<string> uris = Set(a, "uris", "").Split('|').Where(x => x.StartsWith("spotify:")).ToList();
+                    foreach (Item it in ListOf("mine").Concat(ListOf("followed"))) if (want.Contains(norm(it.Name)) && !uris.Contains(it.Uri)) uris.Add(it.Uri);
+                    if (uris.Count == 0) { Status = "none of those playlists found"; r = "404"; break; }
+                    string pickU = uris[new Random().Next(uris.Count)]; r = PlayContext(pickU);
+                    if (r.StartsWith("2")) { Playing = true; Api("PUT", "me/player/shuffle?state=true", null); }
+                    else { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(pickU) { UseShellExecute = true }); } catch (Exception) { } Status = "Spotify API paused - opened the playlist, press play"; }
+                    SLog("mypick -> " + pickU + " (" + r + ")");
+                    string sc = Set(a, "scene", ""); if (sc != "") SetLight("scene", sc); string hue = Set(a, "hue", ""); if (hue != "") HueNative.Mood(Set(a, "huetarget", "all"), hue); break; }
                 case "safeplay": { List<Item> l = ListOf("search:" + Set(a, "q", "StreamBeats lofi")); if (l.Count == 0) { Thread.Sleep(1500); l = ListOf("search:" + Set(a, "q", "StreamBeats lofi")); }
                     Item pick = l.FirstOrDefault(x => (x.Name + " " + x.Owner).ToLowerInvariant().Contains("streambeats")) ?? l.FirstOrDefault(); if (pick != null) { r = PlayContext(pick.Uri); Playing = true; }
                     string sc = Set(a, "scene", ""); if (sc != "") SetLight("scene", sc); break; }
@@ -255,16 +304,18 @@ static class SpotifyNative {
     }
 
     // ---------------- poll (from the deck loop; network on a worker, every 2.5 s) ----------------
-    static DateTime pollAt = DateTime.MinValue; static volatile bool polling;
+    static DateTime pollAt = DateTime.MinValue, pollErrAt = DateTime.MinValue; static volatile bool polling;
+    static string Clip(string r, int n = 200) { if (r == null) return "(null)"; r = r.Replace("\r", " ").Replace("\n", " "); return r.Length > n ? r.Substring(0, n) : r; }
     public static void Poll() {
         if (!Linked) return;
         if (SleepAt != DateTime.MaxValue && DateTime.Now >= SleepAt) { SleepAt = DateTime.MaxValue; ThreadPool.QueueUserWorkItem(delegate { try { WithDevice("PUT", "me/player/pause", null); } catch (Exception) { } }); Playing = false; }
         LoadLibrary();
-        if (polling || (DateTime.Now - pollAt).TotalSeconds < 2.5) return; pollAt = DateTime.Now; polling = true;
+        if (polling || (DateTime.Now - pollAt).TotalSeconds < PollEvery()) return; pollAt = DateTime.Now; polling = true;
         ThreadPool.QueueUserWorkItem(delegate {
             try {
                 string resp = Api("GET", "me/player?additional_types=episode", null);
                 if (resp.StartsWith("204")) { Playing = false; Track = ""; DeviceName = ""; return; }
+                if (!resp.StartsWith("2") && (DateTime.Now - pollErrAt).TotalSeconds > 60) { pollErrAt = DateTime.Now; SLog("poll me/player -> " + Clip(resp)); }
                 Dictionary<string, object> d = J(resp); if (d == null) return;
                 Playing = Convert.ToBoolean(P(d, "is_playing")); Shuffle = Convert.ToBoolean(P(d, "shuffle_state") ?? false); Repeat = Str(d, "repeat_state"); if (Repeat == "") Repeat = "off";
                 DeviceName = Str(d, "device", "name"); object vp = P(d, "device", "volume_percent"); Volume = vp == null ? -1 : Convert.ToInt32(vp);
@@ -278,7 +329,7 @@ static class SpotifyNative {
                     if (url != "" && url != artFor) { artFor = url; using (WebClient wc = new WebClient()) using (MemoryStream ms = new MemoryStream(wc.DownloadData(url))) using (Bitmap b = new Bitmap(ms)) {
                             Bitmap ob = ArtBig, os = Art; ArtBig = new Bitmap(b, 384, 384); Art = new Bitmap(b, 144, 144); ArtPal = Palette(Art); if (ob != null) ob.Dispose(); if (os != null) os.Dispose();
                             if (AlbumLights) WritePalette(); } }
-                    if (changed && TrackUri.StartsWith("spotify:track:")) {
+                    if (changed && Visible && TrackUri.StartsWith("spotify:track:")) {
                         Dictionary<string, object> lk = null; string lr = Api("GET", "me/tracks/contains?ids=" + TrackUri.Substring(14), null);
                         if (lr.StartsWith("200")) Liked = lr.Substring(4).Trim().StartsWith("[true");
                         Dictionary<string, object> q = J(Api("GET", "me/player/queue", null)); object nx = Arr(q, "queue").Cast<object>().FirstOrDefault();

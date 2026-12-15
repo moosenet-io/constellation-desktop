@@ -1,4 +1,4 @@
-# Uninstall the apps MooseNet has replaced (Peter asked 2026-12-06 16:01 PT). Deck runtime copied to B:\MooseNet\fan\deck-runtime first.
+# Uninstall the apps MooseNet has replaced (operator asked 2026-12-06 16:01 PT). Deck runtime copied to B:\MooseNet\fan\deck-runtime first.
 $log = 'B:\MooseNet\node\ops\logs\s50-uninstall.log'; Start-Transcript -Path $log -Force | Out-Null
 function Un($name, $file, $argl, $wait) {
   "== $name"; try { $p = Start-Process -FilePath $file -ArgumentList $argl -PassThru -WindowStyle Hidden

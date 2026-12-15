@@ -5,3 +5,4 @@ msfs     | Flight sim night with Captain Moose | Microsoft Flight Simulator 2024
 factorio | Factorio - the factory must grow | Factorio
 rimworld | RimWorld - colony stories with Captain Moose | RimWorld
 chatting | Just chatting with Captain Moose | Just Chatting
+battlefield | Battlefield 6 with Captain Moose | Battlefield 6

@@ -1,0 +1,116 @@
+<!doctype html><script src="aperture-idle.js"></script><meta charset=utf-8><title>MooseNet Core</title><div id=arm aria-hidden=true><i></i></div><section id=conn aria-label="Alerts and notifications"><h4>ALERTS · NOTIFICATIONS <b id=cnum></b></h4><div id=clist></div><div id=cch></div></section><div id=lnk aria-hidden=true style="left:0;top:0;right:0;bottom:0;border-width:2px 0 0 2px;border-top-left-radius:16px"></div><div id=port aria-hidden=true><span>DOCK</span></div>
+<!-- The Core (2026-12-09 23:10, options 1+3): replaces the old system widget. A living star-cluster core whose three rings follow
+     what you are doing (game / build / live / idle), and a Now card under it with the instruments for that moment.
+     Hovering it opens the dashboard stack. Data: /constellation/pc.json (1.5 s), /live.json (3 s), /constellation.json (10 s). -->
+<style>
+:root{--ink:#f5f3ff;--mute:#cdc5de;--dim:#cdc5de}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#0b0a1a;color:var(--ink);font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
+body{background:radial-gradient(260px 260px at 50% 30%,#21174a 0%,#0b0a1a 75%)}
+#arm{position:absolute;right:0;top:0;width:44px;border-radius:14px 0 0 0;background:linear-gradient(180deg,rgba(42,28,85,.95),rgba(22,19,48,.92));box-shadow:inset 1px 0 0 rgba(255,255,255,.07);display:none}
+#arm:before{content:"";position:absolute;left:10px;right:0;top:0;height:3px;border-radius:2px 0 0 2px;background:#2be7df;box-shadow:0 0 12px #2be7df}
+#arm i{position:absolute;left:50%;transform:translateX(-50%);width:4px;border-radius:2px;background:linear-gradient(180deg,#2be7df,rgba(147,75,255,.4));top:14px;bottom:14px;opacity:.55}
+#arm.bump:before{animation:bp .6s ease-out}@keyframes bp{0%{box-shadow:0 0 34px 8px #2be7df}100%{box-shadow:0 0 12px #2be7df}}
+#conn{position:absolute;left:8px;right:8px;top:8px;display:none;flex-direction:column;gap:3px;padding:8px 10px;border-radius:14px;background:rgba(22,19,48,.86);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);overflow:hidden}
+#conn .al{display:flex;gap:6px;font:600 9px "Segoe UI";color:#e9e5ff;padding:2px 0;border-bottom:1px solid rgba(255,255,255,.05);white-space:nowrap}#conn .al b{color:#ffb3bc;font-weight:700;flex:none}#conn .al span{overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
+#clist{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#ff5a6a80 transparent}#cch{display:flex;flex-wrap:wrap;gap:3px;border-top:1px solid rgba(255,255,255,.06);padding-top:4px}#cch span{font:700 8.5px "Segoe UI";padding:2px 5px;border-radius:6px;background:rgba(255,255,255,.05);color:var(--dim)}#cch span.n{color:#dffffd;background:rgba(43,231,223,.14)}
+#conn .ok{font:600 9px "Segoe UI";color:#37e08a}#conn .ch{display:flex;justify-content:space-between;font:600 9px "Segoe UI";color:var(--mute);padding:1px 0}#conn .ch b{color:var(--ink)}#conn .ch.z b{color:var(--dim)}
+#port{position:absolute;right:0;width:30px;height:56px;display:none;border-radius:22px 0 0 0;background:linear-gradient(180deg,rgba(42,28,85,.97),rgba(22,19,48,.97));box-shadow:inset 1px 1px 0 rgba(255,255,255,.08)}
+/* operator 16:26 PT: the port is a stub of dock material sharing the dock's top edge; the dock's bridge meets it */
+#port span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(90deg);font:800 7px "Segoe UI";letter-spacing:.2em;color:rgba(223,255,253,.55)}
+#port.bump{animation:pb .6s ease-out}@keyframes pb{0%{box-shadow:inset 1px 1px 0 #2be7df,0 0 24px 4px rgba(43,231,223,.6)}100%{}}
+#stage{position:absolute;left:0;top:0;width:232px;height:392px;transform-origin:0 0}
+canvas{position:absolute;left:0;top:0}
+.kl{position:absolute;left:8px;top:8px;width:216px;height:216px;pointer-events:none;transition:opacity .8s}
+.spinslow{animation:sp 60s linear infinite}.spinrev{animation:sp 40s linear infinite reverse;opacity:.7}@keyframes sp{to{transform:rotate(360deg)}}
+#rings{position:absolute;left:0;top:0}
+.now{position:absolute;left:8px;right:8px;top:236px;bottom:8px;border-radius:14px;background:rgba(22,19,48,.82);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+h4{font:700 8.5px "Segoe UI";letter-spacing:.16em;color:var(--dim);text-transform:uppercase;display:flex;justify-content:space-between;white-space:nowrap}
+h4 b{color:var(--mute);letter-spacing:.04em;text-transform:none}
+.kv{display:flex;justify-content:space-between;font:600 9.5px "Segoe UI";color:var(--mute);white-space:nowrap}.kv b{color:var(--ink)}
+.bar{height:5px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden}.bar i{display:block;height:100%;border-radius:3px;transition:width 1s}
+.modes{display:flex;gap:3px;margin-top:auto}.modes button{flex:1;font:700 7.5px "Segoe UI";letter-spacing:.06em;padding:3px 0;border-radius:6px;border:0;background:rgba(255,255,255,.05);color:var(--mute);cursor:pointer}
+.modes button.on{background:rgba(43,231,223,.16);color:#dffffd;box-shadow:inset 0 0 0 1px rgba(43,231,223,.6)}
+.big{font:800 20px "Segoe UI";line-height:1}
+.tiny{font:600 8px "Segoe UI";color:var(--dim)}
+.tip{position:absolute;right:6px;top:26px;width:206px;max-height:300px;overflow:hidden;z-index:9;padding:6px 8px;border-radius:9px;background:rgba(18,14,40,.97);box-shadow:inset 0 0 0 1px rgba(255,90,106,.55),0 6px 18px rgba(0,0,0,.5);font:600 8.5px 'Segoe UI';color:#e9e5ff;display:none}.tip b{color:#ff8a96}.tip div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 0}.alert:hover+.tip,.tip:hover{display:block}
+.alert{cursor:default;position:absolute;right:10px;top:8px;font:800 9px "Segoe UI";padding:2px 6px;border-radius:8px;background:rgba(255,90,106,.2);color:#ffb3bc;box-shadow:inset 0 0 0 1px rgba(255,90,106,.7);display:none}
+.label{position:absolute;left:0;right:0;top:196px;text-align:center;font:800 9px "Segoe UI";letter-spacing:.3em}
+#lnk{position:fixed;pointer-events:none;opacity:0;transition:opacity .45s ease .15s;box-sizing:border-box;border-color:#2be7df;border-style:solid;filter:drop-shadow(0 0 6px rgba(43,231,223,.75))}#lnk.on{opacity:1}</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-portrait.css">
+<div id=stage class=sm><img id=kglow class=kl alt=""><img id=ktrack class="kl spinslow" alt=""><canvas id=cv width=464 height=464 style="width:232px;height:232px"></canvas><img id=kspark class="kl spinrev" alt=""><svg id=rings width=232 height=232></svg><div id=alert class=alert></div><div id=alerttip class=tip></div><div id=label class=label></div><div class=now id=now></div></div>
+<link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="core"></script>
+<script src="aperture-ui.js"></script><script src="aperture-portrait.js"></script><script src="smooth.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),Q=new URLSearchParams(location.search),SAMPLE=Q.get('sample')==='1';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=(v,d=0)=>v==null||isNaN(+v)?'–':(+v).toFixed(d);const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+let PC={},LV={},D={sections:{},local:{}},pin='auto';try{pin=localStorage.getItem('core-mode')||'auto'}catch(e){}
+const MODES={game:{c:'#f06acf',l:'GAMING'},build:{c:'#f6c75f',l:'BUILDING'},live:{c:'#ff5a6a',l:'LIVE'},idle:{c:'#2be7df',l:'CONSTELLATION'}};
+function autoMode(){const t=(D.local||{}).tray||{},s=(LV.session||{}),door=((D.sections||{}).terminus||{}).door||{};
+ if(s.live)return'live';if(t.game==='1'||PC.fan_mode==='game')return'game';if((door.running||0)>0||(door.queued||0)>0)return'build';return'idle'}
+const mode=()=>pin==='auto'?autoMode():pin;
+// ---------- the core: a wireframe star cluster, alive; speed and size follow load ----------
+const cv=$('cv'),g=cv.getContext('2d');const N=34,P=[];for(let i=0;i<N;i++){const u=Math.random()*2-1,a=Math.random()*Math.PI*2,r=Math.cbrt(Math.random());P.push([Math.sqrt(1-u*u)*Math.cos(a)*r,Math.sqrt(1-u*u)*Math.sin(a)*r,u*r,Math.random()])}
+let rot=0,pulse=0;
+let corePending=false,coreLast=0;
+function coreRequest(){if(!corePending&&!document.hidden){corePending=true;ApertureUI.requestFrame(frame)}}
+function frame(now){corePending=false;if(document.hidden)return;if(!ApertureUI.due(now)){coreRequest();return}const started=performance.now(),dt=coreLast?Math.min(100,now-coreLast):1000/60;coreLast=now;const m=MODES[mode()],load=clamp(((+PC.cpu_pct||0)+(+PC.gpu_pct||0))/160);if(ApertureUI.quality!=='low'){rot+=(0.004+load*0.02)*dt*60/1000;pulse+=(0.03+load*0.05)*dt*60/1000;}
+ g.clearRect(0,0,464,464);const cx=232,cy=232,R=62+6*Math.sin(pulse);const pts=P.map(p=>{const x=p[0]*Math.cos(rot)-p[2]*Math.sin(rot),z=p[0]*Math.sin(rot)+p[2]*Math.cos(rot),y=p[1]*Math.cos(rot*.6)-z*Math.sin(rot*.6),z2=p[1]*Math.sin(rot*.6)+z*Math.cos(rot*.6);const s=1/(1.8-z2*.5);return[cx+x*R*2*s,cy+y*R*2*s,z2,p[3]]});
+ if(ApertureUI.effects.gradient){const gr=g.createRadialGradient(cx,cy,0,cx,cy,R*2.2);gr.addColorStop(0,m.c+'55');gr.addColorStop(1,m.c+'00');g.fillStyle=gr;g.beginPath();g.arc(cx,cy,R*2.2,0,7);g.fill();}
+ g.lineWidth=ApertureUI.strokeWidth(g,1.2);for(let i=0;i<N;i++)for(let j=i+1;j<N;j++){const a=pts[i],b=pts[j],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d<R*0.9){g.strokeStyle=`rgba(${m.c==='#2be7df'?'43,231,223':m.c==='#f06acf'?'240,106,207':m.c==='#f6c75f'?'246,199,95':'255,90,106'},${(1-d/(R*.9))*0.5})`;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke()}}
+ pts.forEach(p=>{const tw=.5+.5*Math.sin(pulse*2+p[3]*9);g.fillStyle=`rgba(255,255,255,${.4+.6*tw*(p[2]+1)/2})`;g.beginPath();g.arc(p[0],p[1],2+2*(p[2]+1)/2,0,7);g.fill()});
+ ApertureUI.painted(now);ApertureUI.sample(performance.now()-started,dt,ApertureUI.quality!=='low');if(ApertureUI.quality!=='low'&&ApertureUI.bus.state==='active')coreRequest()}
+// ---------- three rings, meaning by mode ----------
+function arcs(vals){let s='';const R=[104,94,84];vals.forEach((v,i)=>{const a=clamp(v.p);s+=`<circle cx=116 cy=116 r=${R[i]} fill=none stroke="rgba(255,255,255,.06)" stroke-width=6 pathLength=100 stroke-dasharray="66.7 100" transform="rotate(150 116 116)" stroke-linecap=round /><circle cx=116 cy=116 r=${R[i]} fill=none stroke="${v.c}" stroke-width=6 stroke-linecap=round pathLength=100 stroke-dasharray="${(a*66.7).toFixed(1)} 100" transform="rotate(150 116 116)" style="transition:stroke-dasharray 1.2s"><title>${esc(v.t)}</title></circle>`});
+ s+=`<text x=116 y=222 text-anchor=middle font-size=8 font-weight=800 font-family="Segoe UI">${vals.map(v=>`<tspan fill="${v.c}">${esc(v.s)}</tspan>`).join('<tspan fill="#cdc5de"> · </tspan>')}</text>`;return s}
+function H(t){return t>80?'#ff5a6a':t>65?'#f6c75f':'#2be7df'}
+let coreDataKey='';function draw(){const key=JSON.stringify([PC,LV,D,pin]);if(key===coreDataKey)return;coreDataKey=key;coreRequest();ApertureUI.setGameRunning(((D.local||{}).tray||{}).game==='1');const md=mode(),m=MODES[md],S=D.sections||{},h=S.harmony||{},door=(S.terminus||{}).door||{},hosts=(S.terminus||{}).hosts||[],cl=S.cluster||{},se=LV.session||{},mu=LV.music||{};
+ const w=+PC.water_est_c||0,gt=+PC.gpu_c||0,ct=+PC.cpu_c||0;let rings,card;
+ if(md==='game'){rings=[{p:(w-25)/15,c:H(w*2.2),s:num(w,1)+'°',t:'coolant'},{p:gt/90,c:H(gt),s:num(gt)+'°',t:'GPU'},{p:ct/95,c:H(ct),s:num(ct)+'°',t:'CPU'}];
+  card=`<h4>gaming <b>${esc((PC.scene||'').replace(/-/g,' '))}</b></h4><div class=row style="display:flex;gap:10px"><div><div class=big>${num(w,1)}°</div><div class=tiny>COOLANT</div></div><div><div class=big>${num(PC.gpu_w)}<span class=tiny>W</span></div><div class=tiny>GPU</div></div><div><div class=big>${num(PC.load_w)}<span class=tiny>W</span></div><div class=tiny>SYSTEM</div></div></div>
+   <div class=kv><span>radiator ${num(PC.rad_rpm)} rpm</span><b>pump ${num(PC.pump_pct)}%</b></div><div class=bar><i style="width:${clamp(PC.radiator_pct/100)*100}%;background:linear-gradient(90deg,#2be7df,#f06acf)"></i></div>
+   <div class=kv><span>VRAM</span><b>${num(PC.vram_used_gb,1)}/${num(PC.vram_total_gb)} G</b></div>`}
+ else if(md==='build'){const used=hosts.reduce((a,x)=>a+(x.busy||0),0),cap=hosts.reduce((a,x)=>a+(x.cap||0),0)||1;
+  rings=[{p:used/cap,c:'#f6c75f',s:used+'/'+cap,t:'build slots'},{p:(door.queued||0)/10,c:'#934bff',s:'q '+(door.queued||0),t:'door queue'},{p:(+PC.cpu_pct||0)/100,c:'#2be7df',s:num(PC.cpu_pct)+'%',t:'CPU'}];
+  card=`<h4>building <b>${door.running||0} running · ${door.queued||0} queued</b></h4>${hosts.map(x=>`<div class=kv><span>${esc(x.name)}</span><b>${x.busy}/${x.cap}</b></div><div class=bar><i style="width:${clamp(x.busy/Math.max(1,x.cap))*100}%;background:#f6c75f"></i></div>`).join('')}<div class=kv><span>10 min avg</span><b>${num(door.avg_10m,1)}</b></div>`}
+ else if(md==='live'){const up=+se.uptime_s||0;rings=[{p:(up%3600)/3600,c:'#ff5a6a',s:Math.floor(up/3600)+'h',t:'live time'},{p:gt/90,c:H(gt),s:num(gt)+'°',t:'GPU'},{p:(+PC.cpu_pct||0)/100,c:'#2be7df',s:num(PC.cpu_pct)+'%',t:'CPU'}];
+  card=`<h4>live <b>${se.recording?'● rec':''}</b></h4><div class=big style="color:#ff8a96">${String(Math.floor(up/3600)).padStart(2,'0')}:${String(Math.floor(up%3600/60)).padStart(2,'0')}:${String(up%60).padStart(2,'0')}</div><div class=kv><span>scene</span><b>${esc(se.scene||'–')}</b></div><div class=kv><span>music</span><b>${esc(mu.track||'–')}</b></div>`}
+ else{const done=+h.done_6h||0,fail=+h.failed_6h||0,seats=(S.seats||[]),mx=Math.max(0,...seats.map(x=>+x.weekly_pct||0)),ns=cl.nodes||[],avg=ns.length?ns.reduce((a,n)=>a+(n.cpu||0),0)/ns.length:0;
+  rings=[{p:done/Math.max(1,done+fail),c:'#2be7df',s:done,t:'cards done 6 h'},{p:mx/100,c:mx>95?'#ff5a6a':'#934bff',s:Math.round(mx)+'%',t:'busiest seat (week)'},{p:avg/100,c:'#f6c75f',s:num(avg)+'%',t:'cluster CPU'}];
+  const tp=h.throughput_24h||[],run=h.running||[];
+  card=`<h4>constellation <b>${run.length} lanes running</b></h4><div class=row style="display:flex;gap:12px"><div><div class=big>${tp.length?tp[tp.length-1]:'–'}</div><div class=tiny>CARDS THIS HOUR</div></div><div><div class=big style="color:${fail?'#ff8a96':'#fff'}">${fail}</div><div class=tiny>FAILED 6 H</div></div></div>
+   ${mu.track?`<div class=kv><span>♫ ${esc(mu.track)}</span><b>${esc(mu.artist||'')}</b></div>`:''}<div class=kv><span>cluster</span><b>${ns.filter(n=>n.up).length}/${ns.length} nodes · ${(cl.services||[]).filter(x=>x.state==='up').length}/${(cl.services||[]).length} services</b></div>`}
+ const kd={game:'gaming',build:'building',live:'live',idle:'idle'}[md];if(kd!==draw.kd){draw.kd=kd;['glow:core-base-glow','track:core-outer-ring-track','spark:core-sparkle-overlay'].forEach(x=>{const[i,f]=x.split(':');$('k'+i).src='kit/core/'+kd+'/'+f+'.png'})}
+ Smooth.morph($('rings'),arcs(rings));$('label').textContent=m.l;$('label').style.color=m.c;
+ Smooth.morph($('now'),card+`<div class=modes>${['auto','game','build','live','idle'].map(x=>`<button class="${pin===x?'on':''}" data-mode=${x}>${x.toUpperCase()}</button>`).join('')}</div>`);
+ const AL=[];   // every alert by name (operator 00:57 PT: the badge tooltip describes the individual alerts)
+ for(const n of cl.nodes||[]){if(!n.up)AL.push(['node down',n.name]);else{if((n.io_full||0)>=20)AL.push(['io stall '+Math.round(n.io_full)+'%',n.name]);if((n.disk_pct||0)>90)AL.push(['root disk '+Math.round(n.disk_pct)+'%',n.name]);if((n.temp_c||0)>85)AL.push(['hot '+Math.round(n.temp_c)+'°',n.name])}}
+ for(const g of cl.guests||[]){if(!g.up)AL.push(['exporter down',g.name]);else if((g.disk_pct||0)>90)AL.push(['disk '+Math.round(g.disk_pct)+'%',g.name])}
+ for(const x of cl.services||[])if(x.state!=='up')AL.push(['service down',x.name]);
+ if(w>38)AL.push(['coolant '+w.toFixed(1)+'°','Dork-Slayer loop']);
+ for(const c of ((((D.sections||{}).lanes||{}).routing||{}).checks||[]))if(c.state==='ALERT')AL.push(['fleet check',c.name]);
+ const a=$('alert'),tip=$('alerttip');a.style.display=AL.length?'block':'none';a.textContent=AL.length+' ⚠';
+ a.title=AL.map(x=>x[0]+': '+x[1]).join('\n');
+ if(COL){$('cnum').textContent=AL.length?AL.length+' open':'clear';$('clist').innerHTML=AL.length?AL.map(x=>`<div class=al><b>${esc(x[0])}</b><span>${esc(x[1])}</span></div>`).join(''):'<div class=ok>No alerts · cluster healthy</div>'}
+ tip.innerHTML=AL.slice(0,24).map(x=>`<div><b>${esc(x[0])}</b> · ${esc(x[1])}</div>`).join('')+(AL.length>24?`<div>+${AL.length-24} more</div>`:'')}
+// operator 15:21/15:24 PT: inverted left monitor. The Core sits in the bottom corner next to the main monitor and an arm reaches up
+// the bezel edge to the dock's height (?arm=<px>); the dock bumps it when it expands, which opens the full stack.
+const ARM=Math.max(0,parseInt(Q.get('arm')||'0',10)||0),PORT=Math.max(0,parseInt(Q.get('port')||'0',10)||0),COL=Q.get('col')==='1';
+function fit(){const s=Math.min(innerWidth/232,(innerHeight-ARM)/392),st=$('stage');st.style.transform=`scale(${s})`;st.style.left=((innerWidth-232*s)/2)+'px';st.style.top=ARM+'px';
+ const a=$('arm');if(ARM>0&&COL){const c=$('conn');c.style.display='flex';c.style.height=(ARM-16)+'px';c.style.right='8px'   /* operator 17:41 PT: the DOCK nub moved onto the main display's corner; the column keeps its full width */}else if(ARM>0){a.style.display='block';a.style.height=(ARM+24)+'px';document.body.style.background=`radial-gradient(260px 260px at 50% ${ARM+120}px,#21174a 0%,#0b0a1a 75%)`}}
+try{window.chrome.webview.addEventListener('message',e=>{if(typeof e.data==='string'&&e.data.startsWith('stack:')){const L=$('lnk');if(L)L.classList.toggle('on',e.data==='stack:1')}if(e.data==='bump'){const pt=$('port');pt.classList.remove('bump');void pt.offsetWidth;pt.classList.add('bump');const a=$('arm');a.classList.remove('bump');void a.offsetWidth;a.classList.add('bump')}})}catch(e){}
+addEventListener('resize',fit);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-mode]');if(!b)return;pin=b.dataset.mode;try{localStorage.setItem('core-mode',pin)}catch(x){}draw()});
+const get=u=>fetch(u,{cache:'no-store'}).then(r=>r.json()).catch(()=>null);
+async function pPC(){const r=await get(SAMPLE?'sample/pc.json':'/constellation/pc.json');if(r&&!r.loading)PC=Smooth.avg('pc',r,['cpu_pct','cores','load_w','gpu_pct','gpu_c','cpu_c'],5);draw()}
+async function pLV(){const r=await get(SAMPLE?'sample/live.json':'/live.json');if(r)LV=r}
+async function pD(){const r=await get(SAMPLE?'sample/full.json':'/constellation.json');if(r&&r.sections)D=r}
+// connector channels: notification counts only (desk notification source), never message text
+async function pCH(){if(!COL)return;try{const d=await(await fetch(SAMPLE?'sample/centralday.json':'/constellation/day.json',{cache:'no-store'})).json();const ch=((d.day||d).comms||{}).channels||{},L={discord:'Discord',whatsapp:'WhatsApp',email:'Email',linkedin:'LinkedIn',phonelink:'Phone'};
+ $('cch').innerHTML=Object.keys(L).map(k=>{const c=ch[k]||{},n=c.unread||0;return`<span class="${n?'n':''}" title="${L[k]}${c.last?' · last '+esc(c.last):''}">${L[k]} ${n||'·'}</span>`}).join('')}catch(e){}}
+fit();pCH();ApertureIdle.poll(pCH,10000);pD().then(pPC);pLV();ApertureIdle.poll(pPC,1500);ApertureIdle.poll(pLV,3000);ApertureIdle.poll(pD,10000);coreRequest();ApertureIdle.onState(()=>{coreLast=0;coreRequest()});addEventListener('aperture:quality-changed',()=>{coreLast=0;coreRequest()});document.addEventListener('visibilitychange',()=>{coreLast=0;coreRequest()});
+</script>
+<script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script>
+
+<script defer src="widget-host-frame.js"></script>

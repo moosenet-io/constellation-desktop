@@ -3,7 +3,7 @@
 # caps WSL resources, runs bootstrap.sh inside it, then restarts it with Windows drives unmounted.
 $ErrorActionPreference = 'Stop'
 $Here    = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Distro  = 'moosenet-builder2'
+$Distro  = 'moosenet-builder'
 $Store   = Join-Path $env:LOCALAPPDATA 'moosenet-builder'
 $Base    = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current'
 $Img     = 'ubuntu-noble-wsl-amd64-24.04lts.rootfs.tar.gz'
@@ -21,6 +21,10 @@ if (Test-Path $cfg) { Copy-Item $cfg "$cfg.bak-$(Get-Date -Format yyyyMMdd-HHmms
 processors=16
 memory=48GB
 swap=8GB
+
+[experimental]
+autoMemoryReclaim=gradual
+sparseVhd=true
 "@ | Set-Content -Encoding ascii $cfg
 
 if (-not $exists) {
@@ -49,7 +53,6 @@ wsl -d $Distro -u root -- bash "$($lin.Trim())/bootstrap.sh"
 if ($LASTEXITCODE -ne 0) { throw 'bootstrap.sh failed -- see output above; nothing else was changed' }
 
 Write-Host '== 5. restart distro so Windows drives are no longer mounted'
-wsl -d $Distro -u root -- sync
 wsl --terminate $Distro
 Write-Host ''
 Write-Host "DONE. $Distro is ready. Start it with Start-Builder.ps1 when the PC is idle; stop with Stop-Builder.ps1."

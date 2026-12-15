@@ -1,0 +1,931 @@
+<!doctype html><html><head><script src="aperture-idle.js"></script><meta charset=utf-8><title>Constellation Central</title>
+<style>
+html,body{margin:0;background:#0e0b1a;overflow:hidden;color:#f5f3ff;font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;user-select:none}
+canvas{position:absolute;left:0;top:0}
+#peek{position:fixed;display:none;z-index:8;padding:10px;gap:10px;border-radius:12px;background:rgba(27,20,34,.97);box-shadow:inset 0 0 0 1px #66597e,0 10px 30px rgba(0,0,0,.5)}#peek .pk{width:224px;cursor:pointer;border-radius:8px;padding:6px;transition:background .12s}#peek .pk:hover{background:rgba(43,231,223,.14)}#peek img{display:block;width:212px;height:132px;object-fit:contain;background:#0e0b1a;border-radius:6px}#peek .pt{font:600 12px 'Segoe UI';color:#f5f3ff;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#peek .pe{width:212px;height:132px;border-radius:6px;background:#0e0b1a;display:flex;align-items:center;justify-content:center;color:#cdc5de;font:600 11px 'Segoe UI'}
+#tip{position:fixed;pointer-events:none;z-index:9;display:none;max-width:360px;padding:12px 14px;border-radius:8px;background:#28213f;box-shadow:inset 0 0 0 1px #66597e;color:#f5f3ff;font:600 15px "Segoe UI";opacity:0;transition:opacity 80ms}
+#tip div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tip div+div{color:#cdc5de;font-weight:500;font-size:13px}
+/* ce tooltip: #tip = measured data only; #tipv = painted tooltip (fades, never chases the cursor) */
+#tip{visibility:hidden!important;transition:none!important}
+#tipv{position:fixed;pointer-events:none;z-index:9;max-width:360px;padding:12px 14px;border-radius:10px;background:#28213f;box-shadow:inset 0 0 0 1px #66597e,0 6px 18px rgba(6,4,14,.45);color:#f5f3ff;font:600 15px "Segoe UI";opacity:0;transform:translateY(3px);transition:opacity 110ms ease-out,transform 110ms ease-out;will-change:opacity,transform}
+#tipv.on{opacity:1;transform:none}
+#tipv div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tipv div+div{color:#cdc5de;font-weight:500;font-size:13px}
+#tipres{position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;background:transparent}
+#a11y{position:absolute;left:-9999px}
+#lnch .lp{box-sizing:border-box;position:absolute;opacity:0;pointer-events:none;background:#1b1422f2;border-radius:20px;box-shadow:inset 0 0 0 1px #2e2635;padding:12px 14px;display:flex;flex-direction:column;gap:6px;transform-origin:0 0;overflow:hidden}
+#lnch h5{font:600 13px "Segoe UI";letter-spacing:.16em;color:#2be7df;display:flex;justify-content:space-between}#lnch h5 span{color:#cdc5de;letter-spacing:0;font-weight:500}
+#lnch .ll{display:flex;flex-wrap:wrap;gap:6px;min-height:0}#lnch .scroll{overflow-y:auto;flex:1;flex-wrap:nowrap;flex-direction:column;scrollbar-width:thin;scrollbar-color:#934bff80 transparent}
+#lnch .ap{display:flex;align-items:center;gap:8px;height:40px;border-radius:10px;background:#221b29;padding:0 10px;font:500 16px "Segoe UI";color:#f5f3ff;cursor:pointer;border:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+#lnch .ap:hover,#lnch .ap:focus-visible{background:#2a2350;outline:none;box-shadow:inset 0 0 0 1px #2be7df}#lnch .ap .gl{width:24px;height:24px;border-radius:7px;flex:none;display:grid;place-items:center;font:700 12px "Segoe UI";color:#0e0b1a}
+#lnch .ap .nm{flex:1;overflow:hidden;text-overflow:ellipsis}#lnch .ap small{font:500 14px "Segoe UI";color:#cdc5de}#lnch .ap .pn{width:32px;height:32px;border:0;border-radius:8px;background:none;color:#cdc5de;cursor:pointer;font:600 15px "Segoe UI"}#lnch .ap .pn.on{color:#f6c75f}
+#lnch #lpin .ap{width:130px}#lnch #lrec .ap,#lnch #lbro .ap{width:272px}#lq{height:36px;border-radius:10px;border:0;background:#221b29;color:#f5f3ff;font:500 15px "Segoe UI";padding:0 12px;box-shadow:inset 0 0 0 1px #2e2635;outline:none}#lq:focus{box-shadow:inset 0 0 0 1px #2be7df}
+#lcat{display:flex;gap:6px}#lcat button{height:28px;padding:0 12px;border-radius:14px;border:0;background:#221b29;color:#cdc5de;font:600 13px "Segoe UI";cursor:pointer}#lcat button.on{background:#2be7df22;color:#2be7df;box-shadow:inset 0 0 0 1px #2be7df}
+#lnch .empty{font:500 14px "Segoe UI";color:#cdc5de;padding:6px 2px}
+.ap2{box-sizing:border-box;position:absolute;opacity:0;pointer-events:none;transform-origin:0 0;border-radius:16px;background:radial-gradient(130% 90% at 30% 0%,rgba(31,23,39,.94),rgba(27,20,34,.92) 62%,rgba(27,20,34,.92));box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);padding:10px 12px 8px;display:flex;flex-direction:column;gap:4px;overflow:hidden;font:500 12px "Segoe UI";color:#f5f3ff}
+.ap2:before{content:"";position:absolute;left:16px;right:16px;top:0;height:2px;border-radius:1px;background:#2be7df;opacity:.55}#apR:before{background:#f06acf}#apTC:before{background:#f6c75f}#apTR:before{background:#934bff}#apTL:before{background:#2be7df}.ap2 .ig.c10{grid-template-columns:repeat(10,1fr)}.ap2 .cols{columns:3;column-gap:8px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#934bff80 transparent;flex:1;min-height:0}.ap2 .cols .rw{break-inside:avoid;width:100%;box-sizing:border-box}.ap2 .tg{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;overflow-y:auto;flex:1;min-height:0;scrollbar-width:thin}.ap2 .tl{display:flex;align-items:center;gap:7px;height:30px;padding:0 7px;border:0;border-radius:7px;background:rgba(29,24,50,.7);color:#f5f3ff;font:500 11px "Segoe UI";cursor:pointer;text-align:left;min-width:0;position:relative}.ap2 .tl:hover{background:#2a2350;box-shadow:inset 0 0 0 1px #934bff88}.ap2 .tl div{min-width:0;flex:1}.ap2 .tl b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ap2 .tl small{display:block;color:#cdc5de;font-size:9.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ap2 .hd{display:flex;align-items:center;gap:8px}.ap2 h6{margin:0;font:600 12px "Segoe UI";letter-spacing:.16em;display:flex;justify-content:space-between;align-items:baseline}.ap2 h6 span{color:#cdc5de;letter-spacing:0;font:500 10px "Segoe UI"}
+.ap2 .dm{color:#cdc5de;font-size:10px;white-space:nowrap}#aq{flex:1;min-width:0;height:24px;border-radius:8px;border:0;background:#221b29;color:#f5f3ff;font:500 12px "Segoe UI";padding:0 9px;box-shadow:inset 0 0 0 1px #2e2635;outline:none}#aq:focus{box-shadow:inset 0 0 0 1px #2be7df}
+.ap2 .bd{display:flex;flex-direction:column;gap:4px;flex:1;min-height:0}.ap2 .sec{display:flex;flex-direction:column;gap:2px;min-height:0}.ap2 .sec.fl{flex:1}
+.ap2 .ig{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}.ap2 .it{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0 3px;border:0;border-radius:8px;background:none;color:#c9c4e6;font:500 9.5px "Segoe UI";cursor:pointer;min-width:0}
+.ap2 .it span{max-width:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ap2 .it:hover,.ap2 .rw:hover{background:#2a2350;box-shadow:inset 0 0 0 1px #2be7df55}
+.ap2 .gy{position:relative;width:22px;height:22px;border-radius:6px;flex:none;display:grid;place-items:center;font:700 9px "Segoe UI";font-style:normal;color:#0e0b1a}.ap2 .rw .gy{width:16px;height:16px;border-radius:4px;font-size:7px}.ap2 .gy img{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;background:#1b1422}
+.ap2 .dt{position:absolute;right:7px;top:3px;width:6px;height:6px;border-radius:3px;box-shadow:0 0 0 2px #1b1422}.ap2 .bg{position:absolute;right:5px;top:1px;min-width:12px;height:12px;border-radius:6px;background:#f06acf;color:#0e0b1a;font:700 8.5px/12px "Segoe UI";text-align:center}
+.ap2 .ls{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#934bff80 transparent;display:flex;flex-direction:column;gap:1px;min-height:0;flex:1}
+.ap2 .rw{display:flex;align-items:center;gap:7px;height:22px;flex:none;padding:0 6px;border:0;border-radius:6px;background:none;color:#f5f3ff;font:500 11.5px "Segoe UI";text-align:left;cursor:pointer;min-width:0}.ap2 .rw.on{background:rgba(43,231,223,.12);box-shadow:inset 2px 0 0 #2be7df}
+.ap2 .rw .nm{flex:none;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ap2 .rw .sb{flex:1;min-width:0;color:#cdc5de;font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ap2 .rw small{color:#cdc5de;font-size:10px;flex:none}
+.ap2 .pn{border:0;background:none;color:#cdc5de;cursor:pointer;font:600 12px "Segoe UI";padding:0 2px}.ap2 .pn.on{color:#f6c75f}.ap2 .em{color:#cdc5de;font-size:11px;padding:3px 2px}.ap2 .cat{display:flex;gap:4px}.ap2 .cat button{height:18px;padding:0 8px;border-radius:9px;border:0;background:#221b29;color:#cdc5de;font:600 10px "Segoe UI";cursor:pointer}.ap2 .cat button.on{background:#2be7df22;color:#2be7df}
+.ap2 .ft{color:#cdc5de;font-size:10px;border-top:1px solid #2e2635;padding-top:4px;display:flex;justify-content:space-between}
+#runw{position:absolute;transform-origin:0 0;display:flex;align-items:center;gap:6px}
+#runq{box-sizing:border-box;transition:width .18s ease;width:76px;height:26px;border-radius:9px;border:0;background:rgba(29,24,50,.85);color:#f5f3ff;font:500 12px "Segoe UI";padding:0 10px;box-shadow:inset 0 0 0 1px #2e2635;outline:none}#runq:focus{box-shadow:inset 0 0 0 1px #2be7df}#runq.wide{width:190px}#runq::placeholder{color:#cdc5de}#runh{display:none}
+#aptm,.aptf{position:absolute;box-sizing:border-box;background:#14112bf7;border-radius:12px;box-shadow:inset 0 0 0 1px #3a3360,0 10px 32px #000a;font:400 13px "Segoe UI";color:#f5f3ff;transform-origin:0 0}
+#aptm{width:300px;display:none;padding:10px 6px 6px}.aptf{width:290px;padding:5px;z-index:5}
+#aptm h5{margin:0 8px 2px;font:600 11px "Segoe UI";letter-spacing:.16em;color:#2be7df;display:flex;align-items:center;gap:8px}#aptm h5 i{width:8px;height:8px;border-radius:50%;display:inline-block}
+#aptm .st{margin:2px 8px 6px;color:#cdc5de;font-size:11.5px;white-space:pre-line;line-height:1.35}#aptm .bd{display:flex;flex-direction:column}
+#aptm .it,.aptf .it{display:flex;align-items:center;gap:0;height:28px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left;padding:0;cursor:default;width:100%;flex:none}
+#aptm .it:hover,.aptf .it:hover,#aptm .it.op,.aptf .it.op{background:#2a2350;box-shadow:inset 0 0 0 1px #2be7df55}
+.it .ck{width:26px;flex:none;text-align:center;color:#2be7df;font-weight:700}.it .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.it .ar{width:22px;flex:none;text-align:center;color:#cdc5de;font-size:11px}
+#aptm .it.dis,.aptf .it.dis{color:#cdc5de}#aptm .it.dis:hover,.aptf .it.dis:hover{background:none;box-shadow:none}.it.busy .ck{color:#f6c75f}
+#aptm hr,.aptf hr{border:0;border-top:1px solid #2e2635;margin:4px 8px;width:auto;flex:none}
+#aptm .ft{display:flex;gap:6px;margin-top:6px;border-top:1px solid #2e2635;padding-top:6px}#aptm .ft button{flex:1;height:30px;border:0;border-radius:8px;background:#221b29;color:#f5f3ff;font:500 12.5px "Segoe UI";cursor:pointer;box-shadow:inset 0 0 0 1px #2e2635}#aptm .ft button:hover{box-shadow:inset 0 0 0 1px #2be7df}
+#arq{position:absolute;display:none;transform-origin:0 0;box-sizing:border-box;height:30px;border-radius:10px;border:0;background:#221b29;color:#f5f3ff;font:500 14px "Segoe UI";padding:0 12px 0 30px;box-shadow:inset 0 0 0 1px #2e2635;outline:none;background-image:radial-gradient(circle at 15px 14px,transparent 5px,#cdc5de 5.5px,#cdc5de 6.8px,transparent 7.2px)}#arq:focus{box-shadow:inset 0 0 0 1px #2be7df}
+</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="central"></script>
+<script src="aperture-ui.js"></script><script defer src="widget-host-frame.js"></script><style id="ce-transparent-body">/* ce 2026-12-15 (operator: no black backing, opening or closing): this page draws on a canvas and the host clips the window to the region it reports. The axis-panel body glass (rgba(18,14,34,.96)) showed through every gap between that region and the drawn art, in both directions. Keep the body transparent; panels draw their own material. */html.axis-panel body{background:transparent!important}</style></head><body><canvas id=cv></canvas><input id=arq type=search placeholder="Search apps and services" aria-label="Search apps and services" autocomplete=off spellcheck=false><div id=aptm role=menu aria-label="Aperture menu"><h5><i id=aptd></i>APERTURE<span style="flex:1"></span></h5><div id=apts class=st></div><div id=aptb class=bd></div><div class=ft><button data-apanel>Open the node panel</button></div></div>
+<div id=chm class=aptf role=menu aria-label="Chrome" style="display:none"></div><div id=lnch aria-label="Apps"><section id=apTL class=ap2 aria-label="All apps"></section><section id=apTC class=ap2 aria-label="Search and pinned"><div class=hd><h6 style="color:#f6c75f">APPS</h6><input id=aq type=search placeholder="Search apps" aria-label="Search apps" autocomplete=off><span id=aqn class=dm></span></div><div id=apTCb class=bd></div></section><section id=apTR class=ap2 aria-label="Constellation"></section><section id=apL class=ap2 aria-label="Recent"></section><section id=apR class=ap2 aria-label="Windows"></section><section id=lbro class=lp aria-label="App browser"><h5>APPS <span id=lcnt></span></h5><input id=lq type=search placeholder="Search apps" aria-label="Search apps" autocomplete=off><div id=lcat role=tablist><button data-c=all class=on>All</button><button data-c=work>Work</button><button data-c=tools>Tools</button></div><div class="ll scroll" id=lbl></div></section></div><iframe id=ctl title="Desk controls" style="position:absolute;border:0;background:transparent;opacity:0;pointer-events:none;transition:opacity .2s" allowtransparency="true"></iframe><div id=runw><input id=runq list=runl placeholder="Run…" aria-label="Run an app or service" autocomplete=off spellcheck=false><datalist id=runl></datalist><span id=runh></span></div><div id=tip role=tooltip></div><ul id=a11y aria-label="Central widgets"></ul>
+<script src="polygon-clipping.min.js"></script><script src="aperture-assembly-links.js"></script><script src="array.js"></script>
+<script src="aperture-overlay-regions.js"></script><script>
+// Central · Sunburst C+B (Codex art direction v0.4, operator-chosen 2026-12-10). Native 3440x1440.
+// Layer 1 clock (primary, lower centre) · layer 2 eight wedge widgets (240° fan) · layer 3 five cards cut by R576.
+// Real data only: missing sources show a calm one-line state, never zero. The window region follows what is drawn,
+// so the desktop shows through everywhere else (gutters included).
+const $=id=>document.getElementById(id),Q=new URLSearchParams(location.search),W=3440,H=1440;
+const T={bg:'#0e0b1a',glass:'#1b1422',inner:'#221b29',ink:'#fcf9ff',mute:'#cdc5de',dim:'#cdc5de',teal:'#2be7df',vio:'#934bff',pink:'#f06acf',amber:'#f6c75f',red:'#ff5a6a',green:'#37e08a',edge:'#2e2635'};
+const DOCK={restK:100/260,restY:1326,openK:0.42,openY:1215.5,barY1:1440,compactW:1240,compactH:48,expX0:516,expX1:2924,expH:56,row:1416,slot:36,rad:22};let CK=DOCK.restK,CY=DOCK.restY,EM=0,BW=0,BHt=0;
+const O={x:1720,y:970},R={face:260,bezel:276,ind:285,dayIn:341,dayOut:350,wIn:356,wOut:552,cut:564},RECT={x0:463,y0:9,x1:2977,y1:1286};
+const PARENTS=[{id:'comms',label:'COMMS',a0:-200,a1:-155,c:T.vio,sub:'COUNTS / PRIVATE'},{id:'day',label:'DAY',a0:-155,a1:-112,c:T.teal,sub:'AGENDA / TASKS'},{id:'weather',label:'WEATHER',a0:-112,a1:-68,c:T.amber,sub:'LOCAL / 24 H / 7 DAY'},{id:'pc',label:'DORK-SLAYER',a0:-68,a1:-25,c:T.teal,sub:'PC VITALS'},{id:'media',label:'MEDIA',a0:-25,a1:20,c:T.pink,sub:'PERSONAL PLAYBACK'}];
+const WEDGES=[{id:'focus',label:'FOCUS',p:'comms',a0:-200,a1:-182.5},{id:'timer',label:'TIMER',p:'comms',a0:-182.5,a1:-155},{id:'next-event',label:'NEXT EVENT',p:'day',a0:-155,a1:-112},{id:'now',label:'NOW',p:'weather',a0:-112,a1:-68},{id:'gpu',label:'GPU',p:'pc',a0:-68,a1:-46.5},{id:'cpu',label:'CPU',p:'pc',a0:-46.5,a1:-25},{id:'now-playing',label:'NOW PLAYING',p:'media',a0:-25,a1:2.5},{id:'output',label:'OUTPUT',p:'media',a0:2.5,a1:20}];
+const HINGE={'-155':{r:800,dir:[-1,0]},'-112':{r:760,dir:[0,-1]},'-68':{r:760,dir:[0,-1]},'-25':{r:800,dir:[1,0]}};
+const PAR=Object.fromEntries(PARENTS.map(p=>[p.id,p]));
+const rad=d=>d*Math.PI/180,U=d=>[Math.cos(rad(d)),Math.sin(rad(d))],Nn=d=>[-Math.sin(rad(d)),Math.cos(rad(d))];
+const cl=v=>Math.max(0,Math.min(1,v)),easeO=t=>1-Math.pow(1-t,3),bez=(a,b,c,d)=>t=>{let u=t;for(let i=0;i<6;i++){const x=3*(1-u)*(1-u)*u*a+3*(1-u)*u*u*c+u*u*u-t,dx=3*(1-u)*(1-u)*a+6*(1-u)*u*(c-a)+3*u*u*(1-c);u-=x/(dx||1)}return 3*(1-u)*(1-u)*u*b+3*(1-u)*u*u*d+u*u*u};
+const E_W=bez(...ApertureUI.curves.out),E_C=bez(...ApertureUI.curves.card),E_X=bez(...ApertureUI.curves.close);
+const BG=Q.get('bg')==='1',ARR=Q.get('array')!=='0',NOBOX=ARR||Q.get('boxes')==='0';   // ARR: B-system array (operator 16:34 PT); ?array=0 restores the old layout
+if(!BG){document.documentElement.style.background='transparent';document.body.style.background='transparent'}
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+// ---------- exact construction (construction.md): offset rays, hinges, R576 cut ----------
+function onCircle(d,h,r){const u=U(d),n=Nn(d),s=Math.sqrt(r*r-h*h);return[O.x+s*u[0]+h*n[0],O.y+s*u[1]+h*n[1]]}
+function lineX(p,d,q,e){const den=d[0]*e[1]-d[1]*e[0];if(Math.abs(den)<1e-9)return null;const t=((q[0]-p[0])*e[1]-(q[1]-p[1])*e[0])/den;return[p[0]+t*d[0],p[1]+t*d[1]]}
+function toRect(p,d){let best=null;for(const[t]of[[(RECT.x0-p[0])/d[0]],[(RECT.x1-p[0])/d[0]],[(RECT.y0-p[1])/d[1]],[(RECT.y1-p[1])/d[1]]]){if(!isFinite(t)||t<=1e-6)continue;const x=p[0]+t*d[0],y=p[1]+t*d[1];if(x>=RECT.x0-.5&&x<=RECT.x1+.5&&y>=RECT.y0-.5&&y<=RECT.y1+.5&&(!best||t<best[0]))best=[t,[x,y]]}return best&&best[1]}
+// divider polyline offset by h (positive = toward increasing angle) from circle crossing to rectangle exit
+function divider(deg,h){const u=U(deg),n=Nn(deg),p0=[O.x+h*n[0],O.y+h*n[1]],start=onCircle(deg,h,R.cut),hg=HINGE[String(deg)];
+ if(!hg){const e=toRect(start,u);return[start,e]}
+ const H=[O.x+hg.r*u[0],O.y+hg.r*u[1]],d=hg.dir,nl=[-d[1],d[0]];
+ // offset side for the leg: the same side as the radial offset (sign of h along increasing angle, tested at a point past the hinge)
+ const test=[O.x+(hg.r+200)*U(deg+Math.sign(h)*6)[0],O.y+(hg.r+200)*U(deg+Math.sign(h)*6)[1]],side=Math.sign((test[0]-H[0])*nl[0]+(test[1]-H[1])*nl[1])||1;
+ const q=[H[0]+side*Math.abs(h)*nl[0],H[1]+side*Math.abs(h)*nl[1]],m=lineX(p0,u,q,d),e=toRect(q,d);return[start,m,e]}
+function perim(p){const[x,y]=p,w=RECT.x1-RECT.x0,h=RECT.y1-RECT.y0;if(Math.abs(y-RECT.y0)<1)return x-RECT.x0;if(Math.abs(x-RECT.x1)<1)return w+(y-RECT.y0);if(Math.abs(y-RECT.y1)<1)return w+h+(RECT.x1-x);return 2*w+h+(RECT.y1-y)}
+const CORNERS=[[RECT.x0,RECT.y0],[RECT.x1,RECT.y0],[RECT.x1,RECT.y1],[RECT.x0,RECT.y1]];
+function cardPoly(p){const L=divider(p.a0,12),Rr=divider(p.a1,-12);const pts=[...L];
+ const s=perim(L[L.length-1]),e=perim(Rr[Rr.length-1]),P=2*(RECT.x1-RECT.x0)+2*(RECT.y1-RECT.y0);let dist=(e-s+P)%P;
+ const cps=CORNERS.map(c=>({c,t:(perim(c)-s+P)%P})).filter(o=>o.t>0&&o.t<dist).sort((a,b)=>a.t-b.t);for(const o of cps)pts.push(o.c);
+ for(const q of[...Rr].reverse())pts.push(q);
+ // inner arc R576 back from right start to left start (decreasing angle)
+ const aR=Math.atan2(Rr[0][1]-O.y,Rr[0][0]-O.x),aL=Math.atan2(L[0][1]-O.y,L[0][0]-O.x);let a=aR,b=aL;while(b>a)b-=2*Math.PI;const steps=Math.max(8,Math.round((a-b)*R.cut/24));
+ for(let i=1;i<steps;i++){const t=a+(b-a)*i/steps;pts.push([O.x+R.cut*Math.cos(t),O.y+R.cut*Math.sin(t)])}return pts}
+function wedgePoly(w,rOut,rIn){const par=PAR[w.p],hl=w.a0===par.a0?12:6,hr=w.a1===par.a1?-12:-6,ro=rOut??R.wOut,ri=rIn??R.wIn;
+ const iL=onCircle(w.a0,hl,ri),iR=onCircle(w.a1,hr,ri),oL=onCircle(w.a0,hl,ro),oR=onCircle(w.a1,hr,ro);
+ const ang=p=>Math.atan2(p[1]-O.y,p[0]-O.x);const pts=[iL,oL];let a=ang(oL),b=ang(oR);while(b<a)b+=2*Math.PI;let n=Math.max(6,Math.round((b-a)*ro/20));for(let i=1;i<n;i++){const t=a+(b-a)*i/n;pts.push([O.x+ro*Math.cos(t),O.y+ro*Math.sin(t)])}
+ pts.push(oR,iR);a=ang(iR);b=ang(iL);while(b>a)b-=2*Math.PI;n=Math.max(6,Math.round((a-b)*ri/20));for(let i=1;i<n;i++){const t=a+(b-a)*i/n;pts.push([O.x+ri*Math.cos(t),O.y+ri*Math.sin(t)])}return pts}
+// rounded polygon path (R12 fillets on corners, capped at 24% of short edges)
+function polyPath(pts,r=14){return ApertureUI.roundPoly(pts,r)}
+const CARD={};PARENTS.forEach(p=>{const pts=cardPoly(p);CARD[p.id]={pts,path:polyPath(pts),bb:bbox(pts)}});
+function bbox(pts){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const[x,y]of pts){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}return{x0,y0,x1,y1}}
+// horizontal safe interval of a card at y (whole component layout, no clipping): widest span, minus 20 px padding
+function span(id,y0,y1,pad=20){const pts=CARD[id].pts;let best=null;for(const y of[y0,y1]){const xs=[];for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];if((a[1]<=y&&b[1]>y)||(b[1]<=y&&a[1]>y))xs.push(a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]))}
+  xs.sort((a,b)=>a-b);let w=null;for(let i=0;i+1<xs.length;i+=2)if(!w||xs[i+1]-xs[i]>w[1]-w[0])w=[xs[i],xs[i+1]];if(!w)return null;best=best?[Math.max(best[0],w[0]),Math.min(best[1],w[1])]:w}
+ return best&&best[1]-best[0]>2*pad?[best[0]+pad,best[1]-pad]:null}
+// ---------- data ----------
+let AP_DATA_KEY='';let PCD=null,LIVE=null,CTL=null,DAY=null,APPS=null,appsAt=0,FEED=null,HSENT=false;const HIST={pw:[],net:[],rx:[],tx:[],cpuc:[],gpuc:[],cpu:[],gpu:[]};
+async function getJ(u){try{return await(await fetch(u,{cache:'no-store'})).json()}catch(e){return null}}
+async function poll(){const s=Q.get('sample');
+ if(s){const d=await getJ('sample/'+s.replace(/[^a-z0-9-]/gi,'')+'.json');if(d){PCD=d.pc||null;LIVE=d.live||null;CTL=d.controls||null;DAY=d.day||null;APPS=d.apps||null;TRAY=d.tray||TRAY;LDIRTY=true}if(!FEEDC)getJ('sample/constellation.json').then(f=>{if(f)FEEDC=f})}
+ else{const[p,l,c,dy]=await Promise.all([getJ('/constellation/pc.json'),getJ('/live.json'),getJ('/constellation/controls.json'),getJ('/constellation/day.json')]);PCD=p;LIVE=l;CTL=c;DAY=dy}
+ if(PCD){const t=Date.now();push(HIST.pw,t,PCD.load_w);push(HIST.net,t,(PCD.net_rx_mbps||0)+(PCD.net_tx_mbps||0));push(HIST.rx,t,PCD.net_rx_mbps);push(HIST.tx,t,PCD.net_tx_mbps);push(HIST.cpuc,t,PCD.cpu_c);push(HIST.gpuc,t,PCD.gpu_c);push(HIST.cpu,t,PCD.cpu_pct);push(HIST.gpu,t,PCD.gpu_pct)}
+ if(!s&&Date.now()-linksAt>30000){linksAt=Date.now();getJ('/constellation/links.json').then(l=>{if(Array.isArray(l))LINKS=l});getJ('/constellation.json').then(f=>{if(f)FEEDC=f})}
+ if(!s&&Date.now()-nodeAt>(APTM.open?1000:4000)){nodeAt=Date.now();getJ('/constellation/node/menu').then(m=>{if(m){const changed=JSON.stringify(NODEM)!==JSON.stringify(m);NODEM=m;ApertureUI.setGameRunning(m.state==='game');if(changed)DIRTY=ApertureUI.markDirty();if(APTM.open)aptRender()}})}
+ if(!s&&Date.now()-trayAt>3000){trayAt=Date.now();getJ('/constellation/tray.json').then(t=>{if(t){TRAY=t;DIRTY=ApertureUI.markDirty()}})}
+ if(!s&&(Date.now()-appsAt>(TGT?4000:8000))){appsAt=Date.now();getJ('/constellation/apps.json').then(a=>{if(a){APPS=a;LDIRTY=true;DIRTY=ApertureUI.markDirty()}})}
+ const tray=(CTL&&CTL.tray)||{};GAMEHIDE=tray.game==='1'||tray.overnight==='1';applyHide()
+ const nextKey=JSON.stringify([PCD,LIVE,CTL,DAY,APPS,TRAY,FEEDC,TGT?Math.floor(Date.now()/10000):0]);if(nextKey!==AP_DATA_KEY){AP_DATA_KEY=nextKey;DIRTY=ApertureUI.markDirty();a11y()}}
+function push(a,t,v){if(v==null||!isFinite(v))return;const b=Math.floor(t/10000);if(a.length&&a[a.length-1].b===b){const l=a[a.length-1];l.s+=v;l.n++}else a.push({b,s:v,n:1});while(a.length>360)a.shift()}
+const num=(v,d=0)=>v==null||!isFinite(v)?null:Number(v).toFixed(d);
+// ---------- day feed (/constellation/day.json: weather, notification counts, Outlook) ----------
+const WMO={0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Rime fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',66:'Freezing rain',67:'Freezing rain',71:'Light snow',73:'Snow',75:'Heavy snow',80:'Showers',81:'Showers',82:'Heavy showers',95:'Thunderstorm',96:'Thunderstorm, hail',99:'Thunderstorm, hail'};
+const wx=()=>DAY&&DAY.weather&&DAY.weather.current?DAY.weather:null,olk=()=>DAY&&DAY.outlook&&!DAY.outlook.error?DAY.outlook:null;
+const hm=s=>{const d=new Date(s);return d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})};
+function upcoming(){const o=olk();if(!o)return null;const now=Date.now();return(o.events||[]).filter(e=>new Date(e.end).getTime()>now)}
+function wedgeData(id){const p=PCD,m=LIVE&&LIVE.music,au=CTL&&CTL.audio;
+ if(id==='now'){const w=wx();if(!w)return null;const c=w.current;return{big:Math.round(c.temperature_2m)+'°',sub:(WMO[c.weather_code]||'—')+' · feels '+Math.round(c.apparent_temperature)+'°',tip:[w.place||'Weather',`${Math.round(c.temperature_2m)}°F ${WMO[c.weather_code]||''} · wind ${Math.round(c.wind_speed_10m)} mph · ${c.relative_humidity_2m}% RH`]}}
+ if(id==='next-event'){const u=upcoming();if(!u)return null;const e=u.find(e=>!e.all_day);if(!e)return{big:'clear',sub:'no timed events in 48 h',calm:true,tip:['Next event','nothing scheduled in Outlook calendars']};
+  const mins=Math.round((new Date(e.start)-Date.now())/6e4);return{big:mins<=0?'now':mins<60?mins+' min':hm(e.start),sub:e.title,tip:['Next event',`${e.title} · ${hm(e.start)}–${hm(e.end)}${e.where?' · '+e.where:''}`]}}
+ if(id==='gpu')return p&&p.gpu_pct!=null?{big:num(p.gpu_pct)+'%',sub:p.gpu_c!=null?num(p.gpu_c)+'°C · '+num(p.gpu_w)+' W':'temp unavailable',g:p.gpu_pct/100,tip:[`GPU ${p.gpu_name||''}`,`${num(p.gpu_pct)}% · ${num(p.gpu_c)}°C · ${num(p.gpu_w)} W`]}:null;
+ if(id==='cpu')return p&&p.cpu_pct!=null?{big:num(p.cpu_pct)+'%',sub:p.cpu_c!=null?num(p.cpu_c)+'°C · '+num(p.cpu_w)+' W':'temp unavailable',g:p.cpu_pct/100,tip:['CPU',`${num(p.cpu_pct,1)}% · ${num(p.cpu_c)}°C · ${num(p.cpu_w)} W`]}:null;
+ if(id==='now-playing'){if(!m)return null;return m.track?{big:m.track,sub:m.playing?'playing':'paused',tip:['Now playing',`${m.track}${m.artist?' — '+m.artist:''}`]}:{big:'nothing playing',sub:'Spotify idle',calm:true,tip:['Now playing','nothing playing']}}
+ if(id==='output'){if(!au||!au.out)return null;const vol=parseFloat(String(au.master||'').split('|')[0]);return{big:au.out,sub:isFinite(vol)?Math.round(vol*100)+'% volume':'volume unknown',tip:['Output',`${au.out}${isFinite(vol)?' · '+Math.round(vol*100)+'%':''}`]}}
+ if(id==='focus'){const o=olk();if(!o)return null;const t=(o.tasks||[])[0];return t?{big:t.title,sub:t.due?'due '+t.due.slice(5):'top task',tip:['Focus · top task',t.title]}:{big:'open',sub:'no open tasks',calm:true,tip:['Focus','no open tasks']}}
+ if(id==='timer'){const u=upcoming();if(!u)return null;const now=Date.now(),cur=u.find(e=>!e.all_day&&new Date(e.start)<=now);
+  if(cur){const m=Math.round((new Date(cur.end)-now)/6e4);return{big:m+' min',sub:'left in '+cur.title,g:1-m/Math.max(1,(new Date(cur.end)-new Date(cur.start))/6e4),tip:['In progress',`${cur.title} ends ${hm(cur.end)}`]}}
+  const nx=u.find(e=>!e.all_day);if(!nx)return{big:'free',sub:'nothing booked',calm:true,tip:['Timer','no timed events ahead']};const m=Math.round((new Date(nx.start)-now)/6e4);
+  return{big:m>=120?Math.round(m/60)+' h':m+' min',sub:'free until '+hm(nx.start),tip:['Free time',`until ${nx.title} at ${hm(nx.start)}`]}}
+ return {none:{focus:'no focus source',timer:'no timer source','next-event':'calendar not connected',now:'weather not connected'}[id]}}
+// ---------- canvas ----------
+const cv=$('cv');let X,SC=1,DPR=1;
+function fit(){SC=Math.min(innerWidth/W,innerHeight/H);DPR=devicePixelRatio||1;cv.width=Math.round(W*SC*DPR);cv.height=Math.round(H*SC*DPR);cv.style.width=W*SC+'px';cv.style.height=H*SC+'px';X=cv.getContext('2d');DIRTY=ApertureUI.markDirty()}
+function txt(s,x,y,c,f,al='left',max){X.font=f;X.fillStyle=c;X.textAlign=al;X.textBaseline='alphabetic';s=String(s);if(max&&X.measureText(s).width>max){while(s.length>1&&X.measureText(s+'…').width>max)s=s.slice(0,-1);s+='…'}X.fillText(s,x,y);return X.measureText(s).width}
+function spaced(s,x,y,c,f,sp){X.font=f;X.fillStyle=c;X.textAlign='left';let xx=x;for(const ch of s){X.fillText(ch,xx,y);xx+=X.measureText(ch).width+sp}return xx-x}
+let HIT=[];const hit=(path,rows,id)=>HIT.push({path,rows,id});
+// ---------- state ----------
+var MATV=1;const MAT_GATE=false;/* backup: true = no panel material while the clock animates */let OPEN=0,TGT=0,TT=0,T0=0,DIRTY=ApertureUI.markDirty(),HIDE=false,PEEK=null,lastPeek=0,peekIdx=0,opens=0,lastActivity=Date.now(),dwell=null,lastRegion='';
+try{const st=JSON.parse(localStorage.getItem('centralOpens')||'{}');if(st.d===new Date().toDateString())opens=st.n||0}catch(e){}
+// ---------- workspaces: see workspace.js (operator 17:09 PT: they live in the free space around the array) ----------
+let OFX=0;   // array slide (16:29 PT model) retired: workspaces no longer push the array aside
+let DOCK_RAW={w:0,h:0,e:0},DOCK_FROM={w:0,h:0,e:0},DOCK_ABORT=false;
+let PR_FROM={w:0,c:Object.fromEntries(PARENTS.map(p=>[p.id,{r:0,a:0}]))},PR_INTERRUPTED=false;
+/* ce 2026-12-15: a close while the pointer rests on the ring must not be undone by the 1 s hover-hold; the pointer has to leave the ring first */var NUBBLK=false;
+function setOpen(v){if(v===TGT)return;if(!v)NUBBLK=true;const n=performance.now();PR_FROM=prog(n);PR_INTERRUPTED=!!v&&(PR_FROM.w>.001||Object.values(PR_FROM.c).some(q=>q.r>R.cut+1));const continuing=(typeof arCaptureFrom==='function'&&arCaptureFrom(n,v))||PR_INTERRUPTED;DOCK_FROM={...DOCK_RAW};DOCK_ABORT=!v&&DOCK_RAW.e<.999;TGT=v;if(v){D0=continuing?n-480:n;T0=n+(RM||continuing?0:480)}else T0=n;if(v){opens++;try{localStorage.setItem('centralOpens',JSON.stringify({d:new Date().toDateString(),n:opens}))}catch(e){}}PEEK=null;DIRTY=ApertureUI.markDirty();sendRegion(n,true)}
+
+// open timeline: wedges 0-250 ms, cards from 250 ms (Weather, Day, Dork-Slayer, Comms, Media; 40 ms stagger, 350 ms)
+const ORD_IN=['weather','day','pc','comms','media'],ORD_OUT=['media','comms','pc','day','weather'];
+const CMAX={};PARENTS.forEach(p=>{CMAX[p.id]=Math.max(...CARD[p.id].pts.map(([x,y])=>Math.hypot(x-O.x,y-O.y)))});
+const RANK={weather:0,day:1,pc:2,comms:3,media:4},CRANK={media:0,comms:1,pc:2,day:3,weather:4};
+// FINAL central motion (Codex animation-timings.json): wedges 0-250 ms (inner 292+64e, outer 292+260e); cards reveal their FINAL
+// silhouette radially from R576 (Weather, Day, Dork-Slayer, Comms, Media; 40 ms stagger, 350 ms), content fades in only once it fits.
+// Close: per card text fades 80 ms then the frame collapses 200 ms (Media, Comms, Dork-Slayer, Day, Weather; 30 ms stagger); wedges 400-600 ms.
+function prog(now){const t=now-T0,c={};if(RM){PARENTS.forEach(p=>c[p.id]={r:TGT?CMAX[p.id]:0,a:TGT?1:0});return{w:TGT,c,done:true}}
+ if(TGT){const w=PR_FROM.w+(1-PR_FROM.w)*E_W(cl(t/250));PARENTS.forEach(p=>{const from=PR_FROM.c[p.id],f=from.r>R.cut?(from.r-R.cut)/(CMAX[p.id]-R.cut):0,el=t-(PR_INTERRUPTED&&f>0?0:250+RANK[p.id]*40);if(el<=0){c[p.id]={...from};return}const k=E_C(cl(el/350)),r=R.cut+(CMAX[p.id]-R.cut)*(f+(1-f)*k),alpha=f>.999?cl(el/120):el>=350?1:r>=CMAX[p.id]-28?cl((el-180)/(350-180)):0;c[p.id]={r,a:from.a+(1-from.a)*alpha}});return{w,c,done:t>760}}
+ PARENTS.forEach(p=>{const from=PR_FROM.c[p.id],el=t-CRANK[p.id]*30;if(el<0){c[p.id]={...from};return}if(el>=280){c[p.id]={r:0,a:0};return}c[p.id]={r:from.r<=R.cut?0:el<80?from.r:R.cut+(from.r-R.cut)*(1-E_X(cl((el-80)/200))),a:from.a*(1-cl(el/80))}});return{w:PR_FROM.w*(t>=600?0:t<400?1:1-E_X(cl((t-400)/200))),c,done:t>600}}
+
+let PR={w:0,c:{}};
+function retarget(v){setOpen(v)}
+// ---------- drawing ----------
+function drawCard(p,st){if(!st||st.r<=R.cut+1)return;const C=CARD[p.id];X.save();
+ if(st.r<CMAX[p.id]-0.5){X.beginPath();X.arc(O.x,O.y,st.r,0,7);X.clip()}   // frame-only reveal mask; text is never clipped
+ {const bb=C.bb,g=ApertureUI.material(()=>{const g=X.createRadialGradient(bb.x0+(bb.x1-bb.x0)*.3,bb.y0,0,bb.x0+(bb.x1-bb.x0)*.3,bb.y0,Math.max(bb.x1-bb.x0,bb.y1-bb.y0)*.9);g.addColorStop(0,'rgba(31,23,39,.94)');g.addColorStop(.62,'rgba(27,20,34,.92)');g.addColorStop(1,'rgba(27,20,34,.92)');return g},'rgba(31,23,39,.94)');X.fillStyle=g}/* ce 2026-12-15: card material follows its content's fade (st.a) so a growing/shrinking card is never an empty dark shape */const ma=(0.2+0.8*cl(st.a))*MATV;X.globalAlpha=ma;X.fill(C.path);/* ce 2026-12-15 operator 09:45: colour-matched to the services cluster: neutral lavender hairline with a lighter top edge, accent colour stays on the title */{const bb=C.bb,hl=X.createLinearGradient(0,bb.y0,0,bb.y1);hl.addColorStop(0,'rgba(219,204,223,.42)');hl.addColorStop(.18,'rgba(155,130,159,.36)');hl.addColorStop(1,'rgba(155,130,159,.30)');X.globalAlpha=ma;X.strokeStyle=hl;X.lineWidth=1.25;X.stroke(C.path)}X.globalAlpha=1;X.restore();
+ if(st.a>0.001){X.save();X.globalAlpha=st.a;CONTENT[p.id](p);X.restore();if(st.a>0.5)hit(C.path,[p.label,p.sub],'card-'+p.id)}}
+function header(p,y=0){const C=CARD[p.id],sp=span(p.id,C.bb.y0+30,C.bb.y0+60);if(!sp)return null;spaced(p.label,sp[0],C.bb.y0+52+y,p.c,'600 24px "Segoe UI"',2.4);txt(p.sub,sp[1],C.bb.y0+50+y,T.dim,'500 13px "Segoe UI"','right');return sp}
+function tiles(id,y,list){const sp=span(id,y,y+48);if(!sp)return y;const n=list.length,gw=10,w=(sp[1]-sp[0]-gw*(n-1))/n;if(w<110)return y;list.forEach((t,i)=>{const x=sp[0]+i*(w+gw);X.fillStyle=T.inner;X.beginPath();X.roundRect(x,y,w,52,8);X.fill();X.strokeStyle=T.edge;X.lineWidth=1;X.stroke();
+  txt(t[0],x+12,y+18,T.dim,'600 12px "Segoe UI"',undefined,w-24);txt(t[1]??'—',x+12,y+42,t[1]==null?T.dim:T.ink,'500 20px "Segoe UI"',undefined,w-24);if(t[2])hit(rectPath(x,y,w,52),t[2],id+'-tile-'+i)});return y+70}
+function rectPath(x,y,w,h){const P=new Path2D();P.rect(x,y,w,h);return P}
+function rows(id,y,list,pitch=32){for(const r of list){const sp=span(id,y-18,y+8);if(!sp){y+=pitch;continue}if(sp[1]-sp[0]<220){y+=pitch;continue}
+  txt(r[0],sp[0],y,T.mute,'500 19px "Segoe UI"',undefined,(sp[1]-sp[0])*.6);txt(r[1]??'—',sp[1],y,r[1]==null?T.dim:T.ink,'500 19px "Segoe UI"','right',(sp[1]-sp[0])*.38);
+  X.fillStyle=T.edge;X.fillRect(sp[0],y+9,sp[1]-sp[0],1);hit(rectPath(sp[0],y-22,sp[1]-sp[0],30),[r[0],r[2]||r[1]||'unavailable'],id+'-'+r[0]);y+=pitch}return y}
+function calm(id,y,s){const sp=span(id,y-18,y+8);if(sp)txt(s,sp[0],y,T.dim,'500 18px "Segoe UI"',undefined,sp[1]-sp[0]);return y+32}
+function spark(id,y,title,hist,unit){const sp=span(id,y,y+64);if(!sp||sp[1]-sp[0]<260)return y;const x=sp[0],w=Math.min(sp[1]-sp[0],520),h=56;X.fillStyle=T.inner;X.beginPath();X.roundRect(x,y,w,h,8);X.fill();X.strokeStyle=T.edge;X.stroke();
+ const v=hist.map(b=>b.s/b.n),avg=v.length?v.reduce((a,b)=>a+b,0)/v.length:null;txt(title,x+12,y+17,T.dim,'600 11px "Segoe UI"');if(avg!=null)txt(`avg ${avg.toFixed(unit==='W'?0:1)} ${unit}`,x+w-12,y+17,T.mute,'500 12px "Segoe UI"','right');
+ if(v.length<2){txt('collecting · 10 min window',x+w/2,y+40,T.dim,'500 12px "Segoe UI"','center');return y+72}
+ const mx=Math.max(...v)*1.15||1,px=i=>x+12+(w-24)*i/59,py=q=>y+h-8-(h-28)*q/mx;const off=60-v.length;X.beginPath();v.forEach((q,i)=>{const xx=px(i+off),yy=py(q);i?X.lineTo(xx,yy):X.moveTo(xx,yy)});X.strokeStyle=T.teal;X.lineWidth=1.5;X.stroke();
+ hit(rectPath(x,y,w,h),[title,`avg ${avg.toFixed(1)} ${unit} · last ${v[v.length-1].toFixed(1)} ${unit}`],id+'-sp-'+title);return y+72}
+const CONTENT={
+ day(p){const C=CARD.day;header(p);const d=new Date(),y0=new Date(d.getFullYear(),0,1),doy=Math.floor((d-y0)/864e5)+1,wk=isoWeek(d),len=(new Date(d.getFullYear(),11,31)-y0)/864e5+1;
+  let y=tiles('day',C.bb.y0+70,[['WEEK',String(wk),['ISO week',String(wk)]],['DAY OF YEAR',`${doy} / ${len}`,['Day of year',`${doy} of ${len}`]],['DAYS LEFT',String(len-doy),['Days left this year',String(len-doy)]]]);
+  const o=olk();if(!o){calm('day',y+20,DAY&&DAY.outlook&&DAY.outlook.error&&DAY.outlook.error!=='loading'?'Calendar: '+DAY.outlook.error:'Calendar loading');return}
+  const ev=upcoming().slice(0,5),today=new Date().toDateString();
+  y=rows('day',y+14,ev.length?ev.map(e=>[e.all_day?'all day':(new Date(e.start).toDateString()===today?'':'tmrw ')+hm(e.start),e.title,`${e.title} · ${e.cal}${e.where?' · '+e.where:''}`]):[['Agenda','clear for 48 h','no events in the Outlook calendars']]);
+  const tk=(o.tasks||[]).slice(0,3);if(tk.length)y=rows('day',y+6,tk.map(t=>[t.due?'due '+t.due.slice(5):'task',t.title]));
+  else y=calm('day',y+6,'No open tasks');
+  rows('day',y+6,[['Mail · unread',String(o.unread??0),(o.mail||[]).filter(m=>m.unread).map(m=>m.acct+' '+m.unread).join(' · ')||'inboxes clear']])},
+ weather(p){const C=CARD.weather;header(p);const w=wx();if(!w){calm('weather',C.bb.y0+100,DAY&&DAY.weather&&DAY.weather.error&&DAY.weather.error!=='loading'?'Weather: '+DAY.weather.error:'Weather loading');return}
+  const c=w.current,dl=w.daily||{},hr=w.hourly||{};
+  let y=tiles('weather',C.bb.y0+70,[['NOW',Math.round(c.temperature_2m)+'°F',[w.place,WMO[c.weather_code]||'']],['HIGH / LOW',dl.temperature_2m_max?`${Math.round(dl.temperature_2m_max[0])}° / ${Math.round(dl.temperature_2m_min[0])}°`:null],['WIND',Math.round(c.wind_speed_10m)+' mph',['Humidity',c.relative_humidity_2m+'%']]]);
+  const nowH=new Date();nowH.setMinutes(0,0,0);const hi=(hr.time||[]).findIndex(t=>new Date(t)>=nowH);
+  if(hi>=0){const pick=[0,3,6,9].map(k=>hi+k).filter(i=>i<hr.time.length);y=rows('weather',y+14,pick.map(i=>[new Date(hr.time[i]).toLocaleTimeString([],{hour:'numeric'}),`${Math.round(hr.temperature_2m[i])}° · ${WMO[hr.weather_code[i]]||''} · ${hr.precipitation_probability[i]??0}% rain`]))}
+  if(dl.time){rows('weather',y+6,dl.time.slice(1,4).map((t,i)=>[new Date(t+'T12:00').toLocaleDateString([],{weekday:'short'}),`${Math.round(dl.temperature_2m_max[i+1])}° / ${Math.round(dl.temperature_2m_min[i+1])}° · ${WMO[dl.weather_code[i+1]]||''}`]))}
+  },
+ comms(p){const C=CARD.comms;header(p);const M=(DAY&&DAY.comms&&DAY.comms.channels?DAY.comms:null)||(LIVE&&LIVE.comms)||null,ch=M&&M.channels||{},o=olk();
+  // operator 13:22 PT: the channels he uses. Counts only (unread / missed), never message text. Source: desk-local notification counts (carded).
+  const row=(k,l)=>{const c=ch[k];if(k==='email'&&o){const n=c?c.unread:0;return[l,`${o.unread??0} unread${n?' · '+n+' new':''}`,(o.mail||[]).filter(m=>m.unread).map(m=>m.acct+' '+m.unread).join(' · ')||'inboxes clear']}
+   return[l,c?`${c.unread??0} new${c.missed?' · '+c.missed+' missed':''}`:null,c?(c.last?'last '+c.last+(c.from?' · '+c.from:''):'nothing waiting'):'notification source not connected']};
+  let y=rows('comms',C.bb.y0+96,[row('discord','Discord'),row('whatsapp','WhatsApp'),row('email','Email'),row('linkedin','LinkedIn messages'),row('phonelink','Phone Link · texts / calls')]);
+  if(!M)calm('comms',y+12,'counts arrive when the desk notification source is added')},
+ pc(p){const C=CARD.pc,d=PCD;header(p);if(!d){calm('pc',C.bb.y0+100,'PC sensors unavailable');return}
+  let y=tiles('pc',C.bb.y0+70,[['RAM',d.ram_used_gb!=null?`${num(d.ram_used_gb,1)} / ${num(d.ram_total_gb,0)} GB`:null,['RAM',`${num(d.ram_used_gb,1)} of ${num(d.ram_total_gb,1)} GB`]],['VRAM',d.vram_used_gb!=null?`${num(d.vram_used_gb,1)} / ${num(d.vram_total_gb,0)} GB`:null,['VRAM',`${num(d.vram_used_gb,1)} of ${num(d.vram_total_gb,1)} GB`]],['COOLANT',d.water_est_c!=null?num(d.water_est_c,1)+' °C':null,['Coolant (estimated)',num(d.water_est_c,1)+' °C']]]);
+  const dk=(d.disks||[]).slice().sort((a,b)=>a.free_gb/a.total_gb-b.free_gb/b.total_gb)[0];
+  y=rows('pc',y+14,[['Pump / radiator',d.pump_rpm!=null?`${num(d.pump_rpm)} / ${num(d.rad_rpm)} rpm`:null],['Fans · case / rad / pump',d.case_pct!=null?`${num(d.case_pct)} / ${num(d.radiator_pct)} / ${num(d.pump_pct)} %`:null,`fan mode ${d.fan_mode||'?'}`],['Power · total',d.load_w!=null?`${num(d.load_w)} W`:null,`CPU ${num(d.cpu_w)} W · GPU ${num(d.gpu_w)} W`],['Network ↓ / ↑',d.net_rx_mbps!=null?`${num(d.net_rx_mbps,1)} / ${num(d.net_tx_mbps,1)} Mb/s`:null]]);
+
+  // per-core strip
+},
+ media(p){const C=CARD.media,m=LIVE&&LIVE.music;header(p);if(!m){calm('media',C.bb.y0+100,'Playback source unavailable');return}
+  const fmt=ms=>ms?`${Math.floor(ms/60000)}:${String(Math.floor(ms/1000)%60).padStart(2,'0')}`:null;
+  let y=tiles('media',C.bb.y0+70,[['STATE',m.track?(m.playing?'playing':'paused'):'idle'],['POSITION',m.duration_ms?`${fmt(m.progress_ms)} / ${fmt(m.duration_ms)}`:null],['REMAINING',m.duration_ms?fmt(Math.max(0,m.duration_ms-m.progress_ms)):null]]);
+  if(!m.track){calm('media',y+20,'Nothing playing');return}
+  y=rows('media',y+14,[['Artist',m.artist||null],['Album',m.album||null]]);
+  const sp=span('media',y,y+20);if(sp&&m.duration_ms){const w=sp[1]-sp[0];X.fillStyle=T.inner;X.fillRect(sp[0],y,w,6);X.fillStyle=T.pink;X.fillRect(sp[0],y,w*cl(m.progress_ms/m.duration_ms),6)}}};
+function isoWeek(d){const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));const day=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-day);const y0=new Date(Date.UTC(t.getUTCFullYear(),0,1));return Math.ceil(((t-y0)/864e5+1)/7)}
+function drawWedge(w,kw,now){if(kw<=0.001)return;const par=PAR[w.p],ri=292+64*kw,ro=292+260*kw,pts=wedgePoly(w,ro,ri),P=polyPath(pts,6);const dat=wedgeData(w.id),la=cl((kw-0.96)/0.04);
+ /* ce 2026-12-15 (operator: never a dark backing without its content, opening or closing): the fill is a light tint while the wedge grows/shrinks and reaches full darkness only with its label */
+ X.save();X.globalAlpha=(0.25*kw+0.75*la)*MATV;X.fillStyle='rgba(27,20,34,.96)';X.fill(P);X.strokeStyle='rgba(155,130,159,.36)';X.lineWidth=1.25;X.globalAlpha=(dat&&!dat.none?1:0.6)*(0.5+0.5*kw);X.stroke(P);X.globalAlpha=la;
+ if(la>0){const mid=(w.a0+w.a1)/2,u=U(mid),cx=O.x+454*u[0],cy=O.y+454*u[1],span=Math.min(220,2*454*Math.sin(rad((w.a1-w.a0)/2))-30);
+  txt(w.label,cx,cy-36,par.c,'600 18px "Segoe UI"','center',span);
+  if(!dat||dat.none){txt(dat?dat.none:'source unavailable',cx,cy+6,T.dim,'500 14px "Segoe UI"','center',span)}
+  else{if(dat.g!=null){X.beginPath();X.arc(cx,cy+2,22,0,7);X.strokeStyle=T.edge;X.lineWidth=3;X.stroke();X.beginPath();X.arc(cx,cy+2,22,-Math.PI/2,-Math.PI/2+2*Math.PI*cl(dat.g));X.strokeStyle=dat.g>.9?T.amber:par.c;X.stroke();txt(dat.big,cx,cy+9,T.ink,'600 16px "Segoe UI"','center')}
+   else txt(dat.big,cx,cy+8,dat.calm?T.dim:T.ink,'500 20px "Segoe UI"','center',span);
+   txt(dat.sub,cx,cy+(dat.g!=null?48:36),T.mute,'500 14px "Segoe UI"','center',span);hit(P,dat.tip,'wedge-'+w.id)}}
+ X.restore()}
+// cb 19:55 operator 19:39: status rings around the clock for Harmony and build activity, each labelled in its own gap
+let RINGS_ON=false,RING_T=0;
+function arcText(s,r,cA,col,font){X.save();X.font=font;X.fillStyle=col;X.textAlign='center';X.textBaseline='middle';const ws=[...s].map(ch=>X.measureText(ch).width+.6),W=ws.reduce((a,b)=>a+b,0),low=Math.sin(cA)>0;let acc=0;
+ for(let i=0;i<ws.length;i++){const off=(acc+ws[i]/2-W/2)/r,a=low?cA-off:cA+off;X.save();X.translate(O.x+r*Math.cos(a),O.y+r*Math.sin(a));X.rotate(low?a-Math.PI/2:a+Math.PI/2);X.fillText([...s][i],0,0);X.restore();acc+=ws[i]}X.restore();return W}
+/* cb 20:10 operator 20:02: Harmony ring = cards moving through write/review/fix/test/merge + the merge train (Studio/Lanes
+   data and colours); Build ring keeps build and adds a transcode mode. Readable at every dock mode: full rings when the clock
+   is deployed, compact bands + one text line inside the face otherwise. Motion only follows real work. */
+const STAGES=[['write','WRITE',T.teal],['review','REVIEW',T.vio],['fix','FIX',T.amber],['test','TEST',T.green],['merge','MERGE',T.pink]];
+const stageOf=s=>{s=String(s||'').toLowerCase();if(/fix|repair|rework|retry/.test(s))return'fix';if(/review/.test(s))return'review';if(/verif|test|gate|check/.test(s))return'test';if(/merg|integr|land/.test(s))return'merge';return'write'};
+function ringData(){const S=(FEEDC&&FEEDC.sections)||{},L=S.lanes,Hh=S.harmony,fresh=L&&L.ts&&Date.now()-new Date(L.ts)<15*60000;
+ const run=fresh&&Array.isArray(L.running)?L.running:[],seen=new Set(),cards=[];for(const r of run){const id=r.id||r.lane||r.seat;if(!id||seen.has(id))continue;seen.add(id);cards.push({id:String(id),stage:stageOf(r.stage),seat:r.seat||'',repo:r.repo||''})}
+ const counts=Object.fromEntries(STAGES.map(s=>[s[0],cards.filter(c=>c.stage===s[0]).length]));
+ const li=(L&&L.lineage)||{},wait=Array.isArray(li.waiting)?li.waiting:[],waitN=li.waiting_total??wait.length,dep=(Array.isArray(li.departed)?li.departed:[]).filter(d=>d.at&&Date.now()-new Date(d.at)<30*60000);
+ const harm={key:'harm',fresh:!!fresh,cards,counts,waitN,wait,dep,merged6:li.merged_6h,
+  label:!L?'HARMONY · no feed':`HARMONY · ${cards.length} moving · ${li.merged_6h??'—'} merged 6 h`,warn:!fresh||(Hh&&Hh.relay_alive===false),
+  tip:['Harmony · cards by stage',STAGES.map(s=>`${s[1]} ${counts[s[0]]}`).join(' · '),`merge train ${waitN} waiting · ${li.merged_6h??'—'} merged in 6 h`+(fresh?'':' · feed stale')]};
+ const M=NODEM||{},items=M.items||[],jt=(items.find(i=>/^Job:/.test(i.title||''))||{}).title||'',job=(jt.match(/^Job:\s*([^|]*)/)||[])[1],tdo=/Tdarr:\s*on/.test(jt),st=M.state||'',tx=/Transcod/i.test(M.tooltip||'');
+ const jobOn=!!job&&job.trim()!=='none',bOn=st==='building'||jobOn,trans=tdo&&tx,lanes=[];if(bOn)lanes.push({id:'b-build',c:T.teal});if(trans)lanes.push({id:'b-trans',c:T.amber});
+ const mode=bOn&&trans?'BUILD + TRANSCODE':bOn?'BUILD':trans?'TRANSCODE':'BUILD';
+ const build={key:'build',lanes,mode,label:mode+' · '+(bOn&&trans?(jobOn?job.trim():'building')+' · tdarr':bOn?(jobOn?job.trim():'building'):trans?'tdarr transcoding':'idle'+(tdo?' · tdarr on':'')),c:trans&&!bOn?T.amber:T.teal,
+  tip:['Build and transcode',(jobOn?'job '+job.trim():'no build job')+(tdo?(trans?' · Tdarr transcoding':' · Tdarr on, idle'):' · Tdarr off')+(st?' · node '+st:'')]};
+ return{harm,build}}
+const RING_DISP={},RING_BEAD={};let RING_LAST=0;
+function ringTrack(r,a0,a1,LW){X.lineCap='round';X.lineWidth=LW;X.beginPath();X.arc(O.x,O.y,r,a0,a1);X.strokeStyle='rgba(255,255,255,.055)';X.stroke();X.lineWidth=1.2;X.beginPath();X.arc(O.x,O.y,r+LW/2-1.5,a0,a1);X.strokeStyle='rgba(255,255,255,.16)';X.stroke();X.beginPath();X.arc(O.x,O.y,r-LW/2+1.5,a0,a1);X.strokeStyle='rgba(0,0,0,.35)';X.stroke()}
+function ringShine(r,a0,e,lw,sp){if(sp>=1||e-a0<.01)return;const p=a0+(e-a0)*(sp*1.25-.12),w=.22;X.save();X.globalCompositeOperation='lighter';X.lineCap='round';
+ if(ApertureUI.effects.gradient&&typeof X.createConicGradient==='function'){const g=X.createConicGradient(p-w,O.x,O.y),f=w/Math.PI;g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(f/2,'rgba(255,255,255,.5)');g.addColorStop(f,'rgba(255,255,255,0)');X.strokeStyle=g}else X.strokeStyle='rgba(255,255,255,.22)';
+ X.lineWidth=lw;X.beginPath();X.arc(O.x,O.y,r,Math.max(a0,p-w),Math.min(e,p+w));X.stroke();X.restore()}
+function bead(r,a,rad_,c){const x=O.x+r*Math.cos(a),y=O.y+r*Math.sin(a);X.save();if(ApertureUI.effects.gradient){X.shadowColor=c;X.shadowBlur=10}X.beginPath();X.arc(x,y,rad_,0,7);X.fillStyle=c;X.fill();X.shadowBlur=0;X.beginPath();X.arc(x-rad_*.3,y-rad_*.3,rad_*.38,0,7);X.fillStyle='rgba(255,255,255,.8)';X.fill();X.restore()}
+function car(r,a,c,alpha){const x=O.x+r*Math.cos(a),y=O.y+r*Math.sin(a);X.save();X.globalAlpha*=alpha;X.translate(x,y);X.rotate(a+Math.PI/2);X.beginPath();X.roundRect(-8,-6,16,12,3.5);X.fillStyle=c;X.fill();X.fillStyle='rgba(255,255,255,.55)';X.fillRect(-5,-3.5,10,2.2);X.restore()}
+function drawRings(now){RINGS_ON=false;const cA=rad(135),LW=22,dt=Math.min(500,now-(RING_LAST||now));RING_LAST=now;const sp=(now%7000)/2600,D=ringData();
+ /* ---- Harmony stage ring ---- */
+ {const d=D.harm,r=298,F='700 19px "Segoe UI"';X.font=F;const W=[...d.label].reduce((w,ch)=>w+X.measureText(ch).width+.6,0),gap=(W+40)/r,a0=cA+gap/2,a1=cA-gap/2+2*Math.PI,span=a1-a0,sec=span/5,sepA=.012;
+  X.save();ringTrack(r,a0,a1,LW);
+  STAGES.forEach(([k,lab,col],i)=>{const s0=a0+sec*i,s1=s0+sec-sepA,n=d.counts[k]||0;
+   X.lineWidth=LW-6;X.lineCap='butt';X.beginPath();X.arc(O.x,O.y,r,s0+sepA,s1);X.strokeStyle=col;X.globalAlpha=n?.2:.07;X.stroke();X.globalAlpha=1;
+   const t=`${lab} ${n}`,FS='700 16px "Segoe UI"';X.font=FS;const tw=[...t].reduce((w,ch)=>w+X.measureText(ch).width+.6,0),la=(tw+16)/r;
+   arcText(t,r,s0+sepA+la/2,n?T.ink:'#a9a3c9',FS);
+   const b0=s0+sepA+la+.02,room=Math.max(0,s1-b0-.02),step=Math.min(.06,room/Math.max(1,k==='merge'?Math.max(n,1):n));
+   d.cards.filter(c=>c.stage===k).forEach((cd,j)=>{const tgt=b0+step*(j+.5),bd=RING_BEAD[cd.id]||(RING_BEAD[cd.id]={a:tgt});bd.a+=(tgt-bd.a)*Math.min(1,dt/3500);if(Math.abs(tgt-bd.a)>.002)RINGS_ON=true;else bd.a=tgt;bd.seen=now;if(bd.a<=s1)bead(r,bd.a,6,col)});
+   if(k==='merge'){const mx=Math.max(0,Math.floor((room-step*n)/.06)),cars=Math.min(d.waitN,mx,10),cs=b0+step*n+.03;
+    for(let q=0;q<cars;q++)car(r,cs+q*.06,T.pink,.9);if(d.waitN>cars)txt('+'+(d.waitN-cars),O.x+(r+LW)*Math.cos(cs+cars*.06),O.y+(r+LW)*Math.sin(cs+cars*.06)+5,T.pink,'700 14px "Segoe UI"','center');
+    for(const dp of d.dep){const age=(Date.now()-new Date(dp.at))/(30*60000);const a=Math.min(s1,cs+cars*.06+.03+age*(s1-cs));car(r,a,T.pink,Math.max(0,.7*(1-age)))}}
+   if(n&&sp<1){RINGS_ON=true;ringShine(r,s0+sepA,s1,LW-8,sp)}});
+  for(const id in RING_BEAD)if(now-RING_BEAD[id].seen>60000)delete RING_BEAD[id];
+  X.restore();arcText(d.label,r,cA,d.warn?T.amber:T.ink,F);hit(ringPath(r-LW/2,r+LW/2),d.tip,'ring-harmony')}
+ /* ---- Build / transcode ring ---- */
+ {const d=D.build,r=323,F='700 19px "Segoe UI"';X.font=F;const W=[...d.label].reduce((w,ch)=>w+X.measureText(ch).width+.6,0),gap=(W+40)/r,a0=cA+gap/2,a1=cA-gap/2+2*Math.PI;
+  X.save();ringTrack(r,a0,a1,LW);const n=d.lanes.length,inner=LW-6,lw=n?inner/n:inner;
+  d.lanes.forEach((ln,i)=>{const rl=n>1?r-inner/2+lw*(i+.5):r;X.lineCap='round';X.lineWidth=Math.max(3,lw-(n>1?2:0));X.beginPath();X.arc(O.x,O.y,rl,a0,a1);X.strokeStyle=ln.c;X.globalAlpha=.24;X.stroke();X.globalAlpha=1;RINGS_ON=RINGS_ON||sp<1;ringShine(rl,a0,a1,Math.max(3,lw-(n>1?2:0)),(sp+i*.18)%(7000/2600))});
+  X.restore();arcText(d.label,r,cA,n?T.ink:'#c9c4e6',F);hit(ringPath(r-LW/2,r+LW/2),d.tip,'ring-build')}}
+/* compact form for the docked/hidden clock: thin bands inside the face edge + one legible line under the date */
+function drawRingsCompact(now,alpha){if(alpha<=.02)return;const D=ringData(),h=D.harm,b=D.build;X.save();X.globalAlpha=alpha;X.lineCap='butt';
+ const r1=R.face-7,r2=R.face-18,tot=Math.max(1,STAGES.reduce((s,q)=>s+(h.counts[q[0]]||0),0)+h.waitN);let a=-Math.PI/2;
+ X.lineWidth=8;X.beginPath();X.arc(O.x,O.y,r1,0,7);X.strokeStyle='rgba(255,255,255,.07)';X.stroke();
+ for(const[k,,col]of STAGES){const n=(h.counts[k]||0)+(k==='merge'?h.waitN:0);if(!n)continue;const e=a+2*Math.PI*n/tot;X.beginPath();X.arc(O.x,O.y,r1,a+.02,e-.02);X.strokeStyle=col;X.globalAlpha=alpha*.9;X.stroke();a=e}
+ X.globalAlpha=alpha;X.lineWidth=7;X.beginPath();X.arc(O.x,O.y,r2,0,7);X.strokeStyle=b.lanes.length?(b.lanes.length>1?T.teal:b.lanes[0].c):'rgba(255,255,255,.07)';X.globalAlpha=alpha*(b.lanes.length?.75:1);X.stroke();X.globalAlpha=alpha;
+ const line=STAGES.map(s=>s[1][0]+(h.counts[s[0]]||0)).join(' ')+(h.waitN?` · ${h.waitN} waiting`:'')+(b.lanes.length?' · '+b.mode:'');
+ txt(line,O.x,O.y+150,T.ink,'700 26px "Segoe UI"','center',R.face*1.5);X.restore()}
+function drawClock(now){const d=new Date();
+ // day band 24 h (only after the clock emerges from the dock)
+ X.save();X.globalAlpha=EM;
+ /* cb 19:55 operator 19:39: no bare black between bezel and wedges - one finished panel annulus */
+ {const gR=ApertureUI.material(()=>{const g=X.createRadialGradient(O.x,O.y,R.bezel,O.x,O.y,R.wIn);g.addColorStop(0,'#1c1838');g.addColorStop(1,'#151230');return g},'#181433');X.beginPath();X.arc(O.x,O.y,R.wIn-4,0,7);X.arc(O.x,O.y,R.bezel,7,0,true);X.fillStyle=gR;X.fill();X.beginPath();X.arc(O.x,O.y,R.wIn-4,0,7);X.strokeStyle='rgba(255,255,255,.07)';X.lineWidth=1;X.stroke()}
+ drawRings(now);
+ X.beginPath();X.arc(O.x,O.y,(R.dayIn+R.dayOut)/2,0,7);X.strokeStyle='rgba(48,42,73,.9)';X.lineWidth=R.dayOut-R.dayIn;X.stroke();
+ for(let h=0;h<24;h++){const a=rad(h*15-90);X.beginPath();X.moveTo(O.x+(R.dayOut-2)*Math.cos(a),O.y+(R.dayOut-2)*Math.sin(a));X.lineTo(O.x+(R.dayOut-(h%3?6:12))*Math.cos(a),O.y+(R.dayOut-(h%3?6:12))*Math.sin(a));X.strokeStyle=T.dim;X.lineWidth=1;X.stroke();
+  }
+ const na=rad((d.getHours()+d.getMinutes()/60)*15-90);X.beginPath();X.arc(O.x,O.y,(R.dayIn+R.dayOut)/2,-Math.PI/2,na);X.strokeStyle='rgba(43,231,223,.25)';X.lineWidth=R.dayOut-R.dayIn;X.stroke();
+ X.beginPath();X.moveTo(O.x+(R.dayIn-4)*Math.cos(na),O.y+(R.dayIn-4)*Math.sin(na));X.lineTo(O.x+(R.dayOut+8)*Math.cos(na),O.y+(R.dayOut+8)*Math.sin(na));X.strokeStyle=T.teal;X.lineWidth=3;X.stroke();
+ const evs=(upcoming()||[]).filter(e=>!e.all_day&&new Date(e.start).toDateString()===d.toDateString());
+ for(const e of evs){const s0=new Date(e.start),s1=new Date(e.end),a0=rad((s0.getHours()+s0.getMinutes()/60)*15-90),a1=rad((s1.getHours()+s1.getMinutes()/60)*15-90);X.beginPath();X.arc(O.x,O.y,(R.dayIn+R.dayOut)/2,a0,Math.max(a1,a0+.02));X.strokeStyle='rgba(176,140,255,.85)';X.lineWidth=R.dayOut-R.dayIn-4;X.stroke()}
+ hit(ringPath(R.dayIn,R.dayOut+20),['Day band · 24 h',`now ${d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})} · `+(olk()?(evs.length?evs.map(e=>hm(e.start)+' '+e.title).join(' · '):'no timed events today'):'calendar loading')],'dayband');
+ // indicator ring: one interval per wedge widget, lit when its source has data
+ for(const w of WEDGES){const dat=wedgeData(w.id),ok=dat&&!dat.none,par=PAR[w.p];X.beginPath();X.arc(O.x,O.y,R.ind,rad(w.a0+1.2),rad(w.a1-1.2));X.strokeStyle=ok?par.c:'#2a2440';X.globalAlpha=ok?.85:1;X.lineWidth=5;X.stroke();X.globalAlpha=1}
+ X.restore();
+ ApertureUI.layer(X,'clock-face:'+ApertureUI.quality+':'+DPR+':'+JSON.stringify(T),[O.x-R.bezel-3,O.y-R.bezel-3,2*R.bezel+6,2*R.bezel+6],cx=>{
+function clockText(s,x,y,c,f,al){cx.font=f;cx.fillStyle=c;cx.textAlign=al||'left';cx.textBaseline='alphabetic';cx.fillText(String(s),x,y)}
+ // bezel + face
+ cx.beginPath();cx.arc(O.x,O.y,R.bezel,0,7);cx.strokeStyle='rgba(147,75,255,.45)';cx.lineWidth=2;cx.stroke();
+ const g=ApertureUI.material(()=>{const g=cx.createRadialGradient(O.x,O.y-60,40,O.x,O.y,R.face);g.addColorStop(0,'#1b1838');g.addColorStop(1,'#0f0d22');return g},'#1b1838');cx.beginPath();cx.arc(O.x,O.y,R.face,0,7);cx.fillStyle=g;cx.fill();cx.strokeStyle='rgba(43,231,223,.55)';cx.lineWidth=2;cx.stroke();
+ cx.beginPath();cx.arc(O.x,O.y,R.face-14,0,7);cx.strokeStyle='rgba(147,75,255,.25)';cx.lineWidth=1;cx.stroke();
+ for(let i=0;i<60;i++){const a=rad(i*6-90),L=i%5?10:24,r0=R.face-26;cx.beginPath();cx.moveTo(O.x+r0*Math.cos(a),O.y+r0*Math.sin(a));cx.lineTo(O.x+(r0-L)*Math.cos(a),O.y+(r0-L)*Math.sin(a));cx.strokeStyle=T.ink;cx.globalAlpha=i%5?.55:1;cx.lineWidth=i%5?1.5:3.5;cx.stroke();cx.globalAlpha=1}
+ [[12,0],[3,90],[6,180],[9,270]].forEach(([n,a])=>{const r=R.face-80,aa=rad(a-90);clockText(String(n),O.x+r*Math.cos(aa),O.y+r*Math.sin(aa)+13,T.ink,'400 36px "Segoe UI"','center')});
+ clockText('LOCAL TIME',O.x,O.y-76,T.dim,'500 13px "Segoe UI"','center');
+
+});
+ txt(d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}).toUpperCase().replace(',',''),O.x,O.y+100,T.ink,'500 24px "Segoe UI"','center');
+ drawRingsCompact(now,1-EM);
+ const hh=d.getHours()%12+d.getMinutes()/60,mm=d.getMinutes()+(ApertureUI.bus.state==='active'?d.getSeconds()/60:0),ss=d.getSeconds();
+ const hand=(deg,len,w,c,back=0)=>{const a=rad(deg-90);X.beginPath();X.moveTo(O.x-back*Math.cos(a),O.y-back*Math.sin(a));X.lineTo(O.x+len*Math.cos(a),O.y+len*Math.sin(a));X.strokeStyle=c;X.lineWidth=w;X.lineCap='round';X.stroke()};
+ hand(hh*30,140,8,T.ink,16);hand(mm*6,205,5,T.ink,20);if(ApertureUI.bus.state==='active')hand(ss*6,215,2,T.pink,36);X.beginPath();X.arc(O.x,O.y,7,0,7);X.fillStyle=T.teal;X.fill();
+ hit(circPath(R.face),['Clock',d.toLocaleString()],'clock')}
+const ringPath=(a,b)=>{const P=new Path2D();P.arc(O.x,O.y,b,0,7);P.arc(O.x,O.y,a,7,0,true);return P},circPath=r=>{const P=new Path2D();P.arc(O.x,O.y,r,0,7);return P};
+// peek: one eligible tip 40 px out from its own indicator interval, 1400 ms, damped ±4° wiggle (peek.md)
+function drawPeek(now){if(!PEEK)return;const u=cl((now-PEEK.t)/1400);if(u>=1){PEEK=null;return}const w=WEDGES.find(q=>q.id===PEEK.id),dat=wedgeData(w.id);if(!dat||dat.none){PEEK=null;return}
+ const t=now-PEEK.t,out=t<250?E_W(t/250):t<1150?1:t<1400-0?1-E_X(cl((t-1150)/250)):0,wu=cl((t-250)/600),wig=t>=250&&t<850?4*Math.sin(4*Math.PI*wu)*Math.pow(Math.sin(Math.PI*wu),2):0;
+ const mid=(w.a0+w.a1)/2+wig,par=PAR[w.p],r0=R.ind+4,r1=r0+40*out+60*out;X.save();X.globalAlpha=out;
+ const a0=rad(mid-6),a1=rad(mid+6);X.beginPath();X.arc(O.x,O.y,r1,a0,a1);X.arc(O.x,O.y,r0,a1,a0,true);X.closePath();X.fillStyle=T.inner;X.fill();X.strokeStyle=par.c;X.lineWidth=1.5;X.stroke();
+ const u2=U(mid),cx=O.x+(r1+26)*u2[0],cy=O.y+(r1+26)*u2[1];const label=`${w.label} ${dat.big}`;X.font='600 15px "Segoe UI"';const tw=Math.min(260,X.measureText(label).width+24);X.fillStyle=T.inner;X.beginPath();X.roundRect(cx-tw/2,cy-16,tw,30,15);X.fill();X.strokeStyle=par.c;X.stroke();txt(label,cx,cy+5,T.ink,'600 15px "Segoe UI"','center',tw-20);X.restore()}
+function maybePeek(now){if(TGT||OPEN||PEEK||HIDE||RM||!AWAKE)return;const gap=opens>=5?180000:45000;if(now-lastPeek<gap)return;
+ const elig=WEDGES.filter(w=>{const d=wedgeData(w.id);return d&&!d.none&&!d.calm});if(!elig.length)return;peekIdx=(peekIdx+1)%elig.length;PEEK={id:elig[peekIdx].id,t:now};lastPeek=now}
+
+
+// ---------- clock nubs (operator 15:55/15:56 PT): one per card underneath; an alert light at rest, a value when the clock is
+// expanded, and a 1 s hover on any nub opens the full panel (hovering the bar or the clock only expands them) ----------
+function nubState(id){const o=olk(),p=PCD,m=LIVE&&LIVE.music,ch=(DAY&&DAY.comms&&DAY.comms.channels)||{};
+ if(id==='comms'){const n=Object.values(ch).reduce((a,c)=>a+((c&&c.unread)||0),0),mail=o?o.unread||0:0;return{lvl:n?2:0,c:T.vio,v:n?n+' new':'quiet',tip:['Comms',n?Object.entries(ch).filter(([k,c])=>c&&c.unread).map(([k,c])=>k+' '+c.unread).join(' · '):'nothing waiting',mail?mail+' unread mail':'']}}
+ if(id==='day'){const u=upcoming()||[],nx=u.find(e=>!e.all_day),mins=nx?Math.round((new Date(nx.start)-Date.now())/6e4):null,od=o?(o.tasks||[]).filter(t=>t.due&&new Date(t.due+'T23:59')<new Date()).length:0;
+  return{lvl:mins!=null&&mins<=30?2:od?1:0,c:mins!=null&&mins<=30?T.teal:od?T.amber:T.teal,v:nx?(mins<=0?'now':mins<60?mins+' min':hm(nx.start)):'clear',tip:['Day',nx?nx.title+' · '+hm(nx.start):'no timed events in 48 h',od?od+' overdue task'+(od>1?'s':''):'']}}
+ if(id==='weather'){const w=wx();if(!w)return{lvl:0,c:T.amber,v:'—',tip:['Weather','loading']};const h=w.hourly||{},i0=(h.time||[]).findIndex(t=>new Date(t)>=new Date(Date.now()-36e5)),rain=i0<0?0:Math.max(...(h.precipitation_probability||[]).slice(i0,i0+3));
+  return{lvl:rain>=50?1:0,c:T.amber,v:Math.round(w.current.temperature_2m)+'°'+(rain>=50?' · rain':''),tip:['Weather',(WMO[w.current.weather_code]||'')+' · '+Math.round(w.current.temperature_2m)+'°F',rain?'rain '+rain+'% next 3 h':'']}}
+ if(id==='pc'){if(!p)return{lvl:0,c:T.teal,v:'—',tip:['PC','sensors unavailable']};const hot=(p.cpu_c||0)>=85||(p.gpu_c||0)>=83||(p.water_est_c||0)>=38;
+  return{lvl:hot?3:0,c:hot?T.red:T.teal,v:num(p.cpu_pct)+'% · '+num(p.cpu_c)+'°',tip:['Dork-Slayer',`CPU ${num(p.cpu_pct)}% ${num(p.cpu_c)}° · GPU ${num(p.gpu_pct)}% ${num(p.gpu_c)}°`,p.water_est_c!=null?'coolant '+num(p.water_est_c,1)+'°':'']}}
+ if(id==='media'){const on=m&&m.track&&m.playing;return{lvl:on?1:0,c:T.pink,v:on?m.track:'idle',tip:['Media',m&&m.track?m.track+(m.artist?' — '+m.artist:''):'nothing playing']}}
+ return{lvl:0,c:T.dim,v:'',tip:[id]}}
+function bzHit(bx,by){if(EM>=0.05||HK>0.05)return false;const cr=(R.bezel+16)*CK,d=Math.hypot(bx-1720,by-CY),a=Math.atan2(by-CY,bx-1720)*180/Math.PI;return d>cr+2&&d<cr+8+BZT(E_C(HX))&&(a<=20&&a>=-180||a>=160)}
+const BZT=ex=>14+30*ex;   // bezel wedge thickness: 14 px compact, 44 px in dock mode
+const NUBA={comms:-162,day:-126,weather:-90,pc:-54,media:-18},BZW={comms:[-200,-155],day:[-155,-112],weather:[-112,-68],pc:[-68,-25],media:[-25,20]},par0=id=>(PARENTS.find(q=>q.id===id)||{}).c||T.mute;
+// operator 16:04 PT: the nubs are a shrunk copy of the inner wedge ring, drawn inside the watch bezel. The whole ring band is the
+// hover target (a slow pointer still lands); it thickens on hover, sweeps for 1 s, then the full panel opens.
+let NUBRING=null;
+function drawNubs(now){NUBS=[];NUBREG=[];NUBRING=null;const vis=1;if(HIDE)return;const ex=E_C(HX)*(1-EM)*(1-HK),hv=!!NUBHOV,k=hv?cl((now-nubAt)/1000):0;
+ const r0=(R.face-10)*CK,r1=R.bezel*CK+2,th=(hv?7:4)+2*ex,rm=(r0+r1)/2;X.save();X.globalAlpha=vis;
+ // Continuous machined collar: the etched sector gutters reveal dock material,
+ // never wallpaper. Backing follows the exact outer arc, not a bounding disc.
+ const collarSeat=(1-EM)*(1-HK);if(collarSeat>0.05){const cr=(R.bezel+16)*CK,ri=cr-1.5/(SC*DPR),ro=cr+4+BZT(ex)+1/(SC*DPR),aa=rad(-200),bb=rad(20),back=new Path2D(),rg=[];
+  back.arc(1720,CY,ro,aa,bb);back.arc(1720,CY,ri,bb,aa,true);back.closePath();X.globalAlpha=collarSeat;X.fillStyle='rgba(27,20,34,.98)';X.fill(back);
+  const apron=1.5/(SC*DPR);for(let i=0;i<=96;i++){const a=aa+(bb-aa)*i/96;rg.push([1720+(ro+apron)*Math.cos(a),CY+(ro+apron)*Math.sin(a)])}for(let i=96;i>=0;i--){const a=aa+(bb-aa)*i/96;rg.push([1720+(ri-apron)*Math.cos(a),CY+(ri-apron)*Math.sin(a)])}NUBREG.push(rg.map(q=>q.map(Math.round)));X.globalAlpha=vis;
+ }
+
+ for(const w of WEDGES){const dat=wedgeData(w.id),ok=dat&&!dat.none,par=PAR[w.p],a0=rad(w.a0+1.6),a1=rad(w.a1-1.6);
+  X.beginPath();X.arc(1720,CY,rm,a0,a1);X.strokeStyle=ok?par.c:'rgba(155,150,184,.35)';X.globalAlpha=vis*(ok?(hv?1:.8):.6);X.lineWidth=th;X.lineCap='round';X.stroke()}
+ if(hv){X.beginPath();X.arc(1720,CY,rm+th/2+3,rad(-200),rad(-200+220*k));X.strokeStyle=T.teal;X.globalAlpha=vis;X.lineWidth=2;X.lineCap='round';X.stroke();DIRTY=ApertureUI.markDirty()}
+ // alert pulses on the parent groups (comms unread, event soon, hot PC ...)
+ for(const p of PARENTS){const st=nubState(p.id);if(st.lvl>=2){const a=rad(NUBA[p.id]);X.beginPath();X.arc(1720,CY,rm,a-rad(5),a+rad(5));X.strokeStyle=st.c;X.globalAlpha=vis*(.45+.45*Math.sin(now/300));X.lineWidth=th+4;X.stroke();DIRTY=ApertureUI.markDirty()}
+  // operator 16:30-16:34 PT: in dock mode the bezel itself becomes five small wedges with a value in each (a miniature ring peek)
+  const seat=(1-EM)*(1-HK);if(seat>0.05){const cr=(R.bezel+16)*CK,[a0,a1]=BZW[p.id],r0=cr+4,r1=cr+4+BZT(ex),g=3,pts=[];X.globalAlpha=vis*seat;   // operator 17:39 PT: the compact nubs live in the bezel band too
+   const on=(a,r)=>{const d=g/r;return[1720+r*Math.cos(a),CY+r*Math.sin(a)]};const A0=rad(a0)+g/r0,A1=rad(a1)-g/r0,B0=rad(a0)+g/r1,B1=rad(a1)-g/r1;
+   for(let i=0;i<=10;i++){const a=B0+(B1-B0)*i/10;pts.push(on(a,r1))}for(let i=10;i>=0;i--){const a=A0+(A1-A0)*i/10;pts.push(on(a,r0))}
+   const Pp=new Path2D();Pp.arc(1720,CY,r1,B0,B1);Pp.arc(1720,CY,r0,A1,A0,true);Pp.closePath();X.fillStyle=st.lvl&&ex<0.5?st.c+'55':'rgba(29,24,50,.96)';X.fill(Pp);X.strokeStyle=st.lvl?st.c:par0(p.id);X.globalAlpha=vis*seat*.85;X.lineWidth=1.2;X.stroke(Pp);X.globalAlpha=vis*seat;
+   if(ex>0.6){/* operator 20:19: text must fit its segment art - sized to the band, clipped to the segment */const m=rad((a0+a1)/2),rr=(r0+r1)/2,cx=1720+rr*Math.cos(m),cy=CY+rr*Math.sin(m),mw=(a1-a0)*Math.PI/180*Math.min(r0,rr)-12,h=r1-r0;X.save();X.clip(Pp);X.translate(cx,cy);X.rotate(m+Math.PI/2);X.translate(-cx,-cy);
+    if(h>=24){const f1=Math.min(8.5,h*.3),f2=Math.min(10.5,h*.38),tot=f1+f2+2,y1=cy-tot/2+f1*.85,y2=y1+2+f2;txt(p.label,cx,y1,st.lvl?st.c:par0(p.id),`700 ${f1.toFixed(1)}px "Segoe UI"`,'center',mw);txt(st.v,cx,y2,T.ink,`600 ${f2.toFixed(1)}px "Segoe UI"`,'center',mw)}
+    else{const f=Math.max(6,Math.min(10,h-5));txt(p.label+(st.v?' '+st.v:''),cx,cy+f*.36,st.lvl?st.c:T.ink,`700 ${f.toFixed(1)}px "Segoe UI"`,'center',mw)}X.restore()}
+   const apron=1.5/(SC*DPR),region=[];for(let i=0;i<=40;i++){const a=B0-apron/r1+(B1-B0+2*apron/r1)*i/40;region.push(on(a,r1+apron))}for(let i=40;i>=0;i--){const a=A0-apron/r0+(A1-A0+2*apron/r0)*i/40;region.push(on(a,r0-apron))}NUBREG.push(region.map(q=>q.map(Math.round)))}
+  NUBS.push({id:p.id,a:NUBA[p.id],tip:st.tip.filter(Boolean)})}
+ NUBRING={r0:r0-6,r1:r1+8};X.restore()}
+function nubHit(bx,by){if(!NUBRING||EM>=0.05)return null;const d=Math.hypot(bx-1720,by-CY);if(d<NUBRING.r0||d>NUBRING.r1){if(!bzHit(bx,by)||HX<0.5)return null}
+ let ang=Math.atan2(by-CY,bx-1720)*180/Math.PI;if(ang>20)ang-=360;let best=NUBS[0];for(const n of NUBS)if(Math.abs(n.a-ang)<Math.abs(best.a-ang))best=n;return best}
+// ---------- dock: A / Bezel Cradle (dock README, choreography-and-interaction.md, timings.json) ----------
+// Compact 1240x48 bar, 24 px above the bottom edge, clock face r100 seated in a round collar. Bar hover expands the bar
+// (width 0-180 ms, height 180-300); a 600 ms clock dwell or click lifts the clock (300-480) and starts the Sunburst at 480 ms.
+let D0=-1e9,BAR_ON=false,barAt=-1e9,barLeave=0,LDIRTY=true,BARHIT=[];
+const lerp=(a,b,t)=>a+(b-a)*t;
+function glassFill(x,y,w,h,a){if(!ApertureUI.effects.gradient){X.globalAlpha*=a||1;X.fillStyle=T.glass;X.fill();X.globalAlpha/=a||1;return}const g=ApertureUI.material(()=>{const g=X.createRadialGradient(x+w*.3,y,0,x+w*.3,y,Math.max(w,h)*.9);g.addColorStop(0,'rgba(31,23,39,.92)');g.addColorStop(.62,'rgba(27,20,34,.9)');g.addColorStop(1,'rgba(27,20,34,.9)');return g},'rgba(31,23,39,.92)');X.globalAlpha*=a||1;X.fillStyle=g;X.fill();X.globalAlpha/=a||1}
+function rrPoly(x,y,w,h,r){const pts=[],q=[[x+w-r,y+r,-90],[x+w-r,y+h-r,0],[x+r,y+h-r,90],[x+r,y+r,180]];for(const[cx,cy,a0]of q)for(let i=0;i<=6;i++){const a=(a0+i*15)*Math.PI/180;pts.push([Math.round(cx+r*Math.cos(a)),Math.round(cy+r*Math.sin(a))])}return pts}
+let AP_LEFT_LINKED=false,AP_LEFT_OWNED=false,AP_RIGHT_LINKED=false,AP_RIGHT_OWNED=false,AP_LEFT_EPOCH=0,AP_LEFT_ACK=0,AP_RIGHT_EPOCH=0,AP_RIGHT_ACK=0,AP_DOCK_LINK_HOLD=false,AP_POINTER_BAR=false;
+// Native host connection requests are state, not data activity. Epochs prevent a
+// late paint acknowledgement from admitting a newly reopened side assembly.
+function apSideConnections(d){
+ const c=d&&d.connections;if(!c)return;
+ if(typeof c.left==='boolean'&&Number.isSafeInteger(c.epoch)&&c.epoch>0&&c.epoch>=AP_LEFT_EPOCH){AP_LEFT_LINKED=c.left;AP_LEFT_EPOCH=c.epoch;AP_LEFT_ACK=0;DIRTY=ApertureUI.markDirty();}
+ if(typeof c.right==='boolean'&&Number.isSafeInteger(c.right_epoch)&&c.right_epoch>0&&c.right_epoch>=AP_RIGHT_EPOCH){AP_RIGHT_LINKED=c.right;AP_RIGHT_EPOCH=c.right_epoch;AP_RIGHT_ACK=0;DIRTY=ApertureUI.markDirty();}
+}
+function apSidePainted(){
+ const b=barRect();
+ if(AP_LEFT_LINKED&&AP_LEFT_EPOCH>0&&AP_LEFT_ACK!==AP_LEFT_EPOCH&&!HIDE&&HK<=.001&&BW>=.999&&BHt>=.999&&b.x-BRL<=1&&CNUB.some(p=>Math.min(...p.map(q=>q[0]))<=1)){
+   AP_LEFT_ACK=AP_LEFT_EPOCH;hostMsg('L:'+AP_LEFT_EPOCH);
+ }
+ if(AP_RIGHT_LINKED&&AP_RIGHT_EPOCH>0&&AP_RIGHT_ACK!==AP_RIGHT_EPOCH&&!HIDE&&HK<=.001&&BW>=.999&&BHt>=.999&&b.x+b.w+BRR>=W-1&&CNUB.some(p=>Math.max(...p.map(q=>q[0]))>=W-1)){
+   AP_RIGHT_ACK=AP_RIGHT_EPOCH;hostMsg('J:'+AP_RIGHT_EPOCH);
+ }
+}
+function apLinkedDock(){return !!(!HIDE&&(AP_LEFT_LINKED||AP_RIGHT_LINKED||TGT||globalThis.ApertureAssemblyLinks&&ApertureAssemblyLinks.active()||typeof WSP!=='undefined'&&WSP.some(w=>!w.closing||performance.now()-w.tc<260)));}
+const AP_PEEK_POSE={on:false,t:-1e9,w:0,h:0,fw:0,fh:0};
+function apPeekPose(now){const q=AP_PEEK_POSE;if(q.on!==BAR_ON||q.t!==barAt){q.fw=q.w;q.fh=q.h;q.on=BAR_ON;q.t=barAt;}const t=now-q.t;if(q.on){q.w=q.fw+(1-q.fw)*cl(t/180);q.h=q.fh+(1-q.fh)*cl((t-(q.fw>.999?0:180))/120)}else{q.h=q.fh*(1-cl(t/120));q.w=q.fw*(1-cl((t-(q.fh>.001?120:0))/180))}return q;}
+function dockPose(now){let w,h,e;const linked=apLinkedDock();if(linked&&!BAR_ON){BAR_ON=true;barAt=now;barLeave=0;DIRTY=ApertureUI.markDirty();}if(linked!==AP_DOCK_LINK_HOLD){AP_DOCK_LINK_HOLD=!!linked;BAR_ON=linked||AP_POINTER_BAR||CLKHOV;barAt=now;barLeave=0;DIRTY=ApertureUI.markDirty();}if(AP_LEFT_LINKED&&!AP_LEFT_OWNED){AP_LEFT_OWNED=true;if(!BRON){BRON=true;BRT=now;}}else if(!AP_LEFT_LINKED&&AP_LEFT_OWNED){AP_LEFT_OWNED=false;if(BRON){BRON=false;BRT=now;}}if(AP_RIGHT_LINKED&&!AP_RIGHT_OWNED){AP_RIGHT_OWNED=true;if(!BRONR){BRONR=true;BRTR=now;}}else if(!AP_RIGHT_LINKED&&AP_RIGHT_OWNED){AP_RIGHT_OWNED=false;if(BRONR){BRONR=false;BRTR=now;}}
+ if(TGT){const t=now-D0;w=DOCK_FROM.w+(1-DOCK_FROM.w)*cl(t/180);h=DOCK_FROM.h+(1-DOCK_FROM.h)*cl((t-180)/120);e=DOCK_FROM.e+(1-DOCK_FROM.e)*cl((t-(DOCK_FROM.e>.001?0:300))/180)}
+ else{const t=now-T0;if(DOCK_ABORT){const de=DOCK_FROM.e>.001?180:0,dh=DOCK_FROM.h>.001?120:0;e=DOCK_FROM.e*(1-cl(t/(de||1)));h=DOCK_FROM.h*(1-cl((t-de)/(dh||1)));w=DOCK_FROM.w*(1-cl((t-de-dh)/180))}else{e=DOCK_FROM.e*(1-cl((t-600)/180));h=DOCK_FROM.h*(1-cl((t-780)/120));w=DOCK_FROM.w*(1-cl((t-900)/180))}}
+ if(document.activeElement===$('runq'))barLeave=0;if(BAR_ON&&barLeave&&performance.now()-barLeave>250){if(!linked){BAR_ON=false;barAt=now;}if(BRON&&!AP_LEFT_LINKED){BRON=false;BRT=now}if(BRONR&&!AP_RIGHT_LINKED){BRONR=false;BRTR=now}}
+ const peek=apPeekPose(now),hb=peek.w,hh=peek.h;
+ w=Math.max(w,hb);h=Math.max(h,hh);if(RM){w=w>0?1:0;h=h>0?1:0;e=e>0?1:0}
+ DOCK_RAW={w,h,e};const nW=E_C(w),nH=E_C(h),nE=E_W(e),ch=Math.abs(nW-BW)+Math.abs(nH-BHt)+Math.abs(nE-EM)>1e-4;
+ BW=nW;BHt=nH;EM=nE;{const t=HIDD&&!linked?1:0,dt=now-(HKT||now);HKT=now;const n=RM?t:HK+(t-HK)*Math.min(1,dt/140);if(Math.abs(n-HK)>1e-3)DIRTY=ApertureUI.markDirty();HK=Math.abs(n-t)<1e-3?t:n}const persistent=AP_LEFT_LINKED||AP_RIGHT_LINKED||typeof WSP!=='undefined'&&WSP.some(w=>!w.closing||now-w.tc<260),hxT=(persistent||(AP_POINTER_BAR||CLKHOV||BAR_ON&&!AP_DOCK_LINK_HOLD)&&!HIDD)?1:0,hx=RM?hxT:HX+(hxT-HX)*Math.min(1,(now-(HXT||now))/180);HXT=now;const hch=Math.abs(hx-HX)>1e-3;HX=hx;const bK=lerp(DOCK.restK,0.5,E_C(HX)),bY=lerp(DOCK.restY,1254,E_C(HX));CK=lerp(bK,DOCK.openK,EM);CY=lerp(bY,DOCK.openY,EM);if(HK>0){const hy=DOCK.barY1+(R.bezel+16)*CK*Math.cos(Math.PI/6);CY=lerp(CY,hy,E_C(HK))}return ch||hch}
+function barRect(){const bw=lerp(DOCK.compactW,DOCK.expX1-DOCK.expX0,BW),bh=lerp(DOCK.compactH,DOCK.expH,BHt);return{x:1720-bw/2,y:DOCK.barY1-bh+(bh+14)*E_C(HK),w:bw,h:bh}}
+function dockRegion(){const b=barRect(),r=Math.min(DOCK.rad,b.h/2),pts=[],c=[];   // rounded top corners, flush bottom
+ for(let i=0;i<=6;i++){const a=Math.PI+i*Math.PI/12;pts.push([b.x+r+r*Math.cos(a),b.y+r+r*Math.sin(a)])}for(let i=0;i<=6;i++){const a=1.5*Math.PI+i*Math.PI/12;pts.push([b.x+b.w-r+r*Math.cos(a),b.y+r+r*Math.sin(a)])}
+ pts.push([b.x+b.w,b.y+b.h],[b.x,b.y+b.h]);if(BRR>1){pts.splice(7,7,[b.x+b.w+BRR,b.y],[b.x+b.w+BRR,b.y+b.h])}if(BRL>1){pts.splice(0,7,[b.x-BRL,b.y+b.h],[b.x-BRL,b.y])}const cr=(R.bezel+16)*CK;
+ for(let i=0;i<160;i++){const a=i/160*2*Math.PI;c.push([Math.round(1720-OFX+(cr+1.5/(SC*DPR))*Math.cos(a)),Math.round(CY+(cr+1.5/(SC*DPR))*Math.sin(a))])}
+  const out=[...(HK<0.95?[pts.map(q=>q.map(Math.round))]:[]),c,...CNUB,...(CPAD?[CPAD]:[]),...NUBREG,...(PEEKR?[PEEKR.map(q=>q.map(Math.round))]:[])];for(const k of['lbro']){const el=$(k);if(+el.style.opacity>0.01){const L=LB[k];out.push([[L[0],L[1]],[L[0]+L[2],L[1]],[L[0]+L[2],L[1]+L[3]],[L[0],L[1]+L[3]]])}}return out}
+const ini=n=>(n||'?').replace(/[^A-Za-z0-9 ]/g,'').split(' ').filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()||'?';
+const HUE=n=>{let h=0;for(const c of n||'')h=(h*31+c.charCodeAt(0))%360;return`hsl(${h} 70% 62%)`};
+function appName(id){const a=((APPS&&APPS.installed)||[]).find(x=>x.id===id);return a?a.name:null}
+function groups(){const w=(APPS&&APPS.windows)||[],m=new Map();for(const x of w){const k=x.app||x.exe;if(!m.has(k))m.set(k,{key:k,app:x.app,name:appName(x.app)||x.exe.replace(/\.exe$/i,''),wins:[]});m.get(k).wins.push(x)}
+ // operator 2026-12-11 00:10: icons never move. Taskbar rule: an app keeps the slot it got when it first appeared; new apps append at the end; closed apps drop out.
+ for(const k of [...DOCKSEEN.keys()])if(!m.has(k))DOCKSEEN.delete(k);for(const k of m.keys())if(!DOCKSEEN.has(k))DOCKSEEN.set(k,DOCKSEQ++);
+ return[...m.values()].sort((a,b)=>DOCKSEEN.get(a.key)-DOCKSEEN.get(b.key))}
+const DOCKSEEN=new Map();let DOCKSEQ=0;
+function chip(x,y,w,h,label,c,act,tip,on){X.beginPath();X.roundRect(x,y,w,h,h/2);X.fillStyle=on?'rgba(43,231,223,.14)':T.inner;X.fill();X.strokeStyle=on?T.teal:T.edge;X.lineWidth=1;X.stroke();
+ txt(label,x+w/2,y+h/2+5,c||T.ink,'600 14px "Segoe UI"','center',w-12);BARHIT.push({x,y,w,h,act,tip})}
+// operator 15:21 PT: nothing in the bar ever moves. Every slot has one fixed position measured outward from the clock; the
+// compact bar simply shows the slots that fit, and expanding reveals the outer ones in place (no chasing targets). The row sits
+// at one fixed height in both states. Tray icons (hosted by DeckHost via ManagedShell) are real icons and open their own menus.
+// operator 16:18-16:26 PT: after the SERVICES dwell the dock itself extends left (same material, same top edge) to the monitor
+// edge where the Core's port waits; it stays while the bar is open and retracts with it. Slightly slower than the mock (480 ms).
+// operator 16:46 PT: the same on the right: GAMES reaches to the right monitor's new primary. The host is told only when a bridge
+// arrives (BRMS), so the neighbour appears as the dock connects to it, never on a plain hover.
+const BRMS=480;let BRON=false,BRT=-1e9,BRL=0,BRONR=false,BRTR=-1e9,BRR=0;const AP_BRIDGE_POSE={L:{on:false,t:-1e9,from:0,value:0},R:{on:false,t:-1e9,from:0,value:0}};function bridgeK(on,t0,now,side){const q=AP_BRIDGE_POSE[side];if(q.on!==on||q.t!==t0){q.from=q.value;q.on=on;q.t=t0;}const v=on?E_C(cl((now-t0)/BRMS)):E_X(cl((now-t0)/260));q.value=q.from+((on?1:0)-q.from)*v;if(q.value>0&&q.value<1)DIRTY=ApertureUI.markDirty();return q.value}
+
+function bridgeLen(now){BRR=Math.max(0,(W-DOCK.expX1)*bridgeK(BRONR,BRTR,now,'R'));return Math.max(0,DOCK.expX0*bridgeK(BRON,BRT,now,'L'))}
+let CPAD=null;function slideGrip(x,y,c){for(let i=0;i<4;i++){const xx=x+i*4.5;X.fillStyle='rgba(0,0,0,.5)';X.fillRect(xx+1,y-8,1.4,16);X.fillStyle=c;X.fillRect(xx,y-8,1.4,16)}}   // raised ridges: the pad reads as a slide button
+// operator 17:32 PT: HIDDEN mode. Only the clock's 11-to-1 cap shows above the bottom edge and the dock is gone; a grab pad on
+// the top of the clock pulls the dock back up (drag up = compact, drag down = hidden; a plain click toggles too). Remembered here.
+let HIDD=false,HK=0,HKT=0,GRAB=null,GRABHOV=false;try{HIDD=localStorage.getItem('dockHidden')==='1';HK=HIDD?1:0}catch(e){}
+function setHidden(v){if(v===HIDD)return;HIDD=v;try{localStorage.setItem('dockHidden',v?'1':'0')}catch(e){}if(v){if(!apLinkedDock()){BAR_ON=false;barAt=performance.now();}CLKHOV=false;NUBHOV=null}DIRTY=ApertureUI.markDirty()}
+function grabHit(bx,by){const cr=(R.bezel+16)*CK,d=Math.hypot(bx-1720,by-CY),a=Math.atan2(by-CY,bx-1720)*180/Math.PI;return EM<0.05&&d>cr-20&&d<cr+8&&a>-106&&a<-74}
+let CNUB=[],PADS_NUB=[];const rp4=(x,y,w,h)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(q=>q.map(Math.round));
+let RUNX=0,NUBREG=[],RUNWIDE=false,RUNBLUR=null;const RUNW=76,RUNWX=190;let HX=0,HXT=0,CLKHOV=false,NUBS=[],NUBHOV=null,nubAt=0;let NODEM=null,nodeAt=0;const APTM={open:false,x:0,y:0,exp:new Set(),key:''};let TRAY=null,trayAt=0,BUMPED=false,BUMP_T=-1e9,PADS=[],PADHOV=null,padAt=0;const TICON={};
+function trayImg(id){let im=TICON[id];if(!im){im=new Image();im.onload=()=>{DIRTY=ApertureUI.markDirty()};im.onerror=()=>{setTimeout(()=>{delete TICON[id]},5000)};im.src='/constellation/tray/icon?id='+encodeURIComponent(id);TICON[id]=im}return im.complete&&im.naturalWidth?im:null}
+function drawDock(now){BARHIT=[];PADS_NUB=[];CPAD=null;const b=barRect(),cx=1720,clockR=(R.bezel+16)*CK,COL=(R.bezel+16)*DOCK.restK,yc=DOCK.row,S=DOCK.slot,ch=30;
+ const NUBW=34;BRL=bridgeLen(now);const rr0=Math.min(DOCK.rad,b.h/2),rl=BRL>=b.x-1?0:rr0,rrr=BRR>=W-(b.x+b.w)-1?0:rr0;X.save();X.beginPath();X.roundRect(b.x-BRL,b.y,b.w+BRL+BRR,b.h+24,[rl,rrr,0,0]);glassFill(b.x,b.y,b.w,b.h,.96);X.strokeStyle='rgba(255,255,255,.08)';X.lineWidth=1;X.stroke();
+ if(false&&now-BUMP_T<520){const k=1-(now-BUMP_T)/520;X.save();X.globalAlpha=k*.9;const g=ApertureUI.material(()=>{const g=X.createRadialGradient(b.x,yc,0,b.x,yc,120);g.addColorStop(0,'rgba(43,231,223,.8)');g.addColorStop(1,'rgba(43,231,223,0)');return g},'rgba(43,231,223,.8)');X.fillStyle=g;X.fillRect(b.x,b.y,120,b.h);X.restore();DIRTY=ApertureUI.markDirty()}
+ // operator 17:41 PT: corner nubs. The side primaries' DOCK nubs live on this display's bottom corners and float in only in dock
+ // (peek) mode. The bridge runs out to its nub; when it lands, the nub lights and draws out that side's primary.
+ CNUB=[];{const k=Math.max(E_C(HX)*(1-EM)*(1-HK),BRL>1||BRR>1?1:0);if(k>0.02&&!HIDE)for(const [side,x0,on,t0,lab,col] of [['L',0,BRL>=DOCK.expX0-1,BRT,'SERVICES',T.teal],['R',W-NUBW,BRR>=W-DOCK.expX1-1,BRTR,'GAMES',T.amber]]){
+  const lit=on?Math.max(0,1-(now-t0-BRMS)/900):0,y0=DOCK.barY1-DOCK.expH,sl=(1-k)*NUBW*(side==='L'?-1:1);X.save();X.globalAlpha=k;X.beginPath();X.roundRect(x0+sl,y0,NUBW,DOCK.expH+24,side==='L'?[0,16,0,0]:[16,0,0,0]);glassFill(x0,y0,NUBW,DOCK.expH,.97);
+  X.strokeStyle=on?col:'rgba(255,255,255,.14)';X.lineWidth=on?1.5:1;X.stroke();if(lit>0){X.shadowColor=col;X.shadowBlur=ApertureUI.effects.glow?24*lit:0;X.strokeStyle=col;X.stroke();X.shadowBlur=0;DIRTY=ApertureUI.markDirty()}
+  X.translate(x0+sl+NUBW/2,y0+DOCK.expH/2);X.rotate(side==='L'?-Math.PI/2:Math.PI/2);txt(lab,0,3,on?col:'rgba(223,255,253,.55)','800 7px "Segoe UI"','center');X.restore();
+  CNUB.push(rp4(x0+sl,y0,NUBW,DOCK.expH));PADS_NUB.push({x:x0,y:y0,w:NUBW,h:DOCK.expH,msg:side==='L'?'B:1':'G:1',dw:side==='L'?500:220,tip:[lab,'hold to connect']})}}
+ // bezel cradle around the seated clock
+ X.beginPath();X.arc(cx-OFX,CY,clockR,0,7);X.fillStyle='rgba(27,20,34,.97)';X.fill();X.strokeStyle='rgba(147,75,255,.7)';X.lineWidth=2;X.stroke();
+ X.beginPath();X.arc(cx-OFX,CY,clockR-6,Math.PI*.15,Math.PI*.85);X.strokeStyle=T.teal;X.lineWidth=4;X.globalAlpha=.7;X.stroke();X.globalAlpha=1;
+ if(EM<0.05){const gh=GRABHOV||GRAB,a0=-Math.PI*.58,a1=-Math.PI*.42,r0=clockR-14,r1=clockR+2,G=new Path2D();G.arc(cx,CY,r1,a0,a1);G.arc(cx,CY,r0,a1,a0,true);G.closePath();   // grab pad: a slide-button cap on the clock top
+  const gg=ApertureUI.material(()=>{const gg=X.createLinearGradient(0,CY-r1,0,CY-r0);gg.addColorStop(0,gh?'rgba(43,231,223,.35)':'rgba(70,58,118,.95)');gg.addColorStop(1,gh?'rgba(43,231,223,.12)':'rgba(30,25,56,.95)');return gg},gh?'rgba(43,231,223,.35)':'rgba(70,58,118,.95)');X.fillStyle=gg;X.fill(G);X.strokeStyle=gh?T.teal:'rgba(255,255,255,.18)';X.lineWidth=1;X.stroke(G);
+  for(let k=-2;k<=2;k++){const a=-Math.PI/2+k*.028;X.beginPath();X.moveTo(cx+(r0+4)*Math.cos(a),CY+(r0+4)*Math.sin(a));X.lineTo(cx+(r1-3)*Math.cos(a),CY+(r1-3)*Math.sin(a));X.strokeStyle=gh?'#dffffd':'rgba(255,255,255,.5)';X.lineWidth=1.3;X.stroke()}}
+ X.translate(0,(lerp(DOCK.compactH,DOCK.expH,BHt)+14)*E_C(HK));   // hidden: the dock's contents go down with the bar
+ const shown=(x,w)=>cl(Math.min(x-(b.x+10),b.x+b.w-10-(x+w))/14);   // fully inside the bar = 1; slots outside are simply not drawn yet
+ const CL=1720-DOCK.compactW/2+12,CR=1720+DOCK.compactW/2-12,PADW=110,SPW=110,LMIN=DOCK.expX0+12+SPW+12,RMAX=DOCK.expX1-12-PADW-12,g2=20,gp=24;   // compact edges, pad zones
+ const slotBg=(x,on,sz=S,yy=yc-S/2)=>{X.beginPath();X.roundRect(x,yy,sz,sz,sz>24?9:6);X.fillStyle=on?'rgba(43,231,223,.14)':'rgba(29,24,50,.6)';X.fill();if(on){X.strokeStyle='rgba(43,231,223,.6)';X.lineWidth=1;X.stroke()}};
+ // one app slot: full size inside the compact bar; outside it the extras sit in a 2-row grid of small slots (operator 15:30 PT)
+ const appSlot=(x,y,sz,icon,name,on,n,act,tip)=>{const a=shown(x,sz);if(a<=0)return;X.globalAlpha=a;slotBg(x,on,sz,y);const isz=sz>24?22:sz>18?15:Math.round(sz*.8);const im=icon&&(icon.startsWith('tray:')?trayImg(icon.slice(5)):iconImg(icon));
+  if(im)X.drawImage(im,x+(sz-isz)/2,y+(sz-isz)/2,isz,isz);else{X.beginPath();X.roundRect(x+(sz-isz)/2,y+(sz-isz)/2,isz,isz,4);X.fillStyle=HUE(name);X.fill();txt(ini(name),x+sz/2,y+sz/2+(sz>24?4:3),T.bg,'700 '+(sz>24?9:7)+'px "Segoe UI"','center')}
+  if(sz>24){X.fillStyle=on?T.teal:T.mute;const iw=on?14:Math.min(4*(n||1)+2,12);X.beginPath();X.roundRect(x+sz/2-iw/2,y+sz-3,iw,2.5,1.25);X.fill()}else if(on){X.fillStyle=T.teal;X.fillRect(x+4,y+sz-2,sz-8,1.5)}
+  if(n>1){const rr=sz>24?6.5:5;X.beginPath();X.arc(x+sz-3,y+3,rr,0,7);X.fillStyle=T.pink;X.fill();txt(String(n),x+sz-3,y+3+(sz>24?3.5:2.8),T.bg,'700 '+(sz>24?9:7)+'px "Segoe UI"','center')}
+  X.globalAlpha=1;if(a>.9&&act)BARHIT.push({x,y,w:sz,h:sz,act,tip})};
+ // left of the clock, outward: search, open-app groups (compact row, then a small 2-row grid for the rest)
+ let x=cx-COL-14-S;{const a=shown(x,S);if(a>0){X.globalAlpha=a;slotBg(x,false);txt('⌕',x+S/2,yc+6,T.teal,'600 17px "Segoe UI"','center');X.globalAlpha=1;if(a>.9)BARHIT.push({x,y:yc-S/2,w:S,h:S,act:{k:'open',search:1},tip:['Apps','search, pinned, recent, windows']})}x-=S+6}
+ /* operator 20:08: Chrome moved to the corner right of the clock, before the Run box */   // operator 17:56 PT: Chrome sits beside the clock in every dock mode
+ let gi=0;for(const g of groups()){const act=g.wins.some(w=>w.active),A={k:'focus',h:g.wins[0].h,peek:g.wins.map(w=>w.h)},tp=[g.name+(g.wins.length>1?' · '+g.wins.length+' windows':''),...g.wins.slice(0,3).map(w=>w.title)];
+  if(x>=CL){appSlot(x,yc-S/2,S,g.wins[0].icon,g.name,act,g.wins.length,A,tp);x-=S+6;continue}
+  if(gi===0)x=CL-gp+2;const gx=x-Math.floor(gi/2)*gp,gy=yc-S/2+(gi%2?gp-4:-6);if(gx<LMIN)break;appSlot(gx,gy,g2,g.wins[0].icon,g.name,act,g.wins.length,A,tp);gi++}
+ // right of the clock, outward: time, tray icons (compact row), then the larger tray: overflow icons in a grid + counts + toggles
+ let r=cx+COL+14;const now2=new Date();/* operator 20:08 PT: static Chrome icon in the corner beside the clock base *//* operator 20:14: half the static Aperture icon (AXW 30) *//* ce 2026-12-15 operator 12:16-12:33 PT (mockup I, 'Bloom, in the bar'): pinned apps grow out of Chrome as a sprig of rounded hex cells inside today's bar; the Run box follows the cluster */{const pins0=((APPS&&APPS.pinned)||[]).map(id=>((APPS.installed||[]).find(a=>a.id===id))).filter(Boolean),open0=new Set(((APPS&&APPS.windows)||[]).map(w=>w.app));r=bloomPins(r,yc,shown,appSlot,pins0,open0,CR-10-RUNW-10)}RUNX=r+6;r=RUNX+(RUNWIDE?RUNWX:RUNW)+10;   // operator 15:57 PT: no digital clock; a Run box sits here (DOM input placed by placeRun)
+ // operator 15:51 PT: compact shows only pinned apps (about 15% larger than the mini tray); the mini tray (every tray icon, two rows)
+ // appears beyond the compact edge when the bar expands
+ const P2=24,pp=28,pins=((APPS&&APPS.pinned)||[]).map(id=>((APPS.installed||[]).find(a=>a.id===id))).filter(Boolean),openIds=new Set(((APPS&&APPS.windows)||[]).map(w=>w.app));
+ const AXW=30,AXX=CR-26-AXW;/* operator 12:39 PT: the Aperture button lives in the bloom now (leftmost, largest) */
+ /* ce 2026-12-15: the single-row pinned strip moved into bloomPins() */
+ const tr=((TRAY&&TRAY.icons)||[]).filter(t=>!/^(apertureshell|constellation-desktop)(\.exe)?$/i.test(t.exe||''));let ti=0;r+=4;/* operator 12:49 PT: the tray grid starts right after the Run box so it shows in compact mode too (it used to begin past the compact edge) */
+ const tact=(t,xx)=>({k:'tray',id:t.id,x:Math.round(xx),y:Math.round(DOCK.barY1-DOCK.compactH)}),ttip=t=>[t.title||t.exe||'Tray icon',(t.exe?t.exe+' · ':'')+'click / right-click for its menu'];
+ for(const t of tr){const gx=r+Math.floor(ti/2)*gp,gy=yc-S/2+(ti%2?gp-4:-6);if(gx+g2>RMAX)break;appSlot(gx,gy,g2,'tray:'+t.id,t.title||t.exe,false,0,tact(t,gx+g2/2),ttip(t));ti++}
+ if(ti)r+=Math.ceil(ti/2)*gp+4;
+ if(TRAY&&TRAY.error&&!tr.length){const a=shown(r,150);if(a>0){X.globalAlpha=a;txt('tray: '+TRAY.error,r,yc+4,T.dim,'500 11px "Segoe UI"',undefined,150);X.globalAlpha=1}r+=160}
+ r+=8;const chn=(DAY&&DAY.comms&&DAY.comms.channels)||null,L={discord:'Discord',whatsapp:'WhatsApp',email:'Email',linkedin:'LinkedIn',phonelink:'Phone'};
+ const chip2=(w,label,c,act,tip,on)=>{if(r+w>RMAX){return}const a=shown(r,w);if(a>0){X.globalAlpha=a;X.beginPath();X.roundRect(r,yc-ch/2,w,ch,ch/2);X.fillStyle=on?'rgba(43,231,223,.14)':T.inner;X.fill();X.strokeStyle=on?T.teal:T.edge;X.lineWidth=1;X.stroke();txt(label,r+w/2,yc+5,c||T.ink,'600 13px "Segoe UI"','center',w-10);X.globalAlpha=1;if(a>.9)BARHIT.push({x:r,y:yc-ch/2,w,h:ch,act,tip})}r+=w+6};
+ if(chn)for(const k of Object.keys(L)){const n=(chn[k]||{}).unread||0;chip2(L[k].length*7.5+34,`${L[k]} ${n}`,n?T.ink:T.dim,{k:'none'},[L[k],n+' waiting · counts only'])}
+ r+=8;const tray2=(CTL&&CTL.tray)||{},au=(CTL&&CTL.audio)||{};
+ for(const [lab,on,act] of [['Night',tray2.overnight==='1',{k:'op',op:tray2.overnight==='1'?'normal':'overnight'}],['Game',tray2.game==='1',{k:'op',op:tray2.game==='1'?'normal':'game'}],['Speakers',au.out==='speakers',{k:'audio',cmd:'out speakers'}],['Headset',au.out==='headset',{k:'audio',cmd:'out headset'}]])chip2(lab.length*8+26,lab,on?T.teal:T.mute,act,[lab,on?'on':'off'],on);
+ // pads (operator 15:30 PT): hovering a pad opens only that neighbour; the tiny pad under the clock opens everything
+ const pad=(px,label,msg,c,pw=PADW)=>{const a=cl((BW-0.85)/0.15);/* pads sit at the bar's own ends (the 70% mark) */if(a<=0)return;const hv=PADHOV===msg,dw=msg==='B:1'?500:220,pk=hv?cl((now-padAt)/dw):0,fired=hv&&pk>=1,
+   grow=fired?E_C(cl((now-padAt-dw)/260)):0,gx=msg==='B:1'?px-(px-DOCK.expX0)*grow:px,gw=pw+(px-gx),gh=34+10*grow;   // after the dwell the SERVICES pad grows out to the bezel: the nudge
+  X.globalAlpha=a*(hv?1:.85);X.beginPath();X.roundRect(gx,yc-gh/2,gw,gh,12);{const g=ApertureUI.material(()=>{const g=X.createLinearGradient(0,yc-gh/2,0,yc+gh/2);g.addColorStop(0,hv?'rgba(43,231,223,.20)':'rgba(58,48,98,.75)');g.addColorStop(1,hv?'rgba(43,231,223,.08)':'rgba(24,20,44,.75)');return g},hv?'rgba(43,231,223,.20)':'rgba(58,48,98,.75)');X.fillStyle=g}X.fill();
+  slideGrip(msg==='B:1'?gx+12:gx+gw-12-14,yc,hv?T.teal:'rgba(255,255,255,.55)');
+  if(hv&&pk<1){X.save();X.clip();X.fillStyle='rgba(43,231,223,.22)';X.fillRect(gx,yc-gh/2,gw*pk,gh);X.restore()}   // dwell progress
+  X.strokeStyle=hv?T.teal:'rgba(255,255,255,.1)';X.setLineDash(fired?[]:[3,3]);X.lineWidth=fired?1.5:1;X.stroke();X.setLineDash([]);
+  txt(label,gx+gw/2+(msg==='B:1'?10:-10),yc+4,c,'600 '+(pw>200?13:11)+'px "Segoe UI"','center',gw-34);X.globalAlpha=1;if(hv&&grow<1)DIRTY=ApertureUI.markDirty();if(a>.9)PADS.push({x:px,y:yc-17,w:pw,h:34,msg,dw,tip:[label.replace(/[◂▸]/g,'').trim(),msg==='B:1'?'hold the pointer here for half a second':'hover to open']})};
+ PADS=[...PADS_NUB];if(HK>0.5){BARHIT=[];X.restore();return}pad(DOCK.expX0+12,'◂ SERVICES','B:1',T.teal,SPW);pad(DOCK.expX1-12-PADW,'GAMES ▸','G:1',T.amber);
+ CPAD=null;if(BW>0.9&&EM<0.05){   // operator 16:58 PT: the everything-pad hugs the clock from 5:00 to 7:00 and runs down to the dock's bottom edge
+  const padShift=(lerp(DOCK.compactH,DOCK.expH,BHt)+14)*E_C(HK),padCY=CY-padShift,r0=clockR-1.5/(SC*DPR),a0=Math.PI/3,a1=2*Math.PI/3,pts=[];for(let i=0;i<=16;i++){const a=a0+(a1-a0)*i/16;pts.push([cx+r0*Math.cos(a),padCY+r0*Math.sin(a)])}
+  const yb=DOCK.barY1,ray=a=>[cx+(yb-padCY)/Math.sin(a)*Math.cos(a),yb];pts.push(ray(a1),ray(a0));const P=new Path2D();pts.forEach((q,i)=>i?P.lineTo(q[0],q[1]):P.moveTo(q[0],q[1]));P.closePath();
+  const hv=PADHOV==='A:1';X.globalAlpha=hv?1:.85;const g=ApertureUI.material(()=>{const g=X.createLinearGradient(0,padCY+r0*.86,0,yb);g.addColorStop(0,hv?'rgba(43,231,223,.24)':'rgba(58,48,98,.8)');g.addColorStop(1,hv?'rgba(43,231,223,.08)':'rgba(24,20,44,.8)');return g},hv?'rgba(43,231,223,.24)':'rgba(58,48,98,.8)');X.fillStyle=g;X.fill(P);
+  X.strokeStyle=hv?T.teal:'rgba(255,255,255,.12)';X.lineWidth=1;X.stroke(P);
+  for(let k=0;k<3;k++){const rr=r0+9+k*5;X.beginPath();X.arc(cx,padCY,rr,Math.PI/2-.16,Math.PI/2+.16);X.strokeStyle='rgba(0,0,0,.45)';X.lineWidth=1.2;X.stroke();X.beginPath();X.arc(cx,padCY,rr+1.2,Math.PI/2-.16,Math.PI/2+.16);X.strokeStyle=hv?'rgba(43,231,223,.8)':'rgba(255,255,255,.35)';X.stroke()}
+  X.globalAlpha=1;CPAD=pts.map(([x,y])=>[Math.round(x),Math.round(y+padShift)]);const screenPad=new Path2D();screenPad.addPath(P,new DOMMatrix().translate(0,padShift));PADS.push({path:screenPad,msg:'A:1',tip:['Everything','hover to open every widget']})}
+ X.restore()}
+
+// ---------- apps ring (operator 14:45 PT): between the wedges and the cards; real icons, context under each app ----------
+const RINGS=[{id:'pinned',label:'PINNED',a0:-200,a1:-150,c:T.amber},{id:'recent',label:'RECENT',a0:-150,a1:-90,c:T.teal},{id:'constellation',label:'CONSTELLATION',a0:-90,a1:-30,c:T.vio},{id:'windows',label:'WINDOWS',a0:-30,a1:20,c:T.pink}];
+const ICON={};function iconImg(id){if(!id)return null;let im=ICON[id];if(!im){im=new Image();im.onload=()=>{DIRTY=ApertureUI.markDirty()};im.onerror=()=>{setTimeout(()=>{delete ICON[id];DIRTY=ApertureUI.markDirty()},3000)};im.src='/constellation/app/icon?id='+encodeURIComponent(id);ICON[id]=im}return im.complete&&im.naturalWidth?im:null}
+const ago2=s=>{if(!s)return'';const m=(Date.now()-new Date(s))/6e4;return m<1?'now':m<60?Math.round(m)+' m ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'};
+const LINKS_NAME={harmony:'Harmony',muse:'Muse',plex:'Plex',prometheus:'Prometheus',portainer:'Portainer',proxmox:'Proxmox',gitea:'Gitea',door:'Door',chord:'Chord',mint:'MINT',prism:'Prism',lumina:'Lumina',tdarr:'Tdarr',fan:'Fan'};
+let LINKS=null,FEEDC=null,linksAt=0;
+function ringItems(id){const A=APPS||{},ins=A.installed||[],byId=Object.fromEntries(ins.map(a=>[a.id,a]));
+ if(id==='pinned')return(A.pinned||[]).filter(i=>byId[i]).map(i=>({icon:i,name:byId[i].name,sub:(A.windows||[]).some(w=>w.app===i)?'open':'',act:{k:'launch',id:i}}));
+ if(id==='recent')return(A.recent||[]).map(r=>({icon:r.id,name:r.name,sub:ago2(r.at),act:{k:'launch',id:r.id}}));
+ if(id==='windows'){const m=new Map();for(const w of A.windows||[]){const k=w.app||w.exe;if(!m.has(k))m.set(k,{icon:w.icon,name:(byId[w.app]||{}).name||w.exe.replace(/\.exe$/i,''),n:0,h:w.h,title:w.title,active:false});const g=m.get(k);g.n++;g.active=g.active||w.active}
+  return[...m.values()].map(g=>({icon:g.icon,name:g.name,sub:g.n>1?g.n+' windows':(g.active?'active':''),title:g.title,act:{k:'focus',h:g.h},on:g.active}))}
+ // constellation: MooseNet apps on this PC + configured service links, with live service state
+ const svc=(((FEEDC||{}).sections||{}).lumina||{}).services||[],st=n=>{const x=svc.find(s=>s.name===n);return x?x.state:''};
+ const out=[];for(const nm of['Terminus','Aperture']){const a=ins.find(x=>x.name.toLowerCase().includes(nm.toLowerCase()));out.push({icon:a&&a.id,name:nm+(nm==='Terminus'?' Desktop':''),sub:a?(st(nm.toLowerCase())||'installed'):'not installed',act:a?{k:'launch',id:a.id}:null,glyph:nm[0]})}
+ for(const k of LINKS||[])out.push({name:LINKS_NAME[k]||k,sub:st(k)||'link',act:{k:'link',key:k},glyph:(LINKS_NAME[k]||k)[0],c:st(k)==='down'?T.red:null});return out}
+function ringProg(now){const t=now-T0;if(RM)return TGT?1:0;return TGT?E_C(cl((t-250)/280)):1-E_X(cl(t/160))}
+
+// ---------- apps panels (operator 15:03 PT): outside the wedge cards, between them and the grid; squared room for
+// search, pins, recents, running windows and Constellation apps. Small real icons, context on every row.
+// Outer layer (operator 15:21 PT): "another layer of wedge cards above the existing ones for the apps". Five cards frame
+// the Sunburst between its cards and the outer grid: top-left all apps, top-centre search + pinned, top-right Constellation,
+// left recent, right windows. Revealed after the cards (layer order: clock, wedges, cards, apps layer, grid).
+const AP={apTL:[862,612,568,188,0],apTC:[1442,612,556,188,1],apTR:[2010,612,568,188,2],apL:[862,812,318,536,3],apR:[2260,812,318,536,4]};let APKEY='',AQCAT='all';
+function layerK(now,i){const t=now-T0;if(RM)return TGT?1:0;return TGT?E_C(cl((t-560-i*40)/300)):1-E_X(cl((t-(4-i)*20)/160))}
+const ic=(id,name,c)=>`<i class=gy style="background:${c||HUE(name)}">${escH(ini(name))}${id?`<img alt="" src="/constellation/app/icon?id=${encodeURIComponent(id)}" onerror="this.remove()">`:''}</i>`;
+function sec(title,c,count,body,fl){return`<div class="sec${fl?' fl':''}"><h6 style="color:${c}">${title}<span>${count}</span></h6>${body}</div>`}
+const CATS=['all','work','tools','other'];
+function renderPanels(){if(!APPS)return;const A=APPS,q=$('aq').value.trim().toLowerCase(),pins=new Set(A.pinned||[]),ins=A.installed||[];
+ const key=JSON.stringify([q,AQCAT,A.pinned,A.recent,(A.windows||[]).map(w=>[w.h,w.title,w.active]),ins.length,LINKS,(((FEEDC||{}).sections||{}).lumina||{}).services]);if(key===APKEY)return;APKEY=key;
+ $('aqn').textContent=ins.length+' installed';
+ // top-left: every installed app, filtered live by the search box and a category
+ const list=ins.filter(a=>(AQCAT==='all'||a.cat===AQCAT)&&(!q||a.name.toLowerCase().includes(q))).sort((a,b)=>a.name.localeCompare(b.name));
+ $('apTL').innerHTML=`<h6 style="color:#2be7df">${q?'RESULTS':'ALL APPS'}<span>${list.length} of ${ins.length}</span></h6><div class=cat>${CATS.map(c=>`<button data-cat=${c} class="${AQCAT===c?'on':''}">${c[0].toUpperCase()+c.slice(1)}</button>`).join('')}</div><div class=cols>${list.length?list.slice(0,240).map(a=>`<div class=rw role=button tabindex=0 data-launch="${escH(a.id)}" title="${escH(a.name)}">${ic(a.id,a.name)}<span class=nm style="max-width:none;flex:1">${escH(a.name)}</span><button class="pn ${pins.has(a.id)?'on':''}" data-pin="${escH(a.id)}" aria-label="${pins.has(a.id)?'Unpin':'Pin'} ${escH(a.name)}">${pins.has(a.id)?'★':'☆'}</button></div>`).join(''):'<div class=em>No installed app matches</div>'}</div>`;
+ // top-centre: pinned favourites under the search box
+ const pi=ringItems('pinned').slice(0,20);
+ $('apTCb').innerHTML=sec('PINNED','#f6c75f',pi.length+' / 20',pi.length?`<div class="ig c10">${pi.map(it=>`<button class=it data-launch="${escH(it.act.id)}" title="${escH(it.name)}${it.sub?' · '+it.sub:''}">${ic(it.icon,it.name)}<span>${escH(it.name)}</span>${it.sub==='open'?'<i class=dt style="background:#2be7df"></i>':''}</button>`).join('')}</div>`:'<div class=em>Pin apps with ☆ in All apps</div>');
+ // top-right: Constellation apps + service links with live state and context
+ const co=ringItems('constellation'),up=co.filter(x=>x.sub==='up').length,dn=co.filter(x=>x.sub==='down').length;
+ $('apTR').innerHTML=`<h6 style="color:#934bff">CONSTELLATION<span>${co.length} apps · ${up} up${dn?' · '+dn+' down':''}</span></h6><div class=tg>${co.map(it=>{const d=it.sub==='up'?'#37e08a':it.sub==='down'?'#ff5a6a':'#cdc5de';const a=it.act||{};return`<button class=tl ${a.k==='launch'?`data-launch="${escH(a.id)}"`:a.k==='link'?`data-link="${escH(a.key)}"`:'disabled'} title="${escH(it.name)} · ${escH(it.sub)}">${ic(it.icon,it.name,it.c)}<div><b>${escH(it.name)}</b><small><span style="color:${d}">●</span> ${escH(it.sub)}</small></div></button>`}).join('')}</div>`;
+ // left: recent apps with how long ago and whether they are open
+ const re=ringItems('recent').filter(r=>!pins.has(r.act.id)).slice(0,24);
+ $('apL').innerHTML=sec('RECENT','#2be7df',re.length+' apps',`<div class=ls>${re.length?re.map(it=>`<div class=rw role=button tabindex=0 data-launch="${escH(it.act.id)}" title="${escH(it.name)}">${ic(it.icon,it.name)}<span class=nm style="max-width:60%">${escH(it.name)}</span><span class=sb>${(A.windows||[]).some(w=>w.app===it.act.id)?'open':''}</span><small>${escH(it.sub)}</small></div>`).join(''):'<div class=em>Apps you use appear here</div>'}</div>`,1)+`<div class=ft><span>${A.scanned?'indexed '+new Date(A.scanned).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}</span><span>Enter launches the first match</span></div>`;
+ // right: every open window, active first
+ const wins=(A.windows||[]).slice().sort((a,b)=>(b.active?1:0)-(a.active?1:0)),byId=Object.fromEntries(ins.map(a=>[a.id,a])),cnt={};wins.forEach(w=>{const k=w.app||w.exe;cnt[k]=(cnt[k]||0)+1});
+ const nm=w=>(byId[w.app]||{}).name||w.exe.replace(/\.exe$/i,'');
+ $('apR').innerHTML=sec('WINDOWS','#f06acf',wins.length+' open · '+Object.keys(cnt).length+' apps',`<div class=ls>${wins.length?wins.map(w=>`<div class="rw${w.active?' on':''}" role=button tabindex=0 data-focus="${escH(w.h)}" title="${escH(nm(w))} · ${escH(w.title)}">${ic(w.icon,nm(w))}<span class=nm>${escH(nm(w))}</span><span class=sb>${escH(w.title)}</span>${cnt[w.app||w.exe]>1?`<small>×${cnt[w.app||w.exe]}</small>`:''}</div>`).join(''):'<div class=em>Nothing open</div>'}</div>`,1)}
+// Run box: Enter launches the best installed-app match, or opens a Constellation service by name. It never runs shell commands.
+function runMatches(q){q=q.trim().toLowerCase();if(!q)return[];const ins=(APPS&&APPS.installed)||[],out=[];
+ for(const a of ins){const n=a.name.toLowerCase();if(n.startsWith(q))out.push({s:0,name:a.name,act:{k:'launch',id:a.id}});else if(n.includes(q))out.push({s:1,name:a.name,act:{k:'launch',id:a.id}})}
+ for(const k of LINKS||[]){const n=(LINKS_NAME[k]||k).toLowerCase();if(n.startsWith(q)||n.includes(q))out.push({s:n.startsWith(q)?0:1,name:LINKS_NAME[k]||k,act:{k:'link',key:k}})}
+ return out.sort((a,b)=>a.s-b.s||a.name.length-b.name.length)}
+let RUNKEY='';function placeRun(){const w=$('runw'),b=barRect(),vis=!HIDE&&HK<0.3&&RUNX>=b.x+10&&RUNX+RUNW<=b.x+b.w-10;w.style.left=RUNX*SC+'px';w.style.top=(DOCK.row-13)*SC+'px';w.style.transform=`scale(${SC})`;w.style.display=vis?'flex':'none';
+ const k=((APPS&&APPS.installed)||[]).length+'|'+(LINKS||[]).length;if(k!==RUNKEY){RUNKEY=k;$('runl').innerHTML=((APPS&&APPS.installed)||[]).map(a=>`<option value="${escH(a.name)}">`).concat((LINKS||[]).map(x=>`<option value="${escH(LINKS_NAME[x]||x)}">`)).join('')}}
+/* ce 2026-12-15 operator 12:53 PT (flash on click): activating the window bounces focus once (focus, blur, focus). Width follows a latch, not :focus: wide on the first focus, narrow only after focus has stayed away 250 ms. */
+$('runq').addEventListener('focus',()=>{clearTimeout(RUNBLUR);RUNBLUR=null;BAR_ON=true;barLeave=0;if(!RUNWIDE){RUNWIDE=true;$('runq').classList.add('wide');hostMsg('K:1');DIRTY=ApertureUI.markDirty()}});
+$('runq').addEventListener('blur',()=>{clearTimeout(RUNBLUR);RUNBLUR=setTimeout(()=>{RUNBLUR=null;if(document.activeElement===$('runq'))return;RUNWIDE=false;$('runq').classList.remove('wide');hostMsg('K:0');DIRTY=ApertureUI.markDirty()},250)});
+$('runq').addEventListener('keydown',e=>{e.stopPropagation();lastActivity=Date.now();barLeave=0;if(e.key==='Escape'){$('runq').value='';$('runq').blur()}
+ if(e.key==='Enter'){const m=runMatches($('runq').value)[0];if(m){barAct(m.act);$('runq').value='';$('runq').blur()}else{$('runq').style.boxShadow='inset 0 0 0 1px #ff5a6a';setTimeout(()=>$('runq').style.boxShadow='',600)}}});
+function placePanels(now){placeRun();let any=0;for(const id in AP){const el=$(id),L=AP[id],k=HIDE||ARR?0:layerK(now,L[4]);any=Math.max(any,k);el.style.left=L[0]*SC+'px';el.style.top=L[1]*SC+'px';el.style.width=L[2]+'px';el.style.height=L[3]+'px';el.style.transform=`scale(${SC}) translateY(${((1-k)*10).toFixed(1)}px)`;el.style.opacity=k.toFixed(3);el.style.pointerEvents=k>0.9?'auto':'none'}
+ if(any>0.01)renderPanels();if(TGT&&now-T0<1100)DIRTY=ApertureUI.markDirty()}
+$('aq').addEventListener('input',()=>{lastActivity=Date.now();renderPanels()});
+$('aq').addEventListener('keydown',e=>{e.stopPropagation();lastActivity=Date.now();if(e.key==='Escape'){if($('aq').value){$('aq').value='';renderPanels()}else{$('aq').blur();retarget(0)}}if(e.key==='Enter'){const f=$('apTL').querySelector('[data-launch]');if(f)f.click()}});
+$('aq').addEventListener('focus',()=>hostMsg('K:1'));$('aq').addEventListener('blur',()=>hostMsg('K:0'));
+for(const id in AP)$(id).addEventListener('click',async e=>{e.stopPropagation();lastActivity=Date.now();const t=e.target;
+ const p=t.closest('[data-pin]');if(p){const on=!(APPS.pinned||[]).includes(p.dataset.pin);await deskPost('/constellation/app/pin?id='+encodeURIComponent(p.dataset.pin)+'&on='+(on?1:0));appsAt=0;APKEY='';poll();return}
+ const c=t.closest('[data-cat]');if(c){AQCAT=c.dataset.cat;APKEY='';renderPanels();return}
+ const l=t.closest('[data-launch]');if(l){$('aq').value='';barAct({k:'launch',id:l.dataset.launch});return}
+ const f=t.closest('[data-focus]');if(f){barAct({k:'focus',h:f.dataset.focus});return}
+ const k=t.closest('[data-link]');if(k){barAct({k:'link',key:k.dataset.link})}});
+// launcher panels (app-launcher.md): fade inside final bounds after the wedges; never travel through rays or cards
+const LB={lbro:[64,920,320,416]},LOPEN={lbro:[0,180]},LCLOSE={lbro:[0,120]};let SRCH=false,SRCH_T=-1e9;
+let LCAT='all';
+function placeLauncher(now){const t=now-SRCH_T;for(const k in LB){const el=$(k),L=LB[k];let a;if(SRCH){const[s0,e0]=LOPEN[k];a=RM?1:E_C(cl((t-s0)/(e0-s0)))}else{const[s0,e0]=LCLOSE[k];a=RM?0:1-E_X(cl((t-s0)/(e0-s0)))}
+  if(HIDE)a=0;el.style.left=L[0]*SC+'px';el.style.top=L[1]*SC+'px';el.style.width=L[2]+'px';el.style.height=L[3]+'px';el.style.transform=`scale(${SC})`;el.style.opacity=a.toFixed(3);el.style.pointerEvents=a>0.9?'auto':'none'}
+ if(LDIRTY&&APPS){LDIRTY=false;renderLauncher()}}
+const escH=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function tile(a,cls,extra){return`<button class="ap ${cls||''}" data-launch="${escH(a.id)}" title="${escH(a.name)}"><img class=gl alt="" src="/constellation/app/icon?id=${encodeURIComponent(a.id)}" onerror="this.style.visibility='hidden'"><span class=nm>${escH(a.name)}</span>${extra||''}</button>`}
+function renderLauncher(){renderBrowser()}
+function renderBrowser(){if(!APPS)return;const q=$('lq').value.trim().toLowerCase(),pins=new Set(APPS.pinned||[]);
+ const list=(APPS.installed||[]).filter(a=>(LCAT==='all'||a.cat===LCAT)&&(!q||a.name.toLowerCase().includes(q)));$('lcnt').textContent=list.length+' of '+(APPS.installed||[]).length;
+ const box=$('lbl'),st=box.scrollTop;box.innerHTML=list.length?list.slice(0,200).map(a=>tile(a,'',`<button class="pn ${pins.has(a.id)?'on':''}" data-pin="${escH(a.id)}" aria-label="${pins.has(a.id)?'Unpin':'Pin'} ${escH(a.name)}">${pins.has(a.id)?'★':'☆'}</button>`)).join(''):'<div class=empty>No installed app matches</div>';box.scrollTop=st}
+const deskPost=u=>fetch(u,{method:'POST',headers:{'X-MooseNet':'desk'}}).then(r=>r.json()).catch(()=>({ok:false}));
+$('lnch').addEventListener('click',async e=>{lastActivity=Date.now();const p=e.target.closest('[data-pin]');if(p){e.stopPropagation();const on=!(APPS.pinned||[]).includes(p.dataset.pin);await deskPost('/constellation/app/pin?id='+encodeURIComponent(p.dataset.pin)+'&on='+(on?1:0));appsAt=0;poll();return}
+ const l=e.target.closest('[data-launch]');if(l){await deskPost('/constellation/app/launch?id='+encodeURIComponent(l.dataset.launch));appsAt=0;setSearch(false);retarget(0);return}
+ const c=e.target.closest('#lcat button');if(c){LCAT=c.dataset.c;document.querySelectorAll('#lcat button').forEach(b=>b.classList.toggle('on',b===c));renderBrowser()}});
+$('lq').addEventListener('input',()=>{lastActivity=Date.now();renderBrowser()});
+$('lq').addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'){if($('lq').value){$('lq').value='';renderBrowser()}else setSearch(false)}if(e.key==='Enter'){const f=$('lbl').querySelector('[data-launch]');if(f)f.click()}});
+$('lq').addEventListener('focus',()=>hostMsg('K:1'));$('lq').addEventListener('blur',()=>hostMsg('K:0'));
+function hostMsg(m){try{window.chrome.webview.postMessage(m)}catch(e){}}
+function setSearch(on){SRCH=on;SRCH_T=performance.now();LDIRTY=true;DIRTY=ApertureUI.markDirty();if(on){lastActivity=Date.now();setTimeout(()=>$('lq').focus(),120)}else{$('lq').blur();$('lq').value='';hostMsg('K:0')}}
+async function barAct(a){lastActivity=Date.now();if(!a)return;
+ if(a.k==='aptmenu'){aptToggle(a);return}
+ if(a.k==='chrome'){chmToggle(a);return}
+ if(a.k==='open'){if(a.search){retarget(1);setTimeout(()=>$('aq').focus(),560);return}retarget(1);return}
+ if(a.k==='launch'){await deskPost('/constellation/app/launch?toggle=1&id='+encodeURIComponent(a.id));appsAt=0;retarget(0);return}   // operator 19:37 PT: click opens, a second click on the app in front closes it
+ if(a.k==='link'){await deskPost('/constellation/open?k='+encodeURIComponent(a.key));retarget(0);return}
+ if(a.k==='tray'){await deskPost('/constellation/tray/click?id='+encodeURIComponent(a.id)+'&b='+(a.b||'left')+'&x='+a.x+'&y='+a.y);return}
+ if(a.k==='focus'){await deskPost('/constellation/window/focus?toggle=1&h='+encodeURIComponent(a.h));appsAt=0;return}
+ if(a.k==='op'){await deskPost('/constellation/action?op='+encodeURIComponent(a.op));return}
+ if(a.k==='surface'){wzOpen(a.tab,a.i);return}
+ if(a.k==='cyc'){wzCycle(a.cell);return}
+ if(a.k==='wsfocus'){const w=WSP.find(q=>q.id===a.id);if(w){w.el.classList.remove('flash');void w.el.offsetWidth;w.el.classList.add('flash')}return}
+ if(a.k==='act'){await fetch('/constellation/act',{method:'POST',headers:{'X-MooseNet':'desk','Content-Type':'application/json'},body:JSON.stringify({uuid:a.uuid,settings:a.settings})}).catch(()=>{});return}
+ if(a.k==='show'){await deskPost('/constellation/show?id='+encodeURIComponent(a.id));return}
+ if(a.k==='light'){await deskPost('/constellation/light?k='+encodeURIComponent(a.k2)+'&v='+encodeURIComponent(a.v));return}
+ if(a.k==='audio'){await deskPost('/constellation/audio?cmd='+encodeURIComponent(a.cmd));return}}
+// ---------- region: tell the host exactly what is drawn so the desktop shows through everywhere else ----------
+// ---------- layer 4: plain grid boxes (no wedge cut-outs) filling the rest of the 75% area, in SCREEN px ----------
+const G4=12,A75={x0:430,y0:180,x1:3010,y1:1260};
+// operator 13:40 PT: boxes at the same density as the portrait widgets (~420 x 290 cells), Controls moved here from the left monitor
+// A / Bezel Cradle grid (tokens.json outerCards): 420x200 cards, pitch 432 x 216 from (430,180); rows 3-4 only in the edge columns
+function cardAt(c,r,cs=1,rs=1){return{x:430+c*432,y:180+r*216,w:420*cs+12*(cs-1),h:200*rs+16*(rs-1)}}
+const GRID=[['controls',0,0,2,2],['tasks',2,0],['wx24',3,0],['wx7',4,0],['mail',5,0],['comms2',2,1],['net',3,1],['power',4,1],['load',5,1],
+ ['cal',0,2],['agenda',0,3],['sun',0,4],['drives',5,2],['cores',5,3],['therm',5,4]];  // columns 1-4, rows 2-4: the Sunburst framed by its apps layer
+function boxes(){return GRID.map(([id,c,r,cs,rs])=>Object.assign({id},cardAt(c,r,cs,rs)))}
+const BOXT={session:['SESSION','WINDOWS · FOCUS',T.vio],apps:['APPS','INSTALLED · PINNED',T.teal],controls:['CONTROLS','DESK · SCENES · AUDIO',T.teal],cal:['CALENDAR','MONTH',T.teal],wx7:['WEATHER','7 DAY',T.amber],mail:['MAIL','UNREAD BY ACCOUNT',T.vio],net:['NETWORK','1 H',T.teal],
+ agenda:['AGENDA','NEXT 48 H',T.teal],tasks:['TASKS','OPEN',T.teal],wx24:['WEATHER','24 H',T.amber],comms2:['COMMS','LATEST',T.vio],power:['POWER','DORK-SLAYER · 1 H',T.amber],
+ therm:['THERMALS','CPU / GPU · 1 H',T.amber],sun:['DAYLIGHT','SUNRISE / SUNSET',T.amber],cores:['CORES','PER-THREAD LOAD',T.vio],drives:['DRIVES','FREE SPACE',T.pink],load:['LOAD','CPU / GPU % · 1 H',T.teal]};
+let BHIT=[];
+function bcalm(b,s){txt(s,b.x+14,b.y+58,T.dim,'500 13px "Segoe UI"',undefined,b.w-28)}
+function blines(b,rows,wide){const rh=Math.min(30,(b.h-56)/Math.max(rows.length,1));rows.forEach((r,i)=>{const y=b.y+58+i*rh;if(y>b.y+b.h-8)return;
+  txt(r[0],b.x+14,y,T.mute,'500 13px "Segoe UI"',undefined,wide?110:(b.w-28)*.42);txt(r[1],b.x+b.w-14,y,r[2]||T.ink,'500 13px "Segoe UI"','right',wide?b.w-140:(b.w-28)*.56);X.fillStyle=T.edge;X.fillRect(b.x+14,y+8,b.w-28,1)})}
+function boxProg(now){const t=now-T0;if(RM)return TGT?1:0;return TGT?cl((t-250)/160):1-cl((t-(GRID.length-1)*8)/120)}
+function boxK(now,i){const t=now-T0;if(RM)return TGT?1:0;return TGT?cl((t-250-i*12)/160):1-cl((t-i*8)/120)}
+function placeCtl(k){const f=$('ctl'),b=boxes().find(q=>q.id==='controls');if(!b)return;const on=k>0.9&&!HIDE;
+ if(on&&!f.src)f.src='controls.html?compact=1&embed=1'+(Q.get('sample')?'&sample=1':'');
+ const ih=b.h-40;f.style.left=(b.x+8)*SC+'px';f.style.top=(b.y+34)*SC+'px';f.style.width=(b.w-16)*SC+'px';f.style.height=ih*SC+'px';
+ f.style.opacity=on?1:0;f.style.pointerEvents=on?'auto':'none'}
+function drawBoxes(now){BHIT=[];const k=boxProg(now);placeCtl(k);if(k<=0.001)return;boxes().forEach((b,i)=>{const kk=boxK(now,i);if(kk<=0)return;const e=easeO(kk);X.save();X.globalAlpha=e;X.translate(0,(1-e)*8);
+  X.beginPath();X.roundRect(b.x,b.y,b.w,b.h,16);X.globalAlpha=e;glassFill(b.x,b.y,b.w,b.h,.97);X.strokeStyle='rgba(255,255,255,.07)';X.lineWidth=1;X.stroke();X.beginPath();X.roundRect(b.x+16,b.y,b.w-32,2,1);X.fillStyle=BOXT[b.id][2];X.globalAlpha=e*.55;X.fill();X.globalAlpha=e;
+  spaced(BOXT[b.id][0],b.x+14,b.y+26,BOXT[b.id][2],'600 13px "Segoe UI"',1.6);txt(BOXT[b.id][1],b.x+b.w-14,b.y+25,T.dim,'500 10px "Segoe UI"','right');
+  if(e>0.9)BOX[b.id](b);X.restore();BHIT.push({b,rows:[BOXT[b.id][0],BOXT[b.id][1]]})})}
+function chart(b,series,unit,lo){const x=b.x+14,y=b.y+44,w=b.w-28,h=b.h-74;X.fillStyle=T.inner;X.beginPath();X.roundRect(x,y,w,h,8);X.fill();
+ const all=series.flatMap(s=>s.h.map(q=>q.s/q.n));if(all.length<2){txt('collecting · 1 h window',x+w/2,y+h/2,T.dim,'500 11px "Segoe UI"','center');return}
+ const mn=lo??Math.min(...all),mx=Math.max(...all)*1.1||1;for(let g=1;g<4;g++){X.fillStyle=T.edge;X.fillRect(x,y+h*g/4,w,1)}
+ series.forEach(s=>{const v=s.h.map(q=>q.s/q.n),off=360-v.length;X.beginPath();v.forEach((q,i)=>{const xx=x+w*(i+off)/359,yy=y+h-6-(h-12)*(q-mn)/(mx-mn||1);i?X.lineTo(xx,yy):X.moveTo(xx,yy)});X.strokeStyle=s.c;X.lineWidth=1.4;X.stroke()});
+ let lx=x;series.forEach(s=>{const v=s.h.map(q=>q.s/q.n),avg=v.reduce((a,b)=>a+b,0)/v.length,pk=Math.max(...v);lx+=txt(`${s.l} avg ${avg.toFixed(1)} · peak ${pk.toFixed(1)} ${unit}`,lx,b.y+b.h-12,s.c,'500 10.5px "Segoe UI"')+18})}
+const BOX={
+ cal(b){const d=new Date(),y0=d.getFullYear(),m0=d.getMonth(),first=new Date(y0,m0,1),days=new Date(y0,m0+1,0).getDate(),start=(first.getDay()+6)%7;
+  txt(d.toLocaleDateString('en-GB',{month:'long',year:'numeric'}).toUpperCase(),b.x+14,b.y+50,T.ink,'500 14px "Segoe UI"');
+  txt(`UTC ${d.toISOString().slice(11,16)}`,b.x+b.w-14,b.y+50,T.mute,'500 12px "Segoe UI"','right');
+  const cw=(b.w-28)/7,rh=Math.min(36,(b.h-90)/7);['M','T','W','T','F','S','S'].forEach((l,i)=>txt(l,b.x+14+cw*i+cw/2,b.y+78,T.dim,'600 10px "Segoe UI"','center'));
+  for(let n=1;n<=days;n++){const c=(start+n-1)%7,r=Math.floor((start+n-1)/7),cx=b.x+14+cw*c+cw/2,cy=b.y+78+rh*(r+1);if(n===d.getDate()){X.beginPath();X.arc(cx,cy-4,Math.min(13,rh/2),0,7);X.strokeStyle=T.teal;X.lineWidth=1.5;X.stroke()}txt(String(n),cx,cy,n===d.getDate()?T.teal:c>4?T.mute:T.ink,'500 12px "Segoe UI"','center')}},
+ net(b){chart(b,[{h:HIST.rx,c:T.teal,l:'↓'},{h:HIST.tx,c:T.pink,l:'↑'}],'Mb/s',0)},
+ load(b){chart(b,[{h:HIST.cpu,c:T.vio,l:'CPU'},{h:HIST.gpu,c:T.teal,l:'GPU'}],'%',0)},
+ controls(b){},
+ session(b){const w=(APPS&&APPS.windows)||[];if(!APPS){bcalm(b,'window list loading');return}const act=w.find(x=>x.active),by={};w.forEach(x=>{const k=x.exe.replace(/\.exe$/i,'');by[k]=(by[k]||0)+1});
+  const top=Object.entries(by).sort((a,c)=>c[1]-a[1]).slice(0,4);blines(b,[['active',act?act.title:'desktop',T.ink],['open windows',String(w.length),T.ink]].concat(top.map(([k,n])=>[k,n+' window'+(n>1?'s':''),T.mute])))},
+ apps(b){if(!APPS){bcalm(b,'app index loading');return}const ins=APPS.installed||[],cat={work:0,tools:0,other:0};ins.forEach(a=>cat[a.cat]=(cat[a.cat]||0)+1);
+  blines(b,[['installed',String(ins.length),T.ink],['pinned',String((APPS.pinned||[]).length),T.ink],['recent',String((APPS.recent||[]).length),T.ink],['work',String(cat.work),T.mute],['tools',String(cat.tools),T.mute],['other',String(cat.other),T.mute],['indexed',APPS.scanned?new Date(APPS.scanned).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'—',T.dim]])},
+ mail(b){const o=olk();if(!o){bcalm(b,DAY&&DAY.outlook&&DAY.outlook.error||'loading');return}const m=(o.mail||[]).filter(q=>q.acct&&!/^(Archives|Internet)/i.test(q.acct));
+  blines(b,m.map(q=>[q.acct,q.unread?q.unread+' unread':'clear',q.unread?T.ink:T.dim]).concat([['total',String(o.unread??0)+' unread',T.vio]]))},
+ agenda(b){const u=upcoming();if(!u){bcalm(b,'calendar loading');return}if(!u.length){bcalm(b,'Clear for 48 h');return}
+  blines(b,u.slice(0,8).map(e=>{const d=new Date(e.start),tod=d.toDateString()===new Date().toDateString();return[(tod?'today ':d.toLocaleDateString([],{weekday:'short'})+' ')+(e.all_day?'all day':hm(e.start)),e.title,T.ink]}),true)},
+ tasks(b){const o=olk();if(!o){bcalm(b,'loading');return}const t=o.tasks||[];if(!t.length){bcalm(b,'No open tasks');return}blines(b,t.slice(0,7).map(q=>[q.due?q.due.slice(5):'—',q.title,T.ink]),true)},
+ comms2(b){const ch=DAY&&DAY.comms&&DAY.comms.channels;if(!ch){bcalm(b,'notification source loading');return}
+  const L={discord:'Discord',whatsapp:'WhatsApp',email:'Email',linkedin:'LinkedIn',phonelink:'Phone'};blines(b,Object.keys(L).map(k=>{const c=ch[k];return[L[k],c&&c.unread?(c.from||c.unread+' new')+' · '+c.last:'—',c&&c.unread?T.ink:T.dim]}))},
+ wx7(b){const w=wx();if(!w||!w.daily){bcalm(b,'loading');return}const d=w.daily;
+  blines(b,d.time.slice(0,7).map((t,i)=>[i?new Date(t+'T12:00').toLocaleDateString([],{weekday:'short'}):'Today',`${Math.round(d.temperature_2m_max[i])}° / ${Math.round(d.temperature_2m_min[i])}° · ${WMO[d.weather_code[i]]||''} · ${d.precipitation_probability_max?d.precipitation_probability_max[i]+'%':''}`,T.ink]))},
+ wx24(b){const w=wx();if(!w||!w.hourly){bcalm(b,'loading');return}const h=w.hourly,now=new Date();now.setMinutes(0,0,0);const i0=h.time.findIndex(t=>new Date(t)>=now);if(i0<0)return;
+  const xs=h.time.slice(i0,i0+24),tv=h.temperature_2m.slice(i0,i0+24),pv=h.precipitation_probability.slice(i0,i0+24);const x=b.x+14,y=b.y+44,ww=b.w-28,hh=b.h-80,mn=Math.min(...tv)-2,mx=Math.max(...tv)+2;
+  X.fillStyle=T.inner;X.beginPath();X.roundRect(x,y,ww,hh,8);X.fill();pv.forEach((p,i)=>{X.fillStyle='rgba(43,231,223,.25)';const bh=(hh-12)*(p||0)/100;X.fillRect(x+ww*i/24+1,y+hh-6-bh,ww/24-2,bh)});
+  X.beginPath();tv.forEach((t,i)=>{const xx=x+ww*(i+.5)/24,yy=y+hh-8-(hh-24)*(t-mn)/(mx-mn);i?X.lineTo(xx,yy):X.moveTo(xx,yy)});X.strokeStyle=T.amber;X.lineWidth=1.6;X.stroke();
+  [0,6,12,18].forEach(i=>{if(xs[i])txt(new Date(xs[i]).toLocaleTimeString([],{hour:'numeric'}),x+ww*(i+.5)/24,y+hh+14,T.dim,'500 10px "Segoe UI"','center')});
+  txt(`${Math.round(Math.min(...tv))}°–${Math.round(Math.max(...tv))}° · rain peak ${Math.max(...pv)}%`,b.x+14,b.y+b.h-10,T.mute,'500 11px "Segoe UI"')},
+ sun(b){const w=wx();if(!w||!w.daily||!w.daily.sunrise){bcalm(b,'loading');return}const d=w.daily,sr=new Date(d.sunrise[0]),ss=new Date(d.sunset[0]),len=(ss-sr)/36e5,tm=new Date(d.sunrise[1]),dl=((new Date(d.sunset[1])-tm)/36e5-len)*60;
+  const now=Date.now(),k=cl((now-sr)/(ss-sr)),x=b.x+20,ww=b.w-40,yb=b.y+b.h-70;X.beginPath();X.moveTo(x,yb);X.quadraticCurveTo(x+ww/2,b.y+40,x+ww,yb);X.strokeStyle=T.edge;X.lineWidth=2;X.stroke();
+  if(now>sr&&now<ss){const t=k,px=(1-t)*(1-t)*x+2*(1-t)*t*(x+ww/2)+t*t*(x+ww),py=(1-t)*(1-t)*yb+2*(1-t)*t*(b.y+40)+t*t*yb;X.beginPath();X.arc(px,py,7,0,7);X.fillStyle=T.amber;X.fill()}
+  txt(hm(d.sunrise[0]),x,yb+20,T.ink,'500 13px "Segoe UI"');txt(hm(d.sunset[0]),x+ww,yb+20,T.ink,'500 13px "Segoe UI"','right');
+  txt(`${Math.floor(len)} h ${Math.round(len%1*60)} m daylight · ${dl>=0?'+':''}${dl.toFixed(1)} min tomorrow`,b.x+14,b.y+b.h-12,T.mute,'500 11px "Segoe UI"')},
+ therm(b){chart(b,[{h:HIST.cpuc,c:T.amber,l:'CPU'},{h:HIST.gpuc,c:T.teal,l:'GPU'}],'°C')},
+ power(b){chart(b,[{h:HIST.pw,c:T.amber,l:'load'}],'W',0)},
+ cores(b){const c=PCD&&PCD.cores;if(!c||!c.length){txt('PC sensors unavailable',b.x+14,b.y+56,T.dim,'500 12px "Segoe UI"');return}
+  const n=c.length,cols=n>16?Math.ceil(n/2):n,rws=Math.ceil(n/cols),gw=6,cw=(b.w-28-(cols-1)*gw)/cols,ch=(b.h-84-(rws-1)*12)/rws;
+  c.forEach((v,i)=>{const col=i%cols,row=Math.floor(i/cols),x=b.x+14+col*(cw+gw),y=b.y+48+row*(ch+12),hh=Math.max(2,ch*v/100);X.fillStyle=T.inner;X.beginPath();X.roundRect(x,y,cw,ch,4);X.fill();X.fillStyle=v>85?T.amber:T.vio;X.beginPath();X.roundRect(x,y+ch-hh,cw,hh,4);X.fill()});
+  txt(`${n} threads · avg ${num(PCD.cpu_pct,1)}% · busiest ${num(Math.max(...c))}%`,b.x+14,b.y+b.h-12,T.mute,'500 11px "Segoe UI"')},
+ drives(b){const ds=((PCD&&PCD.disks)||[]).slice().sort((a,c)=>a.name.localeCompare(c.name));if(!ds.length){txt('PC sensors unavailable',b.x+14,b.y+56,T.dim,'500 12px "Segoe UI"');return}
+  const rh=Math.min(56,(b.h-60)/ds.length);ds.forEach((k,i)=>{const y=b.y+52+i*rh,used=1-k.free_gb/k.total_gb,w=b.w-28;txt(`${k.name}:`,b.x+14,y+12,T.ink,'600 12px "Segoe UI"');
+   txt(`${num(k.free_gb)} GB free of ${k.total_gb>=1000?num(k.total_gb/1000,1)+' TB':num(k.total_gb)+' GB'}`,b.x+b.w-14,y+12,T.mute,'500 11px "Segoe UI"','right');
+   X.fillStyle=T.inner;X.fillRect(b.x+14,y+20,w,6);X.fillStyle=used>.9?T.red:used>.8?T.amber:T.pink;X.fillRect(b.x+14,y+20,w*used,6)})}};
+function regionNow(){const polys=[];const pad=(r)=>{const pts=[];for(let i=0;i<192;i++){const a=i/192*2*Math.PI;pts.push([O.x+r*Math.cos(a),O.y+r*Math.sin(a)])}return pts};
+ polys.push(pad(EM>0.01?R.dayOut+24:R.bezel+16+1.5/(SC*DPR*CK)));
+ if(PEEK)polys.push(pad(R.ind+150));
+ if(PR.w>0.001)for(const w of WEDGES)polys.push(wedgePoly(w,292+260*PR.w,292+64*PR.w));
+ if(!ARR)for(const p of PARENTS){const st=PR.c[p.id];if(!st||st.r<=R.cut+1)continue;polys.push(clipR(CARD[p.id].pts,st.r))}
+ const out=polys.map(pl=>pl.map(([x,y])=>[Math.round(1720+(x-1720)*CK-OFX),Math.round(CY+(y-970)*CK)]));
+ out.push(...dockRegion());if(ARR)out.push(...arRegion().map(pl=>pl.map(([x,y])=>[Math.round(x-OFX),y])));if(typeof wzRegion==='function')out.push(...wzRegion());
+ if(!NOBOX&&boxProg(performance.now())>0.001)for(const b of boxes())out.push(rrPoly(b.x,b.y,b.w,b.h,16));
+ if(CHM.open&&CHM.r)out.push(rrPoly(CHM.r.x,CHM.r.y,CHM.r.w,CHM.r.h,10));if(APTM.open){if(APTM.r)out.push(rrPoly(APTM.r.x,APTM.r.y,APTM.r.w,APTM.r.h,14));for(const f of APTM.fly||[])out.push(rrPoly(f.r.x,f.r.y,f.r.w,f.r.h,10))}
+ for(const k in AP){if(+$(k).style.opacity>0.01){const L=AP[k];out.push(rrPoly(L[0],L[1],L[2],L[3],16))}}
+ out.push(...OVERLAYS.polygons());return out}
+// card ∩ reveal disc: densify edges, pull points beyond r onto the circle (cards are star-shaped about the clock)
+function clipR(pts,r){const out=[];for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/30));for(let j=0;j<n;j++){const x=a[0]+(b[0]-a[0])*j/n,y=a[1]+(b[1]-a[1])*j/n,d=Math.hypot(x-O.x,y-O.y);out.push(d>r?[O.x+(x-O.x)*r/d,O.y+(y-O.y)*r/d]:[x,y])}}return out}
+let REGPOST=0,REGSENT=[];function regFp(polys,rnd){let t=0;for(const pl of polys)for(const q of pl){t+=Math.floor(rnd?Math.round(q[0]):q[0])+Math.floor(rnd?Math.round(q[1]):q[1])}t+=7919*polys.length;const M=1000000007;return String(((t%M)+M)%M)}function post(o){try{const wv=window.chrome&&window.chrome.webview;if(!wv)return;let viaFrame=false;if(o.region&&!(viaFrame=!!(window.ApertureWidgetHost&&ApertureWidgetHost.region(o.region))))wv.postMessage('R:'+o.region.map(pl=>pl.map(q=>Math.round(q[0])+','+Math.round(q[1])).join(',')).join(';'));if(o.region){REGPOST++;REGSENT.push({n:REGPOST,fp:regFp(o.region,!viaFrame)});if(REGSENT.length>64)REGSENT.shift()}if(o.hide!=null)wv.postMessage('H:'+(o.hide?1:0))}catch(e){}}
+let regAt=0;function sendRegion(now,force){const r=regionNow(),k=JSON.stringify(r);if(!force&&k===lastRegion)return;lastRegion=k;regAt=now;post({region:r,w:W,h:H})}
+// ---------- frame ----------
+let lastSec=-1,AWAKE=true,CLOCK_BACK=null;
+function frame(now,regions){if(regions?.includes('all'))DIRTY=true;
+ const dockAnimating=dockPose(now);if(dockAnimating)DIRTY=ApertureUI.markDirty();
+ PR=prog(now);OPEN=PR.w>0||Object.values(PR.c).some(v=>v>0);const anim=!PR.done&&(TGT||OPEN);
+ /* ce 2026-12-15 (operator 00:52/01:02: never a dark panel backing while the clock moves, forward or backward): panel material is gated off for the whole open/close animation (array cells finish ~1100 ms after the open starts) and fades in over 150 ms once everything has stopped; a close removes it at once. Content and outlines animate over the wallpaper. */
+ MATV=MAT_GATE?(TGT?cl((now-T0-1150)/150):0):1;if(TGT&&MATV<1)DIRTY=ApertureUI.markDirty();
+ maybePeek(now);if(PEEK)DIRTY=ApertureUI.markDirty();if(TGT&&EM>.5&&RINGS_ON&&now-RING_T>66){RING_T=now;DIRTY=ApertureUI.markDirty()}
+ if(TGT&&(!PR.done||now-T0<1200))DIRTY=ApertureUI.markDirty();if(!TGT&&now-T0<700)DIRTY=ApertureUI.markDirty();if(!TGT&&OPEN&&!PR.done)DIRTY=ApertureUI.markDirty();
+ if(!HIDE&&!(typeof WSP!=='undefined'&&WSP.some(q=>!q.closing&&(q.merged||!WZS[q.slot])))&&Date.now()-lastActivity>20000&&TGT&&!SRCH&&document.activeElement!==$('aq')&&document.activeElement!==$('arq')){retarget(0)}
+ /* ce 2026-12-15 operator 01:30: full deploy is click-only (click the clock opens/closes); hover keeps hide/compact/peek */if(NUBHOV||HX>0.001&&HX<0.999)DIRTY=ApertureUI.markDirty();
+ if(DIRTY&&ApertureUI.due(now)){const paintStart=performance.now(),paintGap=now-(window.__apLastPaint??now);window.__apLastPaint=now;const clockOnly=regions&&regions.length===1&&regions[0]==='clock'&&NOBOX&&!anim&&!dockAnimating&&!PEEK&&CLOCK_BACK&&CLOCK_BACK.width===cv.width&&CLOCK_BACK.height===cv.height;const priorHits=HIT;DIRTY=false;HIT=[];X.save();if(clockOnly){const z=SC*DPR;X.setTransform(1,0,0,1,0,0);X.beginPath();X.rect(z*(1720-660*CK-OFX),z*(CY-660*CK),z*1320*CK,z*1320*CK);X.clip()}X.setTransform(1,0,0,1,0,0);X.clearRect(0,0,cv.width,cv.height);if(BG){X.fillStyle=T.bg;X.fillRect(0,0,cv.width,cv.height)}const s0=SC*DPR;X.setTransform(s0*CK,0,0,s0*CK,s0*(1720-1720*CK-OFX),s0*(CY-970*CK));
+  if(!clockOnly&&!ARR)for(const p of PARENTS)drawCard(p,PR.c[p.id]);if(!clockOnly)for(const w of WEDGES)drawWedge(w,PR.w,now);X.setTransform(s0,0,0,s0,-s0*OFX,0);if(!clockOnly&&ARR)drawArray(now);X.setTransform(s0,0,0,s0,0,0);if(!clockOnly){drawDock(now);if(!anim&&!dockAnimating&&!PEEK&&(MATV>=1||!TGT)){if(!CLOCK_BACK)CLOCK_BACK=document.createElement('canvas');if(CLOCK_BACK.width!==cv.width)CLOCK_BACK.width=cv.width;if(CLOCK_BACK.height!==cv.height)CLOCK_BACK.height=cv.height;const bx=CLOCK_BACK.getContext('2d');bx.clearRect(0,0,cv.width,cv.height);bx.drawImage(cv,0,0)}else CLOCK_BACK=null;}else{X.setTransform(1,0,0,1,0,0);X.drawImage(CLOCK_BACK,0,0)}X.setTransform(s0*CK,0,0,s0*CK,s0*(1720-1720*CK-OFX),s0*(CY-970*CK));drawClock(now);drawPeek(now);X.setTransform(s0,0,0,s0,-s0*OFX,0);drawNubs(now);X.setTransform(s0,0,0,s0,0,0);if(!clockOnly&&!NOBOX)drawBoxes(now);if(typeof wzPlace==='function')wzPlace(now);placeLauncher(now);placePanels(now);sendRegion(now,false);apSidePainted();if(clockOnly)HIT=priorHits;X.restore();ApertureUI.painted(now);ApertureUI.sample(performance.now()-paintStart,paintGap,!!(anim||dockAnimating||PEEK))}
+ return !!(DIRTY||anim||dockAnimating||PEEK||NUBHOV||HX>0.001&&HX<0.999||TGT&&RINGS_ON)}
+// ---------- interaction ----------
+const TIP=$('tip');const OVERLAYS=ApertureOverlayRegions(()=>SC,()=>{DIRTY=ApertureUI.markDirty();sendRegion(performance.now(),true)});let tipFor=null,tipT=null;
+// operator 19:43 PT: hover peeks on the dock's app icons - the last drawn image of each window (cached by the deck host), click to bring it forward
+const PEEKEL=document.createElement('div');PEEKEL.id='peek';document.body.appendChild(PEEKEL);let APK=null,PEEKR=null,peekHideT=0;
+function peekShow(b){const hs=(b.act&&b.act.peek)||[];if(!hs.length){peekHide();return}const key=hs.join(',');clearTimeout(peekHideT);if(APK===key)return;APK=key;
+ const wins=(APPS&&APPS.windows)||[],v=Math.floor(Date.now()/2000);PEEKEL.innerHTML=hs.slice(0,6).map(h=>{const w=wins.find(x=>x.h===h)||{};return`<div class=pk data-h="${escH(h)}"><img src="/constellation/window/thumb?h=${encodeURIComponent(h)}&v=${v}" onerror="this.outerHTML='<div class=pe>${w.min?'minimized · no picture yet':'no picture yet'}</div>'"><div class=pt>${escH(w.title||'')}</div></div>`}).join('');
+ PEEKEL.style.display='flex';const pw=PEEKEL.offsetWidth,ph=PEEKEL.offsetHeight,cx=(b.x+b.w/2)*SC,left=Math.max(8,Math.min(innerWidth-pw-8,cx-pw/2)),top=Math.max(8,b.y*SC-ph-14);PEEKEL.style.left=left+'px';PEEKEL.style.top=top+'px';
+ PEEKR=[[left/SC,top/SC],[(left+pw)/SC,top/SC],[(left+pw)/SC,(top+ph+14)/SC],[left/SC,(top+ph+14)/SC]];DIRTY=ApertureUI.markDirty();TIP.style.opacity=0}
+function peekHide(now){clearTimeout(peekHideT);const go=()=>{if(!APK)return;APK=null;PEEKR=null;PEEKEL.style.display='none';DIRTY=ApertureUI.markDirty()};if(now)go();else peekHideT=setTimeout(go,280)}
+PEEKEL.addEventListener('mouseenter',()=>clearTimeout(peekHideT));PEEKEL.addEventListener('mouseleave',()=>peekHide());
+PEEKEL.addEventListener('click',e=>{const p=e.target.closest('.pk');if(!p)return;deskPost('/constellation/window/focus?h='+encodeURIComponent(p.dataset.h));appsAt=0;peekHide(true)});
+function lp(e){return[(e.clientX/SC+OFX-(1720-1720*CK))/CK,(e.clientY/SC-(CY-970*CK))/CK]}
+function pick(x,y){for(let i=HIT.length-1;i>=0;i--){const h=HIT[i];X.setTransform(1,0,0,1,0,0);if(X.isPointInPath(h.path,x,y))return h}return null}
+addEventListener('mousedown',e=>{const bx=e.clientX/SC,by=e.clientY/SC;if(grabHit(bx,by)){GRAB={y0:by,moved:false};e.preventDefault()}});
+addEventListener('mouseup',e=>{if(GRAB){if(!GRAB.moved)setHidden(!HIDD);GRAB=null;DIRTY=ApertureUI.markDirty()}});
+addEventListener('mousemove',e=>{lastActivity=Date.now();CLKHOV=false;if(e.target.closest&&e.target.closest('#runw')){barLeave=0;TIP.style.opacity=0;document.body.style.cursor='';return}if(e.target.closest&&e.target.closest('#aptm,.aptf')){TIP.style.opacity=0;return}const bx=e.clientX/SC,by=e.clientY/SC;
+ if(GRAB){const dy=by-GRAB.y0;if(dy<-16){GRAB.moved=true;setHidden(false)}else if(dy>16){GRAB.moved=true;setHidden(true)}return}
+ {const g=grabHit(bx,by);if(g!==GRABHOV){GRABHOV=g;DIRTY=ApertureUI.markDirty()}if(g){TIP.innerHTML=`<div>${HIDD?'Pull up to show the dock':'Pull down to hide the dock'}</div><div>or click</div>`;TIP.style.display='block';TIP.style.opacity=1;place(e);document.body.style.cursor='grab';return}document.body.style.cursor=''}
+ if(HIDD){TIP.style.opacity=0;return}
+ const onBz=bzHit(bx,by);   // operator 17:32 PT: the bezel wedges are part of the dock's hover zone
+ const br=barRect(),onBar=onBz||PADS_NUB.some(q=>bx>=q.x&&bx<=q.x+q.w&&by>=q.y-8&&by<=q.y+q.h)||(bx>=br.x&&bx<=br.x+br.w&&by>=br.y-8&&by<=br.y+br.h)||(BRL>1&&bx>=br.x-BRL&&bx<=br.x&&by>=br.y-8)||(BRR>1&&bx>=br.x+br.w&&bx<=br.x+br.w+BRR&&by>=br.y-8);
+ {const nb=nubHit(bx,by),nm=nb?'ring':null;if(!nm)NUBBLK=false;if(nm!==NUBHOV){NUBHOV=nm;nubAt=performance.now();DIRTY=ApertureUI.markDirty()}if(nb){TIP.innerHTML=nb.tip.concat(['click the clock to open or close the panel']).map(t=>`<div>${escH(t)}</div>`).join('');TIP.style.display='block';TIP.style.opacity=1;place(e);CLKHOV=HX>0.5;return}}
+ {const ph=PADS.find(q=>q.path?(X.setTransform(1,0,0,1,0,0),X.isPointInPath(q.path,bx,by)):bx>=q.x&&bx<=q.x+q.w&&by>=q.y&&by<=q.y+q.h);const m=ph?ph.msg:null;if(m!==PADHOV){PADHOV=m;padAt=performance.now();DIRTY=ApertureUI.markDirty();if(m){const mm=m,dw=ph.dw||220;setTimeout(()=>{if(PADHOV===mm&&performance.now()-padAt>=dw-20){const tn=performance.now();if(mm!=='G:1'&&!BRON){BRON=true;BRT=tn}if(mm!=='B:1'&&!BRONR){BRONR=true;BRTR=tn}setTimeout(()=>{if((mm==='B:1'&&!BRON)||(mm==='G:1'&&!BRONR))return;hostMsg(mm);BUMP_T=performance.now();DIRTY=ApertureUI.markDirty()},BRMS);DIRTY=ApertureUI.markDirty();if(mm==='A:1')retarget(1)}},dw)}}}
+ AP_POINTER_BAR=onBar;
+ if(onBar){barLeave=0;if(!BAR_ON){BAR_ON=true;barAt=performance.now()}const bh2=BARHIT.find(q=>bx>=q.x&&bx<=q.x+q.w&&by>=q.y&&by<=q.y+q.h);if(bh2&&bh2.act&&bh2.act.peek&&bh2.act.peek.length){peekShow(bh2);document.body.style.cursor='pointer';return}else if(!(e.target.closest&&e.target.closest('#peek')))peekHide();if(bh2&&bh2.tip){TIP.innerHTML=bh2.tip.map(s=>`<div>${escH(s)}</div>`).join('');TIP.style.display='block';TIP.style.opacity=1;place(e)}else{TIP.style.opacity=0}}else if(BAR_ON&&!barLeave)barLeave=performance.now();
+ if(ARR&&!onBar){const ah=arPick(bx+OFX,by);if(ah){TIP.innerHTML=ah.tip.filter(Boolean).map(s=>`<div>${escH(String(s))}</div>`).join('');TIP.style.display='block';TIP.style.opacity=1;place(e);document.body.style.cursor=ah.act?'pointer':'';return}document.body.style.cursor=''}
+ const bh=BHIT.find(q=>bx>=q.b.x&&bx<=q.b.x+q.b.w&&by>=q.b.y&&by<=q.b.y+q.b.h);if(bh){TIP.innerHTML=bh.rows.map(s=>`<div>${s}</div>`).join('');TIP.style.display='block';TIP.style.opacity=1;place(e);return}const[x,y]=lp(e);const inFace=Math.hypot(x-O.x,y-O.y)<R.face;if(onBar&&!inFace)return;CLKHOV=inFace&&!TGT;dwell=null;
+ const h=pick(x,y);if(!h){tipFor=null;clearTimeout(tipT);TIP.style.opacity=0;TIP.style.display='none';return}
+ if(h.id!==tipFor){tipFor=h.id;clearTimeout(tipT);tipT=setTimeout(()=>{TIP.innerHTML=(h.rows||[]).filter(Boolean).slice(0,3).map(s=>`<div>${String(s).replace(/[<&>]/g,c=>({'<':'&lt;','&':'&amp;','>':'&gt;'}[c]))}</div>`).join('');TIP.style.display='block';TIP.style.opacity=1;place(e)},120)}else place(e)});
+/* ce 2026-12-15 operator 02:22 (tooltip tearing at the clock edge): #tip is now the data element only (never painted).
+   TIPV is what you see. It is anchored where the hover starts (it does not chase the cursor), and the window cut-out is
+   reserved BEFORE it appears or moves and released only AFTER it has faded out. The host acks each applied cut-out
+   (APRG1); a 120 ms fallback covers an older host. So the tooltip is never drawn outside the window's cut-out. */
+let TIPPT={x:0,y:0};function place(e){if(e&&e.clientX!=null)TIPPT={x:e.clientX,y:e.clientY};TipCtl.sync()}
+const TipCtl=(()=>{const V=document.createElement('div');V.id='tipv';V.setAttribute('aria-hidden','true');document.body.appendChild(V);
+ const RES=document.createElement('div');RES.id='tipres';document.body.appendChild(RES);
+ let shown=false,pend=false,html='',rect=null,gen=0,hideT=null,ackWait=null;const PADR=30;
+ try{window.chrome.webview.addEventListener('message',e=>{if(typeof e.data!=='string'||!e.data.startsWith('APRG1:'))return;const fp=e.data.slice(6);if(ackWait&&REGSENT.some(r=>r.n>=ackWait.n&&r.fp===fp)){const f=ackWait.f;ackWait=null;f()}})}catch(_){}
+ function settled(g,fn,n0){let done=false,tries=0;const go=()=>{if(done)return;done=true;ackWait=null;if(g!==gen)return;requestAnimationFrame(()=>{if(g===gen)fn()})};if(REGPOST===n0){go();return}ackWait={n:n0+1,f:go};const retry=()=>{if(done||g!==gen)return;if(++tries>2){go();return}sendRegion(performance.now(),true);setTimeout(retry,120)};setTimeout(retry,120)}
+ function reserve(rs){const u=rs.filter(Boolean);if(!u.length){OVERLAYS.remove(RES);return}const l=Math.min(...u.map(r=>r.left))-PADR,t=Math.min(...u.map(r=>r.top))-PADR,ri=Math.max(...u.map(r=>r.left+r.width))+PADR,b=Math.max(...u.map(r=>r.top+r.height))+PADR;
+  OVERLAYS.capture(RES,{left:Math.max(0,l),top:Math.max(0,t),width:Math.min(innerWidth,ri)-Math.max(0,l),height:Math.min(innerHeight,b)-Math.max(0,t)})}
+ function want(){const st=TIP.style;return st.display!=='none'&&st.opacity!=='0'&&TIP.innerHTML.trim()!==''}
+ /* same title (first line) = same target: update in place (the clock tip ticks every second); new title = re-anchor at the cursor */
+ let title='';function head(){const d=TIP.firstElementChild;return d?d.textContent:TIP.textContent}
+ function measure(keep){const tw=TIP.offsetWidth||200,th=TIP.offsetHeight||40,m=48*SC,ax=keep?keep.left:TIPPT.x+16,ay=keep?keep.top:TIPPT.y+18,left=Math.round(Math.max(m,Math.min(innerWidth-tw-m,ax))),top=Math.round(Math.max(m,Math.min(innerHeight-th-m,ay)));return{left,top,width:tw,height:th}}
+ function paint(h,r){V.innerHTML=h;V.style.left=r.left+'px';V.style.top=r.top+'px'}
+ function sync(){if(want()){clearTimeout(hideT);hideT=null;const h=TIP.innerHTML;if(h===html&&(shown&&rect||pend))return;
+   const t=head(),same=shown&&rect&&t===title,r=measure(same?rect:null),g=++gen,old=rect;html=h;title=t;pend=true;const n0=REGPOST;reserve([old,r]);
+   settled(g,()=>{pend=false;paint(h,r);rect=r;V.classList.add('on');shown=true;if(old&&!(old.left===r.left&&old.top===r.top&&old.width===r.width&&old.height===r.height)){const n1=REGPOST;reserve([r]);settled(g,()=>{},n1)}},n0);return}
+  if(!shown&&!rect&&!pend){gen++;return}if(hideT)return;
+  hideT=setTimeout(()=>{hideT=null;if(want())return;const g=++gen;pend=false;V.classList.remove('on');shown=false;html='';title='';
+   const done=()=>{V.removeEventListener('transitionend',done);if(g!==gen)return;rect=null;reserve([])};V.addEventListener('transitionend',done);setTimeout(done,220)},70)}
+ new MutationObserver(()=>sync()).observe(TIP,{attributes:true,attributeFilter:['style'],childList:true,subtree:true,characterData:true});
+ return{sync}})();
+addEventListener('contextmenu',e=>{if(e.target.closest&&e.target.closest('#runw'))return;const bx=e.clientX/SC,by=e.clientY/SC,h=BARHIT.find(q=>bx>=q.x&&bx<=q.x+q.w&&by>=q.y&&by<=q.y+q.h);if(h&&h.act&&h.act.k==='aptmenu'){e.preventDefault();aptToggle(h.act)}else if(h&&h.act&&h.act.pin){e.preventDefault();if(PINM.open&&PINM.id===h.act.id)pinmClose();else pinmOpen(h.act)}else if(h&&h.act&&h.act.k==='tray'){e.preventDefault();barAct(Object.assign({},h.act,{b:'right'}))}else if(!e.target.closest('input'))e.preventDefault()});
+addEventListener('click',e=>{lastActivity=Date.now();if(e.target.closest&&e.target.closest('#runw'))return;if(PINM.open&&!(e.target.closest&&e.target.closest('#pinm')))pinmClose();if(e.target&&e.target.id==='arq')return;if(e.target.closest&&e.target.closest('#aptm,.aptf'))return;if(APTM.open&&!(BARHIT.find(q=>q.act&&q.act.k==='aptmenu'&&e.clientX/SC>=q.x&&e.clientX/SC<=q.x+q.w&&e.clientY/SC>=q.y&&e.clientY/SC<=q.y+q.h)))aptClose();if(HIDD||grabHit(e.clientX/SC,e.clientY/SC))return;const bx=e.clientX/SC,by=e.clientY/SC,bh2=BARHIT.find(q=>bx>=q.x&&bx<=q.x+q.w&&by>=q.y&&by<=q.y+q.h);if(bh2){barAct(bh2.act);return}if(e.target.closest('#lnch'))return;if(ARR){const ah=arPick(bx+OFX,by);if(ah&&ah.act){if(ah.act.k==='vol'){const v=Math.max(0,Math.min(1,(bx+OFX-ah.act.x0)/ah.act.w));deskPost('/constellation/audio?cmd='+encodeURIComponent('vol '+ah.act.name+' '+v.toFixed(2)));return}barAct(ah.act);return}if(ah)return}const[x,y]=lp(e);{const h=pick(x,y);if(h&&h.act){barAct(h.act);return}}if(Math.hypot(x-O.x,y-O.y)<R.face||nubHit(bx,by)){retarget(TGT?0:1)}});
+$('ctl').addEventListener('mouseenter',()=>{lastActivity=Date.now();CTLHOV=setInterval(()=>lastActivity=Date.now(),1000)});$('ctl').addEventListener('mouseleave',()=>{clearInterval(CTLHOV)});let CTLHOV=0;
+addEventListener('keydown',e=>{lastActivity=Date.now();if(e.key==='Escape'){if(APTM.open)aptClose();else if(SRCH)setSearch(false);else if(TGT)retarget(0)}});
+// operator 14:45 PT: the dock must not linger. Leaving the drawn surface starts the close after 400 ms (taskbar auto-hide feel);
+// the bar itself compacts 250 ms after the pointer leaves it. The 60 s idle close stays as a fallback.
+let outT=null;document.addEventListener('mouseout',e=>{if(e.relatedTarget)return;clearTimeout(outT);outT=setTimeout(()=>{if(APTM.open)aptClose();if((SRCH&&document.activeElement===$('lq'))||document.activeElement===$('aq')||document.activeElement===$('arq'))return;if(BAR_ON&&!barLeave)barLeave=performance.now()-200},400)});
+document.addEventListener('mouseover',()=>clearTimeout(outT));document.addEventListener('mouseout',e=>{if(!e.relatedTarget){CLKHOV=false;NUBHOV=null;NUBBLK=false}});
+/* ce 2026-12-15: the host reports the pointer left this window's drawn shape (Windows mouse-leave is unreliable under a changing region): run the normal leave path */
+function apPointerLeft(){try{if(typeof tipT!=='undefined')clearTimeout(tipT);if(typeof tipFor!=='undefined')tipFor=null}catch(_){}TIP.style.opacity=0;TIP.style.display='none';PADHOV=null;GRABHOV=false;document.dispatchEvent(new MouseEvent('mouseout',{bubbles:true,relatedTarget:null}));DIRTY=ApertureUI.markDirty()}
+window.chrome&&window.chrome.webview&&window.chrome.webview.addEventListener('message',e=>{if(e.data==='APLEAVE1')apPointerLeft()});
+window.chrome&&window.chrome.webview&&window.chrome.webview.addEventListener('message',e=>{let m=e.data;try{if(typeof m==='string')m=JSON.parse(m)}catch(_){}/* ce 2026-12-15: only parsed objects. Unparsed strings (APLEAVE1, APIDLE1:{..}, APW1:{..}) have String.prototype.search, which is truthy, so every one of them summoned search and deployed the panel */if(!m||typeof m!=='object')return;
+ if(m.awake!=null){AWAKE=!!m.awake;if(!AWAKE&&TGT)retarget(0);DIRTY=ApertureUI.markDirty()}if(m.open!=null)retarget(m.open?1:0);if(m.search)arqSummon();if(m.hover)lastActivity=Date.now()});
+function a11y(){$('a11y').innerHTML=WEDGES.map(w=>{const d=wedgeData(w.id);return`<li>${w.label}: ${d&&!d.none?d.big+' '+d.sub:(d&&d.none)||'unavailable'}</li>`}).join('')}
+// Aperture menu button (operator 2026-12-11 00:45 PT): a dedicated slot at the right end of the compact dock, next to the
+// tray, replaces the Aperture and old Terminus tray icons. The menu is the node core's own model (node-menu.json).
+function aptState(){const m=NODEM&&NODEM.menu;if(!NODEM||!NODEM.ok||!m)return{c:T.red,t:'node core not running'};if((NODEM.age||0)>30)return{c:T.red,t:'node core not responding'};
+ const st=(m.state||'').toLowerCase();return{c:st.includes('game')?T.amber:st.includes('build')?T.teal:st.includes('error')||st.includes('fail')?T.red:T.green,t:(m.tooltip||'').split('\n')[0]||m.state||'ok'}}
+function aptButton(x,y,sz,shown){const a=shown(x,sz);if(a<=0)return;X.globalAlpha=a;X.beginPath();X.roundRect(x,y,sz,sz,9);X.fillStyle=APTM.open?'rgba(43,231,223,.16)':T.inner;X.fill();X.strokeStyle=APTM.open?T.teal:T.edge;X.lineWidth=1;X.stroke();
+ const cx=x+sz/2,cy=y+sz/2,R1=sz*.34,R0=sz*.15;X.strokeStyle=APTM.open?T.teal:T.ink;X.lineWidth=1.6;X.beginPath();X.arc(cx,cy,R1,0,7);X.stroke();   // an iris: ring + six blades
+ X.lineWidth=1.2;for(let i=0;i<6;i++){const t=i*Math.PI/3;X.beginPath();X.moveTo(cx+R0*Math.cos(t),cy+R0*Math.sin(t));X.lineTo(cx+R1*Math.cos(t+.55),cy+R1*Math.sin(t+.55));X.stroke()}
+ const s=aptState();X.beginPath();X.arc(x+sz-4,y+4,3.5,0,7);X.fillStyle=s.c;X.fill();X.strokeStyle=T.bg;X.lineWidth=1.2;X.stroke();X.globalAlpha=1;
+ if(a>.9)BARHIT.push({x,y,w:sz,h:sz,act:{k:'aptmenu',x},tip:['Aperture',s.t,'click for the node menu']})}
+function aptToggle(a){if(APTM.open){aptClose();return}APTM.open=true;APTM.ax=a.x;APTM.fly=[];APTM.key='';nodeAt=0;$('aptm').style.display='block';aptRender();DIRTY=ApertureUI.markDirty();
+ const k=setInterval(()=>{if(!APTM.open){clearInterval(k);return}if(HIDD||HIDE){aptClose();return}lastActivity=Date.now()},1000)}
+function aptClose(){if(!APTM.open)return;APTM.open=false;$('aptm').style.display='none';aptFlyTo(0);DIRTY=ApertureUI.markDirty();sendRegion(performance.now(),true)}
+// operator 2026-12-11 17:28 PT: a Chrome button beside the node-menu iris with a launch menu (profiles, new window, incognito).
+// Entries are the installed Start-menu apps "Google Chrome" and "Chrome - <profile>" (shortcuts carry --profile-directory).
+const CHM={open:false,ax:0,r:null};
+function chromeApps(){const all=(APPS&&APPS.installed)||[];const base=all.find(a=>/^Google Chrome$/i.test(a.name));
+ const prof=all.filter(a=>/^Chrome - /.test(a.name)).sort((x,y)=>x.name.localeCompare(y.name));return{base,prof}}
+function chromeButton(x,y,sz,shown,appSlot){const{base}=chromeApps();if(!base)return;
+ const open=new Set(((APPS&&APPS.windows)||[]).map(w=>w.app)).has(base.id);
+ appSlot(x,y,sz,base.id,'Chrome',open||CHM.open,0,{k:'chrome',x},['Google Chrome','click for profiles, new window or incognito'])}
+function chmRows(){const{base,prof}=chromeApps(),row=(id,t)=>`<button class=it data-cid="${escH(id)}"><span class=ck></span><span class=nm>${escH(t)}</span><span class=ar></span></button>`;
+ const out=prof.filter(a=>!/Incognito$/.test(a.name)).map(a=>row(a.id,a.name.replace(/^Chrome - /,'')));
+ const inc=prof.find(a=>/Incognito$/.test(a.name));
+ return '<div class=st style="margin:4px 8px 6px;color:#2be7df;font:600 11px Segoe UI;letter-spacing:.16em">CHROME</div>'+out.join('')+(out.length?'<hr>':'')+(base?row(base.id,'Open Chrome'):'')+(inc?row(inc.id,'Incognito window'):'')}
+function chmPlace(){const el=$('chm'),w=290,h=el.offsetHeight;CHM.x=Math.max(8,Math.min(W-w-8,CHM.ax+30-w));CHM.r={x:CHM.x,y:barRect().y-10-h,w,h};
+ el.style.transformOrigin='0 0';el.style.transform=`scale(${SC})`;el.style.left=CHM.x*SC+'px';el.style.top=CHM.r.y*SC+'px';sendRegion(performance.now(),true)}
+function chmToggle(a){if(CHM.open){chmClose();return}if(typeof PINM!=='undefined'&&PINM.open)pinmClose();if(APTM.open)aptClose();CHM.open=true;CHM.ax=a.x;const el=$('chm');el.innerHTML=chmRows();el.style.display='block';chmPlace();DIRTY=ApertureUI.markDirty()}
+function chmClose(){if(!CHM.open)return;CHM.open=false;$('chm').style.display='none';CHM.r=null;DIRTY=ApertureUI.markDirty();sendRegion(performance.now(),true)}
+/* ce 2026-12-15 operator 12:33 PT "build and deploy it": Bloom pinned cluster. Cells are pointy-top rounded hexes; every cell is
+   at least 22 px tall (click target). Pattern: a 26 px lead cell, then a repeating 3-cell group (middle, upper, lower) every 46 px. */
+function bloomSlot(i){if(i===0)return[14,0,13];if(i===1)return[37,-10.5,11.5];if(i===2)return[39,10.5,11.5];const k=Math.floor((i-3)/3),j=(i-3)%3,b=60+46*k;return[[b,0,11],[b+22,-10.5,11],[b+24,10.5,11]][j]}
+function hexPath(cx,cy,r){const c=r*.26,pts=[];for(let k=0;k<6;k++){const a=(-90+60*k)*Math.PI/180;pts.push([cx+r*Math.cos(a),cy+r*Math.sin(a)])}const P=new Path2D();
+ for(let k=0;k<6;k++){const v=pts[k],pa=pts[(k+5)%6],pb=pts[(k+1)%6],t=q=>{const L=Math.hypot(q[0]-v[0],q[1]-v[1]);return[v[0]+(q[0]-v[0])*c/L,v[1]+(q[1]-v[1])*c/L]},p1=t(pa),p2=t(pb);if(k)P.lineTo(p1[0],p1[1]);else P.moveTo(p1[0],p1[1]);P.quadraticCurveTo(v[0],v[1],p2[0],p2[1])}P.closePath();return P}
+function aptHex(cx,cy,r,shown){const a=shown(cx-r,2*r);if(a<=0)return;X.save();X.globalAlpha=a;const P=hexPath(cx,cy,r);X.fillStyle=APTM.open?'rgba(43,231,223,.16)':'#221b29';X.fill(P);X.strokeStyle=APTM.open?T.teal:'rgba(252,249,255,.32)';X.lineWidth=APTM.open?1.6:1.2;X.stroke(P);
+ const R1=r*.5,R0=r*.22;X.strokeStyle=APTM.open?T.teal:T.ink;X.lineWidth=1.6;X.beginPath();X.arc(cx,cy,R1,0,7);X.stroke();X.lineWidth=1.2;for(let i=0;i<6;i++){const t=i*Math.PI/3;X.beginPath();X.moveTo(cx+R0*Math.cos(t),cy+R0*Math.sin(t));X.lineTo(cx+R1*Math.cos(t+.55),cy+R1*Math.sin(t+.55));X.stroke()}
+ const s=aptState();X.beginPath();X.arc(cx+r*.62,cy-r*.62,3.5,0,7);X.fillStyle=s.c;X.fill();X.strokeStyle=T.bg;X.lineWidth=1.2;X.stroke();X.restore();
+ if(a>.9)BARHIT.push({x:cx-r*.85,y:cy-r*.85,w:r*1.7,h:r*1.7,act:{k:'aptmenu',x:cx-r},tip:['Aperture',s.t,'click for the node menu']})}
+function bloomPins(cX,yc,shown,appSlot,pins,openIds,limitX){const AR=16;aptHex(cX+AR*.87+1,yc,AR,shown);const cXc=cX+AR*1.74+4,cb=chromeApps().base,hasC=!!cb,CHR=13,x0=hasC?cXc+CHR*1.74+3:cXc;if(cb)pins=pins.filter(a=>a.id!==cb.id);
+ const items=pins.map(a=>({id:a.id,name:a.name,open:openIds.has(a.id)})).concat([{plus:true}]),cells=[];
+ for(let i=0;i<items.length;i++){const[dx,dy,r]=bloomSlot(i),cx=x0+dx,cy=yc+dy;if(cx+r>limitX)break;cells.push(Object.assign({},items[i],{cx,cy,r}))}
+ const x1=cells.length?Math.max(...cells.map(c=>c.cx+c.r*.87))+7:x0+4,bx=cX-5,a=shown(bx,x1-bx);
+ /* operator 12:39 PT: no backing or outline; the cells sit straight on the dock */
+ if(hasC){const ccx=cXc+CHR*.87,ca=shown(cXc,CHR*2);if(ca>0){X.save();X.globalAlpha=ca;const P=hexPath(ccx,yc,CHR),on=CHM.open||openIds.has(cb.id);X.fillStyle=CHM.open?'#2c2338':'#221b29';X.fill(P);const im=iconImg(cb.id),is=Math.round(CHR*1.12);if(im)X.drawImage(im,ccx-is/2,yc-is/2,is,is);X.strokeStyle=CHM.open?T.amber:on?T.teal:'rgba(252,249,255,.28)';X.lineWidth=on?1.6:1.1;X.stroke(P);X.restore();
+  if(ca>.9)BARHIT.push({x:ccx-CHR*.85,y:yc-CHR*.85,w:CHR*1.7,h:CHR*1.7,act:{k:'chrome',x:cXc},tip:['Google Chrome','click for profiles, new window or incognito']})}}
+ if(a<=0)return x1;X.save();X.globalAlpha=a;const pm=typeof PINM!=='undefined'&&PINM.open?PINM.id:null,wins=(APPS&&APPS.windows)||[];
+ for(const c of cells){const P=hexPath(c.cx,c.cy,c.r),hb={x:c.cx-c.r*.8,y:c.cy-c.r*.8,w:c.r*1.6,h:c.r*1.6};
+  if(c.plus){X.fillStyle='rgba(27,20,34,.6)';X.fill(P);X.setLineDash([2.5,2.5]);X.strokeStyle='rgba(155,130,159,.65)';X.lineWidth=1;X.stroke(P);X.setLineDash([]);
+   X.strokeStyle='#cdc5de';X.lineWidth=1.4;X.beginPath();X.moveTo(c.cx-3.5,c.cy);X.lineTo(c.cx+3.5,c.cy);X.moveTo(c.cx,c.cy-3.5);X.lineTo(c.cx,c.cy+3.5);X.stroke();
+   if(a>.9)BARHIT.push(Object.assign(hb,{act:{k:'open',search:1},tip:['Pin an app','opens the app list · ☆ pins an app here']}));continue}
+  X.fillStyle=pm===c.id?'#2c2338':'#221b29';X.fill(P);
+  const im=iconImg(c.id),is=Math.round(c.r*1.12);if(im)X.drawImage(im,c.cx-is/2,c.cy-is/2,is,is);else txt(ini(c.name),c.cx,c.cy+3,HUE(c.name),'700 8px "Segoe UI"','center');
+  X.strokeStyle=pm===c.id?T.amber:c.open?T.teal:'rgba(252,249,255,.28)';X.lineWidth=pm===c.id||c.open?1.6:1.1;X.stroke(P);
+  if(a>.9)BARHIT.push(Object.assign(hb,{act:{k:'launch',id:c.id,pin:1,cx:c.cx,peek:wins.filter(w=>w.app===c.id).map(w=>w.h)},tip:[c.name,(c.open?'open · click to focus':'pinned · click to launch')+' · right-click for its menu']}))}
+ X.restore();return x1}
+var PINM={open:false,id:null,r:null},PINMT=null;const PINEL=document.createElement('div');PINEL.id='pinm';PINEL.className='aptf';PINEL.setAttribute('role','menu');PINEL.style.display='none';document.body.appendChild(PINEL);
+function pinmRows(id){const a=((APPS&&APPS.installed)||[]).find(x=>x.id===id)||{name:id},wins=((APPS&&APPS.windows)||[]).filter(w=>w.app===id),row=(attr,t,ck)=>`<button class=it role=menuitem ${attr}><span class=ck>${ck||''}</span><span class=nm>${escH(t)}</span><span class=ar></span></button>`;
+ return `<div class=st style="margin:4px 8px 6px;color:#2be7df;font:600 11px Segoe UI;letter-spacing:.16em">${escH(String(a.name).toUpperCase())}</div>`+wins.slice(0,6).map(w=>row(`data-pf="${escH(String(w.h))}"`,w.title||a.name,w.active?'•':'')).join('')+(wins.length?'<hr>':'')+row(`data-pl="${escH(id)}"`,wins.length?'New window':'Open '+a.name)+'<hr>'+row(`data-pu="${escH(id)}"`,'Unpin from the dock')}
+function pinmOpen(act){if(CHM.open)chmClose();if(APTM.open)aptClose();PINM.open=true;PINM.id=act.id;PINEL.innerHTML=pinmRows(act.id);PINEL.style.display='block';const w=290,h=PINEL.offsetHeight,x=Math.max(8,Math.min(W-w-8,act.cx-w/2)),y=barRect().y-10-h;PINM.r={x,y,w,h};
+ PINEL.style.transformOrigin='0 0';PINEL.style.transform=`scale(${SC})`;PINEL.style.left=x*SC+'px';PINEL.style.top=y*SC+'px';sendRegion(performance.now(),true);DIRTY=ApertureUI.markDirty()}
+function pinmClose(){clearTimeout(PINMT);PINMT=null;if(!PINM.open)return;PINM.open=false;PINM.id=null;PINM.r=null;PINEL.style.display='none';DIRTY=ApertureUI.markDirty();sendRegion(performance.now(),true)}
+PINEL.addEventListener('click',async e=>{e.stopPropagation();lastActivity=Date.now();const b=e.target.closest&&e.target.closest('button');if(!b)return;pinmClose();
+ if(b.dataset.pf){barAct({k:'focus',h:b.dataset.pf});return}
+ if(b.dataset.pl){await deskPost('/constellation/app/launch?id='+encodeURIComponent(b.dataset.pl));appsAt=0;return}
+ if(b.dataset.pu){await deskPost('/constellation/app/pin?id='+encodeURIComponent(b.dataset.pu)+'&on=0');appsAt=0;APKEY='';poll();return}});
+addEventListener('mousemove',e=>{if(!PINM.open)return;const bx=e.clientX/SC,by=e.clientY/SC,q=PINM.r,inn=q&&bx>=q.x-12&&bx<=q.x+q.w+12&&by>=q.y-12&&by<=DOCK.barY1;if(inn){clearTimeout(PINMT);PINMT=null}else if(!PINMT)PINMT=setTimeout(pinmClose,700)});
+addEventListener('keydown',e=>{if(e.key==='Escape')pinmClose()});
+try{window.chrome.webview.addEventListener('message',e=>{if(e.data==='APLEAVE1'&&PINM.open&&!PINMT)PINMT=setTimeout(pinmClose,700)})}catch(_){}
+$('chm').addEventListener('click',e=>{e.stopPropagation();const b=e.target.closest&&e.target.closest('[data-cid]');if(!b)return;lastActivity=Date.now();chmClose();deskPost('/constellation/app/launch?id='+encodeURIComponent(b.dataset.cid));appsAt=0});
+let CHMT=null;document.addEventListener('mouseout',e=>{if(e.relatedTarget||!CHM.open)return;clearTimeout(CHMT);CHMT=setTimeout(chmClose,700)});document.addEventListener('mouseover',e=>{if(!CHM.open||chmInside(e.clientX/SC,e.clientY/SC)){clearTimeout(CHMT);CHMT=null}});
+/* ce 2026-12-15: also close when the pointer stays outside the menu and its Chrome button for 700 ms while still over this page (the page spans the whole dock width, so leaving the menu often fires no window mouseout) */
+function chmInside(x,y){const m=12,r=CHM.r;if(r&&x>=r.x-m&&x<=r.x+r.w+m&&y>=r.y-m&&y<=r.y+r.h+m)return true;return BARHIT.some(q=>q.act&&q.act.k==='chrome'&&x>=q.x-m&&x<=q.x+q.w+m&&y>=q.y-m&&y<=q.y+q.h+m)}
+document.addEventListener('mousemove',e=>{if(!CHM.open)return;if(chmInside(e.clientX/SC,e.clientY/SC)){clearTimeout(CHMT);CHMT=null}else if(!CHMT){CHMT=setTimeout(()=>{CHMT=null;chmClose()},700)}});addEventListener('keydown',e=>{if(e.key==='Escape')chmClose()});
+document.addEventListener('click',e=>{if(!CHM.open)return;if(e.target.closest&&e.target.closest('#chm'))return;const bx=e.clientX/SC,by=e.clientY/SC;if(BARHIT.some(q=>q.act&&q.act.k==='chrome'&&bx>=q.x&&bx<=q.x+q.w&&by>=q.y&&by<=q.y+q.h))return;chmClose()},true);
+// geometry in canvas units; the main menu sits above the dock, right edge on the button; flyouts cascade like the old tray's native menus
+const APW=300,AFW=290;
+function aptPlace(){const el=$('aptm'),h=el.offsetHeight;APTM.x=Math.max(8,Math.min(W-APW-8,APTM.ax+30-APW));APTM.y=barRect().y-10;APTM.r={x:APTM.x,y:APTM.y-h,w:APW,h};
+ el.style.transformOrigin='0 0';el.style.transform=`scale(${SC})`;el.style.left=APTM.x*SC+'px';el.style.top=APTM.r.y*SC+'px';
+ for(const f of APTM.fly||[])f.el.style.transform=`scale(${SC})`;sendRegion(performance.now(),true)}
+function aptItems(){const m=NODEM&&NODEM.menu;return(m&&m.items)||[]}
+const aptLab=t=>/^Exit tray/i.test(t)?'Restart the node core (Aperture brings it back)':t;
+function aptRows(p){const items=aptItems(),has=new Set(items.filter(i=>!i.hidden).map(i=>i.parent||0)),ks=items.filter(i=>(i.parent||0)===p&&!i.hidden).filter((i,ix,a)=>!(i.separator&&(ix===0||a[ix-1].separator)));
+ return ks.map(i=>{if(i.separator)return'<hr>';if(has.has(i.id))return`<button class="it sm" data-asub="${i.id}" aria-haspopup=true title="${escH(i.tooltip||'')}"><span class=ck></span><span class=nm>${escH(i.title)}</span><span class=ar>▸</span></button>`;
+  return`<button class="it${i.disabled?' dis':''}" ${i.disabled?'aria-disabled=true':''} data-aid="${i.id}" title="${escH(i.tooltip||i.title)}"><span class=ck>${i.checked?'✓':''}</span><span class=nm>${escH(aptLab(i.title))}</span><span class=ar></span></button>`}).join('')}
+function aptRender(){const m=NODEM&&NODEM.menu,s=aptState();$('aptd').style.background=s.c;
+ const items=aptItems(),key=JSON.stringify([items,s.t]);if(key===APTM.key)return;APTM.key=key;
+ $('apts').textContent=m?(m.tooltip||m.state||''):(NODEM&&NODEM.error)||'waiting for the node core';
+ $('aptb').innerHTML=aptRows(0)||'<div class=st>no menu yet</div>';
+ for(const f of APTM.fly||[]){const html=aptRows(f.id);if(f.el.innerHTML!==html)f.el.innerHTML=html}   // refresh open flyouts in place (ticks change after a click)
+ if(APTM.open)aptPlace()}
+// open the flyout for submenu `id` from row `row` at depth d (0 = from the main menu); closes anything deeper
+function aptFlyTo(d){while((APTM.fly||[]).length>d){const f=APTM.fly.pop();f.el.remove()}}
+function aptFly(row,d){const id=+row.dataset.asub;if(APTM.fly[d]&&APTM.fly[d].id===id)return;aptFlyTo(d);
+ const par=d===0?APTM.r:APTM.fly[d-1].r,el=document.createElement('div');el.className='aptf';el.setAttribute('role','menu');el.dataset.depth=d+1;el.innerHTML=aptRows(id);document.body.appendChild(el);
+ const h=el.offsetHeight,ry=par.y+row.offsetTop;let x=par.x+par.w-6;if(x+AFW>W-8)x=par.x-AFW+6;
+ const lim=barRect().y-10,y=Math.max(8,Math.min(ry-6,lim-h));const r={x,y,w:AFW,h};el.style.transformOrigin='0 0';el.style.transform=`scale(${SC})`;el.style.left=x*SC+'px';el.style.top=y*SC+'px';
+ APTM.fly.push({id,el,r,row});document.querySelectorAll('#aptm .it.op,.aptf .it.op').forEach(b=>{if(!APTM.fly.some(f=>f.row===b))b.classList.remove('op')});row.classList.add('op');sendRegion(performance.now(),true)}
+let APTHV=0;
+function aptHover(e){const row=e.target.closest&&e.target.closest('.it');if(!row)return;const host=row.closest('#aptm,.aptf'),d=host.id==='aptm'?0:+host.dataset.depth;clearTimeout(APTHV);
+ APTHV=setTimeout(()=>{if(!APTM.open)return;if(row.dataset.asub)aptFly(row,d);else aptFlyTo(d)},row.dataset.asub?120:260)}
+async function aptClick(e){e.stopPropagation();lastActivity=Date.now();const sub=e.target.closest('[data-asub]');if(sub){const host=sub.closest('#aptm,.aptf');aptFly(sub,host.id==='aptm'?0:+host.dataset.depth);return}
+ const it=e.target.closest('[data-aid]');if(it&&!it.classList.contains('dis')){it.classList.add('busy');await deskPost('/constellation/node/click?id='+encodeURIComponent(it.dataset.aid));setTimeout(()=>{nodeAt=0;poll()},400);return}
+ if(e.target.closest('[data-apanel]')){const d=devicePixelRatio||1,q='?x='+Math.round(e.screenX*d)+'&y='+Math.round(e.screenY*d);aptClose();await deskPost('/constellation/node/panel'+q)}}
+$('aptm').addEventListener('click',aptClick);$('aptm').addEventListener('mouseover',aptHover);
+document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('.aptf'))aptClick(e)},true);
+document.addEventListener('mouseover',e=>{if(e.target.closest&&e.target.closest('.aptf'))aptHover(e)});
+addEventListener('resize',()=>{if(APTM.open){aptFlyTo(0);aptPlace()}});
+// main-display app search (operator 2026-12-11 01:00 PT): a box at the top of the SEARCH · PINNED · RECENT cell; every installed
+// app (shell:AppsFolder) and Constellation service; Enter opens the first match; a Win key tap focuses it (Aperture -> state\central-search).
+const arqVal=()=>$('arq').value.trim();
+let ARQKEY='',ARQOFF=0;
+function arqPlace(now){const el=$('arq'),p=ARQ_POS,kp=arProg(now,2),on=!!p&&!HIDE&&kp>0.02;
+ // The search field is part of its card: it fades with the card and never outlives it.
+ if(!on){if(document.activeElement===el&&!HIDE&&TGT)return;ARQOFF=0;if(el.style.display==='none')return;if(document.activeElement===el)el.blur();el.style.display='none';ARQKEY='';return}
+ ARQOFF=0;{const a=Math.min(1,kp).toFixed(3);if(el.style.opacity!==a)el.style.opacity=a;}const k=[Math.round(p.x-OFX),Math.round(p.y),Math.round(p.w),SC].join();if(k===ARQKEY)return;ARQKEY=k;
+ el.style.display='block';el.style.left=(p.x-OFX)*SC+'px';el.style.top=p.y*SC+'px';el.style.width=p.w+'px';el.style.transform=`scale(${SC})`}
+let ARQ_WANT=0;function arqSummon(){retarget(1);ARQ_WANT=performance.now();const t=()=>{if(performance.now()-ARQ_WANT>3000)return;const el=$('arq');if(el.style.display==='block'){el.focus();el.select();return}DIRTY=ApertureUI.markDirty();setTimeout(t,80)};setTimeout(t,120)}
+let ARQK=0,ARQKT=0;
+$('arq').addEventListener('focus',()=>{clearTimeout(ARQKT);lastActivity=Date.now();if(!ARQK){ARQK=1;hostMsg('K:1')}});
+$('arq').addEventListener('blur',()=>{clearTimeout(ARQKT);ARQKT=setTimeout(()=>{if(document.activeElement!==$('arq')&&!$('arq').value&&ARQK){ARQK=0;hostMsg('K:0')}},400)});
+addEventListener('focus',()=>{if(ARQK&&document.activeElement!==$('arq')&&$('arq').style.display==='block')$('arq').focus()});
+$('arq').addEventListener('input',()=>{lastActivity=Date.now();DIRTY=ApertureUI.markDirty()});
+$('arq').addEventListener('keydown',e=>{e.stopPropagation();lastActivity=Date.now();if(e.key==='Escape'){if($('arq').value){$('arq').value='';DIRTY=ApertureUI.markDirty()}else{$('arq').blur();retarget(0)}}
+ if(e.key==='Enter'){if(ARQ_TOP){barAct(ARQ_TOP.act);$('arq').value='';DIRTY=ApertureUI.markDirty();$('arq').blur();retarget(0)}else{$('arq').style.boxShadow='inset 0 0 0 1px #ff5a6a';setTimeout(()=>$('arq').style.boxShadow='',600)}}});
+
+// operator 21:06 PT: the Win-key dock reveal (keys.rs) lifts the Game Mode / Overnight hide while dock-reveal.json says on.
+let GAMEHIDE=false,REVEAL=false,revAt=0;
+/* ce 2026-12-15 (operator 01:59 'the UI is missing'): Game/Overnight hide makes the host report the surface invisible, which pauses every idle-scheduled job, including the poll that would see Game Mode end. While hidden, check the tray state directly every 3 s so the page can unhide itself. */
+setInterval(async()=>{if(!HIDE)return;try{const c=await getJ('/constellation/controls.json');if(c&&c.tray){CTL=c;const t=c.tray;GAMEHIDE=t.game==='1'||t.overnight==='1';applyHide()}}catch(_){}},3000);
+function applyHide(){const h=GAMEHIDE&&!REVEAL;if(h!==HIDE||!HSENT){HIDE=h;HSENT=true;post({hide:HIDE});DIRTY=ApertureUI.markDirty()}}
+setInterval(async()=>{if(!GAMEHIDE&&!REVEAL)return;try{const r=await(await fetch('dock-reveal.json',{cache:'no-store'})).json();const on=!!(r&&r.on&&Date.now()<(r.until||0));if(on!==REVEAL){REVEAL=on;if(on){BAR_ON=true;barAt=performance.now();barLeave=0}applyHide()}}catch(e){}},400);
+addEventListener('resize',fit);fit();poll();ApertureIdle.poll(poll,2000);
+
+if(Q.get('state')==='open'){TGT=1;T0=-1e6}if(Q.get('state')==='peek'){lastPeek=-1e9}
+addEventListener('aperture:quality-changed',()=>{DIRTY=ApertureUI.markDirty()});ApertureUI.onFrame(frame);
+let clockTimer=0;function clockAlarm(){clearTimeout(clockTimer);const ms=ApertureUI.bus.state==='active'?1000:60000;clockTimer=setTimeout(()=>{DIRTY=true;ApertureUI.invalidate('clock');clockAlarm()},ms-Date.now()%ms)}clockAlarm();addEventListener('aperture:render-state',clockAlarm);
+setInterval(()=>{const before=PEEK;maybePeek(performance.now());if(PEEK!==before||TGT&&Date.now()-lastActivity>20000)ApertureUI.invalidate()},1000);
+</script><script src="workspace.js"></script><script>try{window.chrome.webview.addEventListener('message',e=>{try{const d=typeof e.data==='string'?JSON.parse(e.data):e.data;apSideConnections(d);}catch(_){}})}catch(_){}addEventListener('pointerout',e=>{if(!e.relatedTarget)AP_POINTER_BAR=false;});</script><script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script></body></html>

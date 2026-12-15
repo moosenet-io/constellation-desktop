@@ -1,0 +1,244 @@
+<!doctype html><html><head><script src="aperture-idle.js"></script><meta charset=utf-8><title>Constellation Studio</title>
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;user-select:none}#cv{position:fixed;inset:0;width:100vw;height:100vh}#live{position:fixed;left:-9999px}</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-portrait.css"><script defer src="widget-host-frame.js"></script></head>
+<body><canvas id=cv tabindex=0></canvas><div id=live aria-live=polite></div>
+<link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="studio"></script>
+<script src="aperture-ui.js"></script><script src="aperture-burndown.js"></script><link rel="stylesheet" href="aperture-widget-frame.css"><link rel="stylesheet" href="widget-axis-theme.css"><script src="aperture-widget-frame.js"></script><script src="widget-axis-theme.js"></script><script src="widget-axis-frame-adapter.js"></script><script src="widget-signal-binding.js"></script><script src="aperture-portrait.js"></script><script src="array.js"></script><script src="tabwidget.js"></script><script src="r5frames.js"></script><script src="r5.js"></script>
+<script>
+// Studio r5 (Codex art director r5, operator selections 2026-12-10 / implement instruction 2026-12-11):
+// Home A Exchange + Instruments · Chord B Split-level Exchange · Prism B Processing Swimlanes · Harmony dense ACTIVE + complications + priority pole ·
+// Lineage A calendar + repo workbench · Locus B Focus Ledger · Mint coverage / radar / fleet · Lumina processor constellation.
+// Real data only. Unbound modules keep the design's calm source line (dimmed); frozen design values are never shown as live.
+'use strict';
+const sum=a=>a.reduce((x,y)=>x+(y||0),0);
+const CHG={};function changed(key,fp,mins){const now=Date.now(),c=CHG[key];if(!c||c.fp!==fp){CHG[key]={fp,at:c?now:0};return!!c}return now-c.at<mins*60000}
+const run=()=>{const a=((S('harmony')||{}).running||[]),b=((S('lanes')||{}).running||[]);const seen=new Set(),out=[];for(const r of a.concat(b)){const k=r.id||r.name||JSON.stringify(r);if(!seen.has(k)){seen.add(k);out.push(r)}}return out}; // de-duplicated by lane id (no double count of legacy/current arrays)
+const L_=()=>S('lanes')||{},H_=()=>S('harmony')||{},C_=()=>S('chord')||{},M_=()=>S('mint')||{},Y_=()=>S('myelin')||{};
+const F9=(w,s)=>R5FONT(w,s);
+const n0=v=>v==null?null:r5n(v);
+
+function rows(x,y,w,list,pitch){list.forEach((r,i)=>{const yy=y+i*pitch;txt(r[0],x,yy,r[4]||T.mute,F9(400,9.5),'left',w-84);if(r[1]!=null)txt(String(r[1]),x+w,yy,r[2]||T.ink,F9(400,9.5),'right',80);rule(x,yy+6,w);if(r[3])arHit(x,yy-11,w,pitch,null,r[3])})}
+function bar4(x,y,w,f,c){X.fillStyle=T.edge;X.beginPath();X.roundRect(x,y,w,4,2);X.fill();if(f>0){X.fillStyle=c||T.vio;X.beginPath();X.roundRect(x,y,Math.max(3,w*Math.min(1,f)),4,2);X.fill()}}
+function spark(x,y,w,h,vals,col,label){if(!vals||!vals.length){txt('no samples in feed',x,y+h/2,T.dim,F9(400,9));return}const mx=Math.max(1,...vals);X.beginPath();vals.forEach((v,i)=>{const xx=x+i*(w/(vals.length-1||1)),yy=y+h-(v||0)/mx*h;i?X.lineTo(xx,yy):X.moveTo(xx,yy)});X.strokeStyle=col;X.lineWidth=1.4;X.lineJoin='round';X.stroke();
+ const step=w/(vals.length-1||1);vals.forEach((v,i)=>arHit(x+i*step-step/2,y,step,h,null,[label||'',(vals.length-i-1)+' h ago · '+v]))}
+function calm(x,y,s,c){txt(s,x,y,c||T.dim,F9(400,9))}
+const say=s=>{const el=document.getElementById('live');if(el)el.textContent=s};
+// stat tiles: ids per frame are [value ids], colour by state
+const stale=ts=>ts&&(Date.now()-new Date(ts))/1000>180;
+
+// ---------- HOME A ----------
+const homeTab={id:'home',label:'HOME',r5:'studio-home-a',
+ bind:()=>{const H=H_(),L=L_(),lin=L.lineage||{},lo=L.locus||{},C=C_(),d=L.door||{},se=(S('seats')||H.lanes||[]),st=(M_().stages||[]);const disc=(st.find(s=>s.name==='discovered')||{}).count;
+  const B={'r4-413':r5v(run().length,run().length?T.green:T.teal,['lanes running now','de-duplicated by lane id']),'r4-416':r5v(H.done_6h,T.teal,['lanes finished in the last 6 h','Harmony done records']),'r4-419':r5v(H.failed_6h,H.failed_6h?T.amber:T.teal,['lanes failed in the last 6 h']),
+   'r4-422':r5v(n0(lo.open_total),T.teal,['open Locus cards','all projects']),'r4-425':r5v(lin.merged_6h,T.vio,['PRs merged in the last 6 h','Gitea, page-capped']),'r4-428':r5v(n0(C.req_24h),T.teal,['Chord requests · 24 h','includes auth failures; see Chord tab']),
+   'r4-431':false,'r4-434':false,
+   'r4-444':{t:(d.inflight||[]).length+' / '+(d.max??'—'),f:(d.inflight||[]).length>=(d.max||99)?T.amber:T.ink,tip:['compiler door','inflight builds / configured slots',...(d.inflight||[]).map(i=>i.module+' · held '+ageS(i.held_s)+(i.stale?' · stale':''))]},
+   'r4-447':(d.queue||[]).length+' / '+(d.inflight||[]).filter(i=>i.stale).length,'r4-450':d.deploys_24h??null,
+   'r4-469':{t:(C.models||[]).map(m=>m.name).join(' · ')||null,max:216},'r4-470':'queue / mode','r4-471':C.mode?(C.queue??'—')+' / '+C.mode:null,'r4-476':n0(disc),'r4-479':M_().intake_last_hour??null};
+  [['r4-455','r4-456'],['r4-458','r4-459'],['r4-461','r4-462'],['r4-464','r4-465']].forEach(([a,b],i)=>{const s=se[i];if(!s){B[a]=false;B[b]=false;return}B[a]=s.seat||s.name;B[b]={t:s.weekly_pct!=null?Math.round(s.weekly_pct)+'%':'Not reported',tip:[s.seat||s.name,'weekly quota used',s.reset?'resets '+new Date(s.reset).toLocaleString():'']}});return B},
+ skip:()=>[[9,421,226,196]],
+ after:fr=>{const H=H_();fr.push(['lanes.html?view=idle&embed=1&crop=14,66,684,290',{x:9,y:101,w:694,h:288}]);
+  txt('throughput · lanes / h',20,437,T.mute,F9(400,9));spark(20,445,204,62,(H.throughput_24h||[]).slice().reverse(),T.teal,'lanes done');
+  txt('failures · lanes / h',20,528,T.mute,F9(400,9));spark(20,536,204,52,(H.failed_24h||[]).slice().reverse(),T.pink,'lanes failed');calm(20,606,'Hourly buckets, oldest left · 24 h')}};
+
+// ---------- CHORD B ----------
+const chordTab={id:'chord',label:'CHORD',c:T.teal,active:()=>{const C=S('chord');return!!C&&(C.serving||C.queue>0||(C.idle_s!=null&&C.idle_s<120))},r5:'chord-b',
+ bind:()=>{const C=C_(),Y=Y_(),b=Y.burst||{},o=Y.openrouter||{},pol=Y.policy||{},mem=C.memory||{},d=L_().door||{},bro=C.broker||{},br=C.build_routing||{},res=C.residency||{},au=C.audit||{};
+  const warm=(res.roles||[]).filter(r=>r.warm),wm=[...new Set(warm.map(r=>r.model))];const af=((au.by_type||[]).find(x=>x.name==='auth_failure')||{}).n;
+  return{'r4-160':r5v(C.mode,T.teal,['Chord mode']),'r4-164':'QUEUE','r4-163':r5v(C.queue,C.queue?T.amber:T.teal,['requests waiting for a model','global inflight is not exported']),
+   'r4-166':r5v(n0(C.req_24h),T.teal,['requests · 24 h',af!=null?'of which auth failures: '+af:'','auth failures are not admitted inference']),'r4-169':r5v((d.queue||[]).length,T.teal,['compiler door waiting','the door bypasses Chord']),
+   'r4-172':r5v(b.instances,b.instances?T.amber:T.teal,['AWS burst instances','phase '+(b.phase||'—')]),'r4-175':r5v(C.serving?'serving':C.idle_s!=null?'idle':null,C.serving?T.green:T.teal,[C.idle_s!=null?'idle '+ageS(C.idle_s):'']),
+   'r4-203':C.mode?C.mode+' · queue '+(C.queue??'—'):null,
+   'r4-213':wm.length?{t:wm.join(' · '),max:190,tip:['warm residency (Chord view)',...warm.map(r=>r.alias+' · '+r.role+' · '+r.gb+' GB')]}:null,
+   'r4-219':C.serving?{t:(C.models||[]).map(m=>m.name).join(' · '),max:190}:{t:'none serving now',f:T.mute},
+   'r4-224':mem.models_gb!=null?{t:r5gb(mem.models_gb)+' loaded',tip:['models resident in Ollama',mem.source||'']}:null,
+   'r4-229':o.today_usd!=null?{t:r5usd(o.today_usd)+' today',tip:['OpenRouter spend today','day cap '+r5usd(o.cap_day_usd),'balance '+r5usd(o.balance_usd)]}:null,
+   'r4-234':b.phase?{t:b.phase+(b.instances?' · '+b.instances+' up':''),tip:['AWS burst controller','spot '+(b.spot_enabled?'on':'off')]}:null,
+   'r4-239':pol.vast_controller?'deployed':'Not deployed',
+   'r4-242':{t:'BROKER · SHADOW · '+(br.shadow_total??0)+' SAMPLES',tip:['build broker '+(bro.mode||'—')+(bro.enforce?' · enforce':''),'compiler door does not consult it yet ('+(br.in_path?'in path':'not in path')+')',...(bro.pools||[]).map(p=>p.backend+' · '+p.in_use+'/'+p.slots+' slots · q '+p.queued)]},
+   'r4-246':'DOOR · '+(d.inflight||[]).length+' INFLIGHT / '+(d.queue||[]).length+' WAIT',
+   'r4-251':b.aws_cap_usd!=null?{t:r5usd(b.aws_committed_usd)+' / '+r5usd(b.aws_cap_usd),f:pol.aws_month_usd&&pol.aws_month_usd!==b.aws_cap_usd?T.amber:T.ink,tip:['AWS committed / live cap · month','operator policy '+r5usd(pol.aws_month_usd)]}:null,
+   'r4-254':b.overall_cap_usd!=null?{t:r5usd(b.overall_committed_usd)+' / '+r5usd(b.overall_cap_usd),f:pol.overall_month_usd&&pol.overall_month_usd!==b.overall_cap_usd?T.amber:T.ink,tip:['burst overall committed / live cap · month','operator policy '+r5usd(pol.overall_month_usd)]}:null,
+   'r4-257':o.today_usd!=null?r5usd(o.today_usd):null,'r4-259':(pol.mismatch||[]).length?{t:'Live caps below policy · Vast not deployed',f:T.amber,max:210,tip:['operator policy: AWS '+r5usd(pol.aws_month_usd)+' · Vast '+r5usd(pol.vast_month_usd)+' · overall '+r5usd(pol.overall_month_usd)+' / month',...(pol.mismatch||[]).map(m=>m.name+': live '+(m.live_usd==null?'none':r5usd(m.live_usd))+' vs policy '+r5usd(m.policy_usd))]}:'Vast controller not deployed',
+   'r4-247':'DOTTED = PROPOSED / NOT CONNECTED · NO REQUEST EVENTS IN FEED, SO NO TRAVEL IS DRAWN',
+   'r4-262':{t:(C.models||[]).map(m=>m.name).join(' · ')||null,max:206},'r4-264':mem.models_gb!=null?r5gb(mem.models_gb):null,'r4-266':'Chord free view','r4-267':mem.chord_free_gb!=null?{t:r5gb(mem.chord_free_gb),tip:['Chord\'s own free-memory view','measured pool '+mem.pool_gb+' GB · used '+mem.used_gb+' GB','different sources; not reconciled into a pressure %']}:null}},
+ after:()=>{}};
+
+// ---------- PRISM B ----------
+const prismTab={id:'prism',label:'PRISM',c:T.pink,active:()=>{const a=M_().art;return!!a&&a.queue>0},r5:'prism-b',
+ bind:()=>{const a=M_().art||{};return{'r4-1429':r5v(a.queue,T.teal),'r4-1432':r5v(a.failed_24h,a.failed_24h?T.amber:T.teal),
+  'r4-1476':(a.steps||[]).length?{t:(a.steps||[]).join(' → '),max:320}:null,'r4-1477':a.last||null,'r4-1478':a.step_index!=null?'Cursor '+a.step_index+' · queue '+(a.queue??'—')+' · failed 24 h '+(a.failed_24h??'—'):null}}};
+
+// ---------- HARMONY: dense ACTIVE + complications + priority pole ----------
+const PRI={order:null,ver:null,pending:null,drag:null,kb:null,msg:null,at:0};
+const PCAT=['review','bug','reverse','fix','feature','docs','art','chore'];
+function priFeed(){const p=(H_().priority_order)||null;return p&&Array.isArray(p.current_order)?p:null}
+function priDraw(){const p=priFeed();if(!p)return false;// live router order only
+ const conf=p.current_order,ver=p.version;if(PRI.pending&&PRI.pending.ver!==ver&&JSON.stringify(conf)===JSON.stringify(PRI.pending.order)){PRI.pending=null;PRI.msg='Applied · v'+ver;say('Priority applied, version '+ver)}
+ else if(PRI.pending&&PRI.pending.ver!==ver){PRI.pending=null;PRI.msg='Router order changed elsewhere · review and retry';say('Priority conflict')}
+ const known=conf.filter(c=>PCAT.includes(c)),unknown=conf.filter(c=>!PCAT.includes(c));
+ X.fillStyle=T.glass;X.beginPath();X.roundRect(563,135,140,236,8);X.fill();
+const view=PRI.drag?PRI.drag.order:PRI.kb?PRI.kb.order:conf;
+ view.forEach((c,i)=>{const y=140+i*27,g=PRI.drag&&PRI.drag.cat===c;X.beginPath();X.roundRect(572,y+(g?-2:0),122,23,7);X.fillStyle=g?'rgba(43,231,223,.14)':T.inner;X.fill();X.strokeStyle=g||(PRI.kb&&PRI.kb.cat===c)?T.teal:T.edge;X.lineWidth=1;if(PRI.drag||PRI.kb)X.setLineDash(g?[]:[3,3]);X.stroke();X.setLineDash([]);
+  txt('⋮⋮',580,y+15,T.dim,F9(400,10));txt(c,600,y+15,PCAT.includes(c)?T.ink:T.amber,F9(400,9.5),'left',72);txt(String(i+1),686,y+15,T.dim,F9(400,9),'right');arHit(572,y,122,23,{pri:c},[c,'rank '+(i+1)+' of '+view.length,'drag or Space to reorder'])});
+ const s=PRI.pending?'Saving… v'+PRI.pending.ver+' → feed':PRI.msg||(p.writable===false?'Router writes closed':'Drag to propose');txt(s,572,376,PRI.pending?T.amber:T.dim,F9(400,9),'left',128);
+ if(PRI.pending){X.beginPath();X.roundRect(568,136,132,214,8);X.setLineDash([4,3]);X.strokeStyle=T.amber;X.lineWidth=1;X.stroke();X.setLineDash([]);txt('proposed: '+PRI.pending.order.slice(0,3).join(' › ')+'…',572,364,T.amber,F9(400,9),'left',128)}return true}
+async function priSubmit(order){const p=priFeed();if(!p||p.writable!==true){PRI.msg='No logged write path in feed';say('Priority not sent: no logged write path');return}
+ const key=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());PRI.pending={order,ver:p.version,key,at:Date.now()};say('Saving priority');TW.dirty=true;
+ try{const r=await fetch('/constellation/harmony/priority',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({order,expected_version:p.version,idempotency_key:key})});if(!r.ok){PRI.pending=null;PRI.msg='Rejected · '+(r.status===409?'version conflict':'HTTP '+r.status);say('Priority rejected')}}
+ catch(e){PRI.pending=null;PRI.msg='Not sent · write path unreachable';say('Priority not sent')}TW.dirty=true}
+setInterval(()=>{if(PRI.pending&&Date.now()-PRI.pending.at>60000){PRI.pending=null;PRI.msg='Timed out waiting for router confirmation';say('Priority timed out');TW.dirty=true}},5000);
+// pointer: 5 px threshold, capture, preview only; Escape/pointercancel restores; drop submits the full permutation
+cv.addEventListener('pointerdown',e=>{if(TW.cur!=='harmony'||!priFeed()||PRI.pending)return;const s=innerWidth/TW.W,h=arPick(e.clientX/s,e.clientY/s);if(!h||!h.act||!h.act.pri)return;
+ PRI.drag={cat:h.act.pri,y0:e.clientY/s,id:e.pointerId,order:priFeed().current_order.slice(),moved:false};cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{const d=PRI.drag;if(!d||e.pointerId!==d.id)return;const s=innerWidth/TW.W,y=e.clientY/s;if(!d.moved&&Math.abs(y-d.y0)<5)return;d.moved=true;
+ const base=priFeed().current_order.filter(c=>c!==d.cat),to=Math.max(0,Math.min(base.length,Math.round((y-140-11)/27)));base.splice(to,0,d.cat);d.order=base;TW.dirty=true});
+const priEnd=(e,cancel)=>{const d=PRI.drag;if(!d||(e&&e.pointerId!==d.id))return;PRI.drag=null;TW.dirty=true;if(cancel||!d.moved)return;const cur=priFeed().current_order;if(JSON.stringify(cur)!==JSON.stringify(d.order))priSubmit(d.order)};
+cv.addEventListener('pointerup',e=>priEnd(e,false));cv.addEventListener('pointercancel',e=>priEnd(e,true));
+addEventListener('keydown',e=>{if(TW.cur!=='harmony'||!priFeed()||PRI.pending)return;const cur=priFeed().current_order;
+ if(e.key==='Escape'){if(PRI.drag){PRI.drag=null}if(PRI.kb){PRI.kb=null;say('Reorder cancelled')}TW.dirty=true;return}
+ if(!PRI.kb&&e.key==='Tab'&&document.activeElement===cv){e.preventDefault();PRI.focus=((PRI.focus??-1)+1)%cur.length;say(cur[PRI.focus]+', rank '+(PRI.focus+1));PRI.kb=null;TW.dirty=true;return}
+ if(e.key===' '){e.preventDefault();if(!PRI.kb){const c=cur[PRI.focus??0];PRI.kb={cat:c,order:cur.slice()};say('Grabbed '+c+'. Up or Down to move, Space to drop, Escape to cancel')}else{const o=PRI.kb.order;PRI.kb=null;if(JSON.stringify(o)!==JSON.stringify(cur))priSubmit(o)}TW.dirty=true;return}
+ if(PRI.kb&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();const o=PRI.kb.order,i=o.indexOf(PRI.kb.cat),j=Math.max(0,Math.min(o.length-1,i+(e.key==='ArrowUp'?-1:1)));o.splice(i,1);o.splice(j,0,PRI.kb.cat);say(PRI.kb.cat+', proposed rank '+(j+1));TW.dirty=true}});
+const harmonyTab={id:'harmony',label:'HARMONY',c:T.vio,active:()=>run().length>0,r5:'harmony-priority',
+ bind:()=>{const H=H_(),L=L_(),q=L.queue||{},d=L.door||{},se=(S('seats')||H.lanes||[]),live=!!priFeed();
+  const B={'r4-1131':r5v(run().length,run().length?T.green:T.teal),'r4-1134':r5v(q.total,T.teal),'r4-1137':r5v((q.holds||[]).length,T.teal,['queue holds',...(q.holds||[]).map(h=>h.name)]),'r4-1140':r5v(H.done_6h,T.teal),'r4-1143':r5v(H.failed_6h,H.failed_6h?T.amber:T.teal),
+   'r4-1146':live?{t:'v'+priFeed().version,f:T.vio}:null,'r4-1243':live?{t:'ROUTER ORDER · v'+priFeed().version+(priFeed().set_at?' · '+since(priFeed().set_at):''),max:130}:undefined,
+   'r4-1292':{t:(d.inflight||[]).length+' / '+(d.max??'—'),f:(d.inflight||[]).length>=(d.max||99)?T.amber:T.ink},'r4-1295':(d.queue||[]).length+' / '+(d.inflight||[]).filter(i=>i.stale).length,'r4-1298':d.deploys_24h??null};
+  [['r4-1303','r4-1304'],['r4-1306','r4-1307'],['r4-1309','r4-1310'],['r4-1312','r4-1313']].forEach(([a,b],i)=>{const s=se[i];if(!s){B[a]=false;B[b]=false;return}B[a]=s.seat||s.name;B[b]=s.weekly_pct!=null?Math.round(s.weekly_pct)+'%':'Not reported'});
+  return B},
+ skip:()=>{const sk=[[9,133,544,250],[9,420,226,80],[245,420,226,80]];if(priFeed())sk.push([563,133,140,250]);return sk},
+ after:fr=>{const H=H_();fr.push(['lanes.html?view=active&embed=1&crop=14,70,684,286',{x:9,y:134,w:544,h:250}]);priDraw();
+  spark(20,428,204,64,(H.throughput_24h||[]).slice().reverse(),T.teal,'lanes done');spark(256,428,204,64,(H.failed_24h||[]).slice().reverse(),T.pink,'lanes failed')}};
+
+// ---------- LINEAGE A (calendar + repo workbench) ----------
+const LIN={sel:null,scroll:0,day:null};
+function linRepos(){const l=L_().lineage||{};return(Array.isArray(l.repos)?l.repos:[]).slice().sort((a,b)=>(b.open||0)-(a.open||0))}
+function linDays(repo){const c=L_().commits||{},g=L_().gitea;if(!repo&&g&&g.start&&LIN.src!=='git')return{start:g.start,days:(g.days_1||[]).concat(g.days_2||[]),gitea:true};if(!c.start)return null;let a;if(repo){const r=(c.by_repo||[]).find(x=>x.repo===repo)||(c.by_repo||[]).find(x=>repo.startsWith(x.repo)||x.repo.startsWith(repo));if(!r)return{start:c.start,days:null};a=(r.days_1||[]).concat(r.days_2||[])}else a=(c.days_1||[]).concat(c.days_2||[]);return{start:c.start,days:a}}
+function linCalendar(){const c=L_().commits||{},sel=LIN.sel,D=linDays(sel),x0=36,y0=140,cw=12.6;
+ if(!D||!D.days){for(let w=0;w<53;w++)for(let r=0;r<7;r++){X.strokeStyle=T.edge;X.lineWidth=.8;X.strokeRect(x0+w*cw+.5,y0+r*12.6+.5,10.6,10.6)}
+  calm(20,248,sel?'Per-repo commit days not in feed yet for '+sel+' · outlined days are unknown, not zero':'Commit source not connected · outlined days are unknown, not zero');return}
+ const start=new Date(D.start+'T00:00:00'),days=D.days,mx=Math.max(1,...days),off=start.getDay();// Sunday-start weeks (locale default here)
+ const lv=n=>n==null?null:!n?'rgba(255,255,255,.05)':n/mx<.15?'#1a5c4a':n/mx<.35?'#1f8a6a':n/mx<.65?'#25b98c':'#37e08a';
+ for(let i=0;i<days.length;i++){const k=i+off,w=Math.floor(k/7),r=k%7;if(w>52)break;const x=x0+w*cw,y=y0+r*12.6;X.fillStyle=lv(days[i]);X.beginPath();X.roundRect(x,y,10.6,10.6,2);X.fill();
+  const dt=new Date(start.getTime()+i*864e5);if(LIN.day===i){X.strokeStyle=T.teal;X.lineWidth=1.2;X.strokeRect(x-.5,y-.5,11.6,11.6)}
+  arHit(x,y,12,12,{linday:i},[dt.toDateString(),(days[i]||0)+(D.gitea?' Gitea contributions · all users':' commits'+(sel?' · '+sel:' · all repos')),D.gitea?'Gitea heatmap · UTC days':'git commits on main + next · counted in '+(c.tz||'host local time'),'coverage '+(c.repos_counted??'?')+' / '+(c.repos_total??'?')+' repos · refs '+(c.refs_age_h!=null?c.refs_age_h+' h old':'age unknown')])}
+ const tot=sum(days);if(D.gitea){const g=L_().gitea||{},mo=(g.users||[]).slice().sort((a,b)=>b.total-a.total)[0];calm(20,248,'All Gitea · '+r5n(tot)+' contributions in a year'+(mo?' · '+mo.login+' '+r5n(mo.total):'')+' · '+(g.repos_total??'—')+' repos · '+r5n(g.commits_default_total)+' default-branch commits',T.mute)}
+ else calm(20,248,(sel?sel+' · ':'All repos · ')+r5n(tot)+' git commits since '+D.start+' · merged PRs are not commits',T.mute);
+ if(!sel){const on=LIN.src!=='git';[['GITEA',true],['GIT',false]].forEach(([t,v],i)=>{const x=600+i*52;X.beginPath();X.roundRect(x,104,48,16,8);X.fillStyle=on===v?T.inner:T.glass;X.fill();X.strokeStyle=on===v?T.green:T.edge;X.stroke();txt(t,x+24,115,on===v?T.green:T.mute,F9(700,9),'center');arHit(x,104,48,16,{linsrc:v?'gitea':'git'},[v?'Gitea activity heatmap, all users: pushes, PRs, merges':'git commits on main + next from local mirrors'])})}}
+const linkey=r=>r.repo;
+function linList(){const rs=linRepos(),x=19,y0=429,pitch=23,vis=8,max=Math.max(0,rs.length-vis);LIN.scroll=Math.max(0,Math.min(max,LIN.scroll));
+ X.save();X.beginPath();X.rect(9,413,340,204);X.clip();
+ rs.slice(LIN.scroll,LIN.scroll+vis).forEach((r,i)=>{const y=y0+i*pitch,on=LIN.sel===r.repo;if(on){X.beginPath();X.roundRect(12,y-14,326,21,6);X.fillStyle='rgba(147,75,255,.14)';X.fill();X.strokeStyle=T.vio;X.lineWidth=1;X.stroke()}
+  X.beginPath();X.arc(23,y-4,3,0,7);X.fillStyle=T.bg;X.fill();X.strokeStyle=T.dim;X.lineWidth=1.4;X.stroke();// unknown mirror sync = hollow, never green
+  txt(r.repo,34,y,T.ink,F9(400,9.5),'left',170);txt((r.more?'≥':'')+(r.open??'—')+'/'+(r.waiting??'—'),242,y,T.mute,F9(400,9),'right');txt('—',328,y,T.dim,F9(400,9),'right');rule(19,y+6,316);
+  arHit(12,y-14,326,21,{linrepo:r.repo},[r.repo,'open '+(r.more?'≥':'')+r.open+' · waiting '+r.waiting,'mirror sync unknown · no providers configured in feed','click to inspect'])});X.restore();
+ if(rs.length>vis){const th=185*vis/rs.length,ty=420+(185-th)*(LIN.scroll/max);X.fillStyle=T.edge;X.beginPath();X.roundRect(342,420,3,185,1);X.fill();X.fillStyle=T.vio;X.beginPath();X.roundRect(342,ty,3,th,1);X.fill()}}
+cv.addEventListener('wheel',e=>{if(TW.cur!=='lineage')return;const s=innerWidth/TW.W,x=e.clientX/s,y=e.clientY/s;if(x<352&&y>410&&y<620){LIN.scroll+=e.deltaY>0?1:-1;TW.dirty=true;e.preventDefault()}},{passive:false});
+cv.addEventListener('click',e=>{if(TW.cur!=='lineage')return;const s=innerWidth/TW.W,h=arPick(e.clientX/s,e.clientY/s);if(h&&h.act&&h.act.linrepo){LIN.sel=LIN.sel===h.act.linrepo?null:h.act.linrepo;LIN.day=null;TW.dirty=true}else if(h&&h.act&&h.act.linsrc){LIN.src=h.act.linsrc;TW.dirty=true}else if(h&&h.act&&h.act.linday!=null){LIN.day=LIN.day===h.act.linday?null:h.act.linday;TW.dirty=true}});
+addEventListener('keydown',e=>{if(TW.cur!=='lineage')return;const rs=linRepos();if(!rs.length)return;let i=rs.findIndex(r=>r.repo===LIN.sel);
+ if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();i=Math.max(0,Math.min(rs.length-1,i+(e.key==='ArrowDown'?1:-1)));LIN.sel=rs[i].repo;if(i<LIN.scroll)LIN.scroll=i;if(i>=LIN.scroll+8)LIN.scroll=i-7;say(rs[i].repo);TW.dirty=true}
+ if(e.key==='Escape'&&LIN.sel){LIN.sel=null;say('Overview');TW.dirty=true}});
+const lineageTab={id:'lineage',label:'LINEAGE',c:T.vio,active:()=>{const l=L_().lineage;return!!l&&changed('lin',String(l.merged_6h)+'|'+((l.departed||[])[0]||{}).n,10)},
+ r5:()=>LIN.sel?'lineage-repo-detail':'lineage-overview',
+ bind:()=>{const L=L_(),l=L.lineage||{},rt=L.routing||{},c=L.commits||{},mi=L.mirror||{},rs=linRepos(),more=rs.some(r=>r.more),D=LIN.sel;const B={};
+  const ids=D?{op:'r4-503',wt:'r4-506',mg:'r4-509',ig:'r4-512',ms:'r4-515',cc:'r4-518',pk:'r4-905',md:'r4-906',mu:'r4-907'}:{op:'r4-20',wt:'r4-23',mg:'r4-26',ig:'r4-29',ms:'r4-32',cc:'r4-35',pk:'r4-422',md:'r4-423',mu:'r4-424'};
+  B[ids.op]=r5v(l.open_total!=null?(more?'≥':'')+r5n(l.open_total):null,T.teal,['open PRs across repos',more?'some repos are page-capped: this is a floor':'complete count']);B[ids.wt]=r5v(l.waiting_total,T.teal,['PRs parked waiting to merge']);B[ids.mg]=r5v(l.merged_6h,T.green);
+  ['r4-40','r4-41','r4-42','r4-523','r4-524','r4-525'].forEach(id=>B[id]=false);if(L.gitea&&LIN.src!=='git'&&!D){B['r4-38']='ACTIVITY CALENDAR · ALL OF GITEA · 52 WEEKS'}B[ids.ig]=r5v(rt.integrator===true?'on':rt.integrator===false?'off':null,T.teal);B[ids.ms]=null;B[ids.cc]=c.repos_total?{t:c.repos_counted+' / '+c.repos_total,f:T.green,tip:['repos counted in the commit calendar','refs '+c.refs_age_h+' h old']}:null;
+  B[ids.pk]=(l.waiting_total??'—')+' parked';B[ids.md]=(l.merged_6h??'—')+' merged / 6 h';B[ids.mu]=mi.public&&mi.public.length?{t:mi.public.length+' public repos · sync unknown',tip:['public mirror names',...mi.public,mi.status_note||'']}:null;
+  if(D){['r4-966','r4-967','r4-968','r4-969'].forEach(id=>B[id]=false);const r=rs.find(x=>x.repo===D)||{};B['r4-955']=D.toUpperCase()+' · REPO DETAIL';B['r4-956']='Selected repo · providers remain unbound';B['r4-958']=(r.more?'≥':'')+(r.open??'—')+' / '+(r.waiting??'—');B['r4-961']=(r.mergeable??'—')+' / '+(r.merged_6h??'—')}
+  return B},
+ skip:()=>[[30,133,674,120],[9,240,694,14],[9,413,340,206],[340,415,10,200]],
+ after:()=>{['M','W','F'].forEach((d,i)=>txt(d,20,140+(i*2+1)*12.6+9,T.dim,F9(400,9)));linCalendar();linList()}};
+
+// ---------- LOCUS B ----------
+const locusTab={id:'locus',label:'LOCUS',c:T.amber,active:()=>{const l=L_().locus;return!!l&&changed('loc',String(l.open_total)+'|'+JSON.stringify((l.projects||[]).map(p=>p.done)),5)},r5:'locus-b',
+ bind:()=>{const L=L_(),l=L.locus||{},pr=l.projects||[],ip=sum(pr.map(p=>((p.states||[]).find(s=>/progress/i.test(s.name))||{}).n||0)),fo=L.focus||{};
+  return{'r4-1225':r5v(n0(l.open_total),T.teal),'r4-1228':r5v(pr.length,T.teal),'r4-1231':r5v((l.active||[]).length,T.amber,['cards on the In Progress list','all projects in an In Progress state: '+ip,'planned work, not running lanes']),'r4-1234':r5v(run().length,T.teal),
+   'r4-1237':fo.set?{t:(fo.epics||[]).length+' epics',f:T.vio}:{t:'Choose focus',f:T.vio,tip:['no operator-selected focus stored','set focus epics in ~/.config/constellation/focus.json until the Locus setter lands']},'r4-1255':{t:String((l.active||[]).length),tip:['In Progress list','state counts across projects: '+ip]},'r4-1329':run().length+' active lanes','r4-1258':run().length}},
+ skip:()=>[[9,325,694,150],[9,520,450,95]],
+ after:()=>{const l=L_().locus||{},pr=(l.projects||[]).slice().sort((a,b)=>(b.open||0)-(a.open||0)),mx=Math.max(1,...pr.map(p=>p.open||0));
+  pr.slice(0,12).forEach((p,i)=>{const col=i%3,row=Math.floor(i/3),x=20+col*228,y=337+row*37,ip=((p.states||[]).find(s=>/progress/i.test(s.name))||{}).n||0;
+   txt(p.key,x,y,T.ink,F9(400,10));txt((p.open??'—')+' / '+ip,x+202,y,T.mute,F9(400,9),'right');bar4(x,y+8,202,(p.open||0)/mx,T.vio);
+   arHit(x,y-11,202,24,null,[p.key,'open '+p.open+' · in progress '+ip+' · done '+p.done,...(p.states||[]).map(s=>s.name+' '+s.n)])});
+  if(pr.length>12)calm(20,476,'+'+(pr.length-12)+' more projects');
+  const ac=(l.active||[]);if(!ac.length){calm(20,530,'No cards in progress');return}
+  ac.slice(0,4).forEach((c,i)=>{const y=530+i*23;txt(c.key+(c.title?' · '+c.title:''),20,y,T.mute,F9(400,9.5),'left',360);txt(c.state||'',454,y,T.ink,F9(400,9.5),'right');rule(20,y+6,434);arHit(20,y-11,434,23,null,[c.key,c.title||'',c.state||''])})}};
+
+// ---------- MINT (coverage / radar / fleet: one design) ----------
+// Sources = the ones the Terminus web GUI reads: model_fleet_catalog_cell (coverage matrix + per-model radar fold) and
+// code_profile_runs on one harness (v4) for the language strip. Unknown (not run) stays hollow, never zero or red.
+const MINT={view:'mint-coverage',sel:null,model:null,fscroll:0};
+const pctS=v=>v==null?'—':Math.round(v*100)+'%';
+const rateC=v=>v==null?null:v>=.75?'#37e08a':v>=.5?'#25b98c':v>=.25?'#f6c75f':'#ff5a6a';
+function mintSuites(){const cat=M_().catalog||[],m={};cat.forEach(c=>{(m[c.suite]=m[c.suite]||[]).push(c)});return Object.entries(m).sort((a,b)=>sum(b[1].map(c=>c.run))-sum(a[1].map(c=>c.run))).slice(0,7)}
+function mintCoverage(){const su=mintSuites();if(!su.length){calm(20,240,'Catalog matrix not in feed yet');return}
+ txt('best qualified pass rate · hover a cell for the task',110,178,T.dim,F9(400,9));
+ su.forEach(([name,cells],r)=>{const y=190+r*25;txt(name.replace(/_/g,' '),20,y+12,T.mute,F9(400,9),'left',86);
+  cells.slice(0,6).forEach((c,k)=>{const x=110+k*53,on=MINT.sel&&MINT.sel.suite===c.suite&&MINT.sel.task===c.task;X.beginPath();X.roundRect(x,y,45,17,4);
+   if(c.best!=null){X.fillStyle=rateC(c.best);X.globalAlpha=.85;X.fill();X.globalAlpha=1;txt(pctS(c.best),x+22.5,y+12,T.bg,F9(700,9),'center')}
+   else if(c.run>0){X.setLineDash([3,3]);X.strokeStyle=T.mute;X.lineWidth=1;X.stroke();X.setLineDash([]);txt('run',x+22.5,y+12,T.mute,F9(400,9),'center')}
+   else{X.strokeStyle=T.edge;X.lineWidth=1;X.stroke()}
+   if(on){X.beginPath();X.roundRect(x-1.5,y-1.5,48,20,5);X.strokeStyle=T.teal;X.lineWidth=1.4;X.stroke()}
+   arHit(x,y,45,17,{mintcell:[c.suite,c.task]},[c.suite+' · '+c.task.replace(/_/g,' '),c.best!=null?'best qualified '+pctS(c.best)+' · '+c.best_model:c.run?'measured, no pass rate in this suite':'not tested · unknown, not zero',
+    'models run '+c.run+' · not run '+c.not_run+' · stale '+c.stale+(c.low_conf?' · low confidence '+c.low_conf:''),'samples '+r5n(c.n)+(c.harness?' · harness '+c.harness:'')])});
+  if(cells.length>6)txt('+'+(cells.length-6),110+6*53-2,y+12,T.dim,F9(400,9))});
+ calm(20,397,'Hollow = not tested · dashed = run without a pass rate · low-confidence results never count as best')}
+function mintInspector(){X.fillStyle=T.glass;X.fillRect(476,150,226,262);const c=MINT.sel&&(M_().catalog||[]).find(q=>q.suite===MINT.sel.suite&&q.task===MINT.sel.task);
+ if(c){txt(c.suite+' · '+c.task.replace(/_/g,' '),486,165,T.ink,F9(600,9.5),'left',206);
+  rows(486,190,206,[['best qualified',c.best!=null?pctS(c.best):'—',rateC(c.best)],['best model',c.best_model||'—'],['weakest qualified',c.weak!=null?pctS(c.weak):'—',rateC(c.weak)],['weakest model',c.weak_model||'—'],
+   ['models run / not run',c.run+' / '+c.not_run],['stale · low conf',c.stale+' · '+c.low_conf],['samples',r5n(c.n)],['harness',c.harness||'not recorded']],21);
+  calm(486,370,'One strong model is not fleet coverage',T.amber);return}
+ const lg=M_().lang||{},cs=(lg.cells||[]);txt('CODE '+(lg.harness||'')+' · LANGUAGE',486,165,T.teal,F9(700,9.5));
+ if(!cs.length){calm(486,190,'No language results on one harness');return}
+ cs.slice(0,8).forEach((c,i)=>{const y=190+i*21;txt(c.lang,486,y,T.mute,F9(400,9.5));X.beginPath();X.roundRect(560,y-9,60,11,3);if(c.best!=null){X.fillStyle=rateC(c.best);X.globalAlpha=.85;X.fill();X.globalAlpha=1}else{X.strokeStyle=T.edge;X.stroke()}
+  txt(c.best!=null?pctS(c.best):'—',590,y,c.best!=null?T.bg:T.dim,F9(700,9),'center');txt(c.n+' cases',692,y,T.dim,F9(400,9),'right');
+  arHit(486,y-11,206,21,null,[c.task.replace(/_/g,' ')+' · '+c.lang,'best '+pctS(c.best)+' · '+(c.best_model||'—'),'weakest '+pctS(c.weak)+' · '+(c.weak_model||'—'),'only models with ≥'+(lg.min_cases||5)+' cases qualify · harness '+lg.harness])});
+ calm(486,370,'Select a cell for its evidence',T.mute)}
+function mintRadar(){const R=M_().radar||[];if(!R.length){return}const m=R.find(r=>r.model===MINT.model)||R[0];MINT.model=m.model;const ax=m.axes||[],cx=178,cy=276,rr=80,n=ax.length;
+ X.fillStyle=T.glass;X.fillRect(10,162,340,248);
+ if(n<3){rows(20,200,320,ax.map(a=>[a.suite+' · '+a.task.replace(/_/g,' '),pctS(a.score),rateC(a.score)]),20);calm(20,397,'Fewer than 3 measured categories · shown as a list, not a polygon');return}
+ for(let g=1;g<=4;g++){X.beginPath();for(let i=0;i<=n;i++){const a=-Math.PI/2+i*2*Math.PI/n,x=cx+Math.cos(a)*rr*g/4,y=cy+Math.sin(a)*rr*g/4;i?X.lineTo(x,y):X.moveTo(x,y)}X.strokeStyle=T.edge;X.lineWidth=.8;X.stroke()}
+ X.beginPath();ax.forEach((p,i)=>{const a=-Math.PI/2+i*2*Math.PI/n,x=cx+Math.cos(a)*rr*p.score,y=cy+Math.sin(a)*rr*p.score;i?X.lineTo(x,y):X.moveTo(x,y)});X.closePath();X.fillStyle='rgba(147,75,255,.25)';X.fill();X.strokeStyle=T.vio;X.lineWidth=1.6;X.stroke();
+ ax.forEach((p,i)=>{const a=-Math.PI/2+i*2*Math.PI/n,lx=cx+Math.cos(a)*(rr+14),ly=cy+Math.sin(a)*(rr+14);txt(p.task.replace(/_/g,' '),lx,ly+3,T.mute,F9(400,9),Math.cos(a)>.3?'left':Math.cos(a)<-.3?'right':'center',90);
+  const px=cx+Math.cos(a)*rr*p.score,py=cy+Math.sin(a)*rr*p.score;X.beginPath();X.arc(px,py,2.5,0,7);X.fillStyle=T.vio;X.fill();arHit(px-6,py-6,12,12,null,[p.suite+' · '+p.task,'best pass rate '+pctS(p.score),'Terminus catalog cell · model radar fold'])});
+ calm(20,397,'Axis = best run pass rate · untested categories absent, not zero')}
+function mintModelCard(){const R=M_().radar||[],m=R.find(r=>r.model===MINT.model);X.fillStyle=T.glass;X.fillRect(362,150,340,262);
+ txt(MINT.model||'No profiled model',372,166,T.ink,F9(400,11),'left',320);const lb=(M_().leaderboard||[]).find(q=>q.model===MINT.model);
+ rows(372,197,320,[['observed pass / tests (code v4 rust)',lb?lb.pass+' / '+lb.total:'not in leaderboard'],['measured categories',m?(m.axes||[]).length:'—']],24);
+ if(m)rows(372,250,320,(m.axes||[]).slice().sort((a,b)=>b.score-a.score).slice(0,4).map(a=>[a.suite+' · '+a.task.replace(/_/g,' '),pctS(a.score),rateC(a.score)]),20);
+ txt('Pick a model:',372,348,T.dim,F9(400,9));R.slice(0,12).forEach((r,i)=>{const x=440+(i%4)*64,y=338+Math.floor(i/4)*14;txt(r.model,x,y+10,r.model===MINT.model?T.teal:T.mute,F9(400,9),'left',60);arHit(x,y,62,13,{mintmodel:r.model},[r.model,(r.axes||[]).length+' measured categories'])})}
+function mintFleet(){const F=(M_().fleet||[]).filter(f=>f.model),hid=(M_().fleet||[]).length-F.length,vis=10,max=Math.max(0,F.length-vis);MINT.fscroll=Math.max(0,Math.min(max,MINT.fscroll));X.fillStyle=T.glass;X.fillRect(10,165,454,200);
+ F.slice(MINT.fscroll,MINT.fscroll+vis).forEach((f,i)=>{const y=177+i*19;txt(f.model,20,y,T.ink,F9(400,9.5),'left',220);
+  txt(f.in_fleet?'IN FLEET':'catalogue',260,y,f.in_fleet?T.green:T.dim,F9(700,9));txt(f.quant||'quant —',330,y,T.mute,F9(400,9));txt('not run '+f.not_run+' · stale '+f.stale,454,y,T.dim,F9(400,9),'right');rule(20,y+6,434);
+  arHit(20,y-11,434,19,null,[f.model,f.in_fleet?'in the current fleet (catalogue flag)':'catalogued only · not proof of install','quant '+(f.quant||'not recorded'),'tests not run '+f.not_run+' · stale '+f.stale,'host / volume placements not exported'])});
+ calm(20,385,(M_().fleet_total??'—')+' catalogued · '+(M_().fleet_in??'—')+' flagged in fleet'+(hid?' · '+hid+' path-like names withheld':'')+' · scroll · placements unbound')}
+cv.addEventListener('wheel',e=>{if(TW.cur!=='mint'||MINT.view!=='mint-fleet')return;MINT.fscroll+=e.deltaY>0?1:-1;TW.dirty=true;e.preventDefault()},{passive:false});
+const mintTab={id:'mint',label:'MINT',c:T.vio,active:()=>{const m=S('mint');return!!m&&(m.intake_last_hour>0||changed('mint',JSON.stringify((m.leaderboard||[]).map(q=>q.total)),10))},r5:()=>MINT.view,
+ bind:()=>{const m=M_(),st=m.stages||[],g=n=>(st.find(s=>s.name===n)||{}).count,lb=m.leaderboard||[],cat=m.catalog||[];
+  const base={coverage:['r4-1339','r4-1342','r4-1345','r4-1348','r4-1351','r4-1354','r4-1356','r4-1358','r4-1360','r4-1432'],radar:['r4-1476','r4-1479','r4-1482','r4-1485','r4-1488','r4-1491','r4-1493','r4-1495','r4-1497','r4-1528'],fleet:['r4-1572','r4-1575','r4-1578','r4-1581','r4-1584','r4-1587','r4-1589','r4-1591','r4-1593','r4-1632']}[MINT.view.slice(5)];
+  const tested=cat.filter(c=>c.run>0).length;const B={};B[base[0]]=r5v(n0(g('discovered')),T.teal);B[base[1]]=r5v(n0(g('profiled')),T.teal);B[base[2]]=r5v(n0(g('promoted')),T.green);B[base[3]]=r5v(lb.length||null,T.teal);
+  B[base[4]]=cat.length?{t:tested+' / '+cat.length,f:T.amber,tip:['suite × task categories with at least one run','from the Terminus catalog matrix']}:null;B[base[5]]=m.fleet_total!=null?{t:String(m.fleet_total),f:T.vio,tip:['catalogued models',(m.fleet_in??'—')+' flagged in the current fleet','disk placements not exported']}:null;
+  ['mint-coverage','mint-radar','mint-fleet'].forEach((v,i)=>{B[base[6+i]]={st:MINT.view===v?T.teal:T.edge}});B[base[9]]='OBSERVED LEADERBOARD · '+(m.leaderboard_scope||'PASS / RUNS').toUpperCase();
+  if(MINT.view==='mint-coverage'&&cat.length){for(let i=1365;i<=1420;i++)if(![1366].includes(i))B['r4-'+i]=false;B['r4-1363']='FLEET COVERAGE · SUITE × TASK';B['r4-1364']='Terminus catalog matrix · language strip uses one harness only'}
+  if(MINT.view==='mint-radar'&&(m.radar||[]).length){['r4-1502','r4-1503','r4-1504','r4-1505','r4-1506','r4-1507','r4-1508','r4-1509','r4-1510','r4-1511','r4-1512','r4-1513','r4-1516','r4-1517','r4-1518','r4-1519','r4-1520','r4-1521','r4-1522','r4-1523','r4-1524'].forEach(id=>B[id]=false);B['r4-1501']='Terminus model radar fold · best pass rate per measured category'}
+  if(MINT.view==='mint-fleet'&&(m.fleet||[]).length){['r4-1598','r4-1599','r4-1601','r4-1602','r4-1604','r4-1605','r4-1607','r4-1608','r4-1610','r4-1611','r4-1613','r4-1614','r4-1600','r4-1603','r4-1606','r4-1609','r4-1612','r4-1615'].forEach(id=>B[id]=false);B['r4-1597']='model_fleet_catalog · identity, quant, fleet flag · placements unbound'}
+  return B},
+ skip:()=>{const sk=[[9,450,694,165]];if(MINT.view==='mint-coverage'&&(M_().catalog||[]).length)sk.push([9,170,456,240],[475,150,228,230]);return sk},
+ after:()=>{const lb=M_().leaderboard||[];[['Coverage','mint-coverage'],['Model radar','mint-radar'],['Fleet / catalog','mint-fleet']].forEach(([t,v],i)=>arHit(8+i*138,97,130,19,{mintview:v},[t]));
+  if(MINT.view==='mint-coverage'&&(M_().catalog||[]).length){mintCoverage();mintInspector()}
+  if(MINT.view==='mint-radar'&&(M_().radar||[]).length){mintRadar();mintModelCard()}
+  if(MINT.view==='mint-fleet'&&(M_().fleet||[]).length)mintFleet();
+  lb.slice(0,6).forEach((q,i)=>{const y=464+i*27,f=q.total?q.pass/q.total:0,on=q.model===MINT.model&&MINT.view==='mint-radar';if(on){X.beginPath();X.roundRect(12,y-14,688,21,6);X.fillStyle='rgba(55,224,138,.10)';X.fill()}
+   txt(q.model,20,y,T.ink,F9(400,9.5),'left',300);bar4(338,y-6,230,f,T.vio);txt(q.pass+'/'+q.total+' · '+Math.round(100*f)+'%',690,y,T.mute,F9(400,9),'right');
+   arHit(12,y-14,688,23,{mintmodel:q.model},[q.model,'observed tests pass: '+q.pass+' / '+q.total,(M_().leaderboard_scope||'aggregate leaderboard'),'not per-axis or per-language evidence'])})}};
+cv.addEventListener('click',e=>{if(TW.cur!=='mint')return;const s=innerWidth/TW.W,h=arPick(e.clientX/s,e.clientY/s);if(!h||!h.act)return;
+ if(h.act.mintview){MINT.view=h.act.mintview;TW.dirty=true}if(h.act.mintcell){const[a,b]=h.act.mintcell;MINT.sel=MINT.sel&&MINT.sel.suite===a&&MINT.sel.task===b?null:{suite:a,task:b};TW.dirty=true}
+ if(h.act.mintmodel){MINT.model=h.act.mintmodel;MINT.view='mint-radar';TW.dirty=true}});
+
+// ---------- LUMINA processor constellation (unbound until engine processors + events are exported) ----------
+const luminaTab={id:'lumina',label:'LUMINA',c:T.green,active:()=>false,r5:'lumina-processor',bind:()=>({})};
+
+twDefine([homeTab,chordTab,prismTab,harmonyTab,lineageTab,locusTab,mintTab,luminaTab]);
+try{const l=localStorage.getItem('twLast:'+location.pathname);if(l)TW.cur=l}catch(e){}
+twStart();
+</script><script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script></body></html>

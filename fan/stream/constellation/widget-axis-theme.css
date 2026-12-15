@@ -1,0 +1,14 @@
+/* Axis content treatment only. PANELS-1 owns the shared carrier/frame/pocket. */
+:root{--widget-axis-glass:rgba(16,13,32,.94);--widget-axis-well:#1B1422;--widget-axis-ink:#F5F3FF;--widget-axis-secondary:#CDC5DE;--widget-axis-muted:#B4A8C1;--widget-axis-health:#A5D46A;--widget-axis-system:#3FBF9A;--widget-axis-lumina:#B77CFF;--widget-axis-claude:#FD965D;--widget-axis-chatgpt:#CDD3E5}
+html body{--glass:var(--widget-axis-glass);--ink:var(--widget-axis-ink);--mute:var(--widget-axis-secondary);--dim:var(--widget-axis-muted);--grn:var(--widget-axis-health);background:transparent}
+.ap-material{background:var(--widget-axis-glass);border-radius:5px}
+.ap-material::after,.ap-material .pulse,.ap-material .spin{animation:none!important}
+.ap-material .g,.ap-material .stat{background:var(--widget-axis-well)}
+.ap-material .bgroup{background:rgba(12,11,22,.7)}
+.ap-material h4,.ap-material .tiny{color:var(--widget-axis-muted)}
+.ap-material .bar{background:#ffffff12}
+.ap-material .bchip.pend{opacity:1;color:var(--widget-axis-muted)}
+@media(forced-colors:active){html body,.ap-material,.ap-material .g,.ap-material .stat,.ap-material .bgroup{background:Canvas;color:CanvasText}}
+@media(prefers-reduced-motion:reduce){.ap-material *{animation:none!important;transition:none!important}}
+.ap-widget-frame[data-axis-shared-frame]::before{display:none}
+:root{--ap-glass:rgba(16,13,32,.94);--ap-claude:#FD965D;--ap-chatgpt:#CDD3E5;--vio:#B49DEF}

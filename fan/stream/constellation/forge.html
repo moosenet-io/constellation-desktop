@@ -1,0 +1,78 @@
+<!doctype html><script src="aperture-idle.js"></script><meta charset=utf-8><title>MooseNet Forge</title>
+<!-- Forge widget (2026-12-10): fills the left-monitor lower slot that Controls vacated (Controls now live on the central monitor).
+     Chord (local inference broker), MINT (model intake + leaderboard), Prism (art pipeline). Read-only.
+     Data: /constellation.json (sections chord, mint, lumina) every 5 s. No data shown elsewhere on the desk. -->
+<style>
+:root{--glass:rgba(22,19,48,.8);--ink:#f5f3ff;--mute:#cdc5de;--dim:#cdc5de;--teal:#2be7df;--vio:#934bff;--pink:#f06acf;--amb:#f6c75f;--red:#ff5a6a;--grn:#37e08a;--edge:rgba(255,255,255,.07)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;color:var(--ink);font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none;background:radial-gradient(800px 500px at 20% 0%,#2a1c55 0%,#0b0a1a 60%)}
+#stage{position:absolute;left:0;top:0;width:590px;height:700px;transform-origin:0 0;padding:8px;display:grid;grid-template-rows:auto 1fr auto;gap:8px}
+.card{border-radius:14px;background:var(--glass);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);padding:9px 11px;display:flex;flex-direction:column;gap:6px;min-height:0;overflow:hidden}
+h3{font:800 10.5px "Segoe UI";letter-spacing:.2em;display:flex;justify-content:space-between;align-items:center;white-space:nowrap}
+h3 small{color:var(--mute);letter-spacing:.04em;font-weight:600;font-size:9.5px}
+h4{font:700 8.5px "Segoe UI";letter-spacing:.16em;color:var(--dim);text-transform:uppercase;display:flex;justify-content:space-between}
+h4 b{color:var(--mute);letter-spacing:.04em;text-transform:none}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.tile{background:rgba(255,255,255,.035);border-radius:8px;padding:5px 7px;min-width:0}
+.tile i{display:block;font:700 7.5px "Segoe UI";letter-spacing:.14em;color:var(--dim);font-style:normal}
+.tile b{display:block;font:600 14px "Segoe UI";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{height:6px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden;display:flex}.bar span{display:block;height:100%}
+.r{display:grid;grid-template-columns:1fr auto;gap:8px;font:600 10px "Segoe UI";color:#d9d4f0;align-items:center;padding:2px 0;border-bottom:1px solid var(--edge)}
+.r .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.r em{font-style:normal;color:var(--mute)}
+.lb{display:grid;grid-template-columns:1fr 120px 66px;gap:8px;align-items:center;font:600 10px "Segoe UI";color:#d9d4f0}
+.funnel{display:flex;flex-direction:column;gap:3px}
+.fn{display:grid;grid-template-columns:78px 1fr 46px;gap:6px;align-items:center;font:600 9.5px "Segoe UI";color:var(--mute)}
+.chip{display:inline-flex;gap:5px;font:600 9px "Segoe UI";padding:3px 7px;border-radius:7px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);color:var(--mute);white-space:nowrap}.chip b{color:var(--ink)}
+.chip.on b{color:var(--teal)}.chip.warn b{color:var(--amb)}.chip.bad b{color:var(--red)}
+.mint{justify-content:space-between}.mint .lb,.mint .fn{font-size:11.5px}.mint .lb{padding:3px 0}.mint .fn{padding:2px 0}.mint .bar{height:8px}
+.calm{font:600 10px "Segoe UI";color:var(--dim)}
+#stage.wide{grid-template-rows:1fr;grid-template-columns:1fr 1.25fr 1fr}
+</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-portrait.css">
+<div id=stage></div>
+<link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="forge"></script>
+<script src="aperture-ui.js"></script><script src="aperture-portrait.js"></script><script>
+'use strict';
+const $=id=>document.getElementById(id),Q=new URLSearchParams(location.search),W=590,HH=700;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let F=null,last='';
+// operator 15:33 PT: the slot is wide and short, so a tall 590x700 design shrank to illegible. Wide slots get three columns
+// (Chord | MINT | Prism) at a design height of 330 px, so text stays near its native size.
+function fit(){const st=$('stage'),wide=innerWidth/innerHeight>1.4,h=wide?330:HH,s=Math.min(1.25,innerHeight/h,innerWidth/(wide?900:W));st.classList.toggle('wide',wide);st.style.transform=`scale(${s})`;st.style.height=h+'px';st.style.width=Math.max(wide?900:W,innerWidth/s)+'px'}
+addEventListener('resize',fit);fit();
+const n=(v,d=0)=>v==null||!isFinite(v)?'—':Number(v).toFixed(d);
+const ago=s=>s==null?'—':s<60?s+' s':s<3600?Math.round(s/60)+' min':Math.round(s/3600)+' h';
+function chord(c){if(!c)return`<div class=calm>Chord feed unavailable</div>`;
+ const used=c.vram_used_gb||0,tot=c.vram_total_gb||1,models=c.models||[],cols={router:'var(--amb)',loaded:'var(--teal)'};
+ return`<div class=tiles>
+  <div class=tile><i>MODE</i><b style="color:var(--teal)">${esc(c.mode||'—')}${c.hold?' · hold':''}</b></div>
+  <div class=tile><i>STATE</i><b>${c.serving?'serving':'idle '+ago(c.idle_s)}</b></div>
+  <div class=tile><i>QUEUE</i><b>${n(c.queue)}</b></div>
+  <div class=tile><i>REQ · 24 H</i><b>${n(c.req_24h)}</b></div></div>
+ <h4>Unified memory <b>${n(used,1)} / ${n(tot)} GB</b></h4>
+ <div class=bar>${models.map(m=>`<span title="${esc(m.name)}" style="width:${100*(m.gb||0)/tot}%;background:${cols[m.role]||'var(--vio)'}"></span>`).join('')}</div>
+ ${models.map(m=>`<div class=r><span class=nm><span style="color:${cols[m.role]||'var(--vio)'}">●</span> ${esc(m.name)}</span><em>${esc(m.role)} · ${n(m.gb,1)} GB</em></div>`).join('')||'<div class=calm>no models loaded</div>'}`}
+function mint(m){if(!m)return`<div class=calm>MINT feed unavailable</div>`;
+ const lb=(m.leaderboard||[]).slice().sort((a,b)=>b.pass/b.total-a.pass/a.total).slice(0,6),st=m.stages||[],mx=Math.max(1,...st.map(s=>s.count));
+ return`<h4>Leaderboard <b>pass rate · runs</b></h4>
+ ${lb.map(r=>{const p=r.total?r.pass/r.total:0;return`<div class=lb><span class=nm style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.model)}</span><div class=bar><span style="width:${100*p}%;background:${p>.7?'var(--grn)':p>.4?'var(--amb)':'var(--red)'}"></span></div><em style="font-style:normal;color:var(--mute);text-align:right">${Math.round(100*p)}% · ${r.total}</em></div>`}).join('')}
+ <h4 style="margin-top:4px">Intake funnel <b>${n(m.intake_last_hour)} in the last hour</b></h4>
+ <div class=funnel>${st.map(s=>`<div class=fn><span>${esc(s.name.replace('_',' '))}</span><div class=bar><span style="width:${Math.max(1,100*Math.log10(1+s.count)/Math.log10(1+mx))}%;background:var(--vio)"></span></div><b style="color:var(--ink);text-align:right">${s.count}</b></div>`).join('')}</div>`}
+function prism(a,lum){const svc=((lum||{}).services||[]).find(s=>s.name==='prism-spool');
+ if(!a&&!svc)return`<div class=calm>Prism feed unavailable</div>`;a=a||{};
+ return`<div style="display:flex;gap:5px;flex-wrap:wrap">
+  <span class="chip ${svc&&svc.state==='up'?'on':'bad'}">spool <b>${esc(svc?svc.state:'?')}</b></span>
+  <span class="chip ${a.queue?'on':''}">queue <b>${n(a.queue)}</b></span>
+  <span class="chip ${a.failed_24h?'warn':''}">failed 24 h <b>${n(a.failed_24h)}</b></span>
+  <span class=chip>last <b>${esc(a.last||'—')}</b></span></div>
+  ${(a.steps||[]).length?`<div class=r><span class=nm>steps: ${esc(a.steps.join(' → '))}</span><em>step ${n(a.step_index)}</em></div>`:''}`}
+function draw(){const S=(F&&F.sections)||{},c=S.chord,m=S.mint;
+ const h=`<div class=card><h3 style="color:var(--teal)">CHORD<small>local inference broker</small></h3>${chord(c)}</div>
+ <div class="card mint"><h3 style="color:var(--vio)">MINT<small>model intake · validation</small></h3>${mint(m)}</div>
+ <div class=card><h3 style="color:var(--pink)">PRISM<small>art pipeline</small></h3>${prism(m&&m.art,S.lumina)}</div>`;
+ if(h!==last){$('stage').innerHTML=h;last=h}}
+async function poll(){try{F=await(await fetch(Q.get('sample')?'sample/constellation.json':'/constellation.json',{cache:'no-store'})).json()}catch(e){F=null}draw()}
+poll();ApertureIdle.poll(poll,5000);
+</script>
+<script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script>
+
+<script defer src="widget-host-frame.js"></script>

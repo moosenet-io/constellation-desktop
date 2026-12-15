@@ -1,4 +1,4 @@
-// MooseNet streaming: (1) local overlay server on 127.0.0.1:4220 (/stream/* overlay pages, /live.json data feed,
+﻿// MooseNet streaming: (1) local overlay server on 127.0.0.1:4220 (/stream/* overlay pages, /live.json data feed,
 // /streamlabs token page), (2) Streamlabs Desktop remote-control client (ws://127.0.0.1:59650/api/websocket, JSON-RPC),
 // (3) the "MooseNet Live" scene collection builder. The Streamlabs token is pasted by the user into the local page and
 // stored in fan\state\streamlabs.txt; it is never logged or echoed. C# 5 only.
@@ -26,18 +26,25 @@ static partial class StreamNative {
     public static string ActiveScene = "", ActiveSceneId = "", Collection = "";
     public static List<string[]> SceneList = new List<string[]>();   // id, name
     public static Dictionary<string, bool> Muted = new Dictionary<string, bool>();   // audio source name -> muted
+    public static double PerfCpu = -1, PerfDrop = -1, PerfKbps = -1, PerfFps = -1; public static long PerfDropN = -1;   // Streamlabs PerformanceService (operator 18:57 PT: game-zone stream monitor)
+    static double Dn(string v) { double d; return double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d : -1; }
 
     // ================= overlay / data server =================
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool SetHandleInformation(IntPtr h, int mask, int flags);
+    static void NoInherit(IntPtr h) { try { SetHandleInformation(h, 1, 0); } catch (Exception) { } }   // child processes (widgets, plugins) must never inherit the listening socket: a child kept 4220 open after a host swap
     static Thread srv;
     public static void StartServer() {
         if (srv != null) return;
         srv = new Thread(delegate () {
             TcpListener l = null;
-            try { l = new TcpListener(IPAddress.Loopback, 4220); l.Start(); } catch (Exception e) { Status = "server: " + e.Message; return; }
-            while (true) { try { TcpClient c = l.AcceptTcpClient(); ThreadPool.QueueUserWorkItem(delegate { Serve(c); }); } catch (Exception) { Thread.Sleep(200); } }
+            for (int tries = 0; ; tries++) { try { l = new TcpListener(IPAddress.Loopback, 4220); l.Start(); NoInherit(l.Server.Handle); break; } catch (Exception e) { Status = "server: " + e.Message; Thread.Sleep(tries < 60 ? 1000 : 3000); } }   // the previous host may still hold the port for a few seconds after a swap
+            int wmin, iomin; ThreadPool.GetMinThreads(out wmin, out iomin); ThreadPool.SetMinThreads(Math.Max(wmin, 64), Math.Max(iomin, 64));   // six widget windows poll at once; never starve
+            while (true) { try { TcpClient c = l.AcceptTcpClient(); new Thread(delegate () { Serve(c); }) { IsBackground = true, Name = "stream-req" }.Start(); } catch (Exception) { Thread.Sleep(200); } }
         }) { IsBackground = true, Name = "stream-server" };
         srv.Start();
     }
+    public static Func<byte[]> DeckSheet;
+    public static Func<byte[]> DeckFace;    // widget key faces without the lighting canvas (DeckHost.FaceSheetNow)   // live Stream Deck mirror for stream overlays (set by DeckHost)
     static void Serve(TcpClient c) {
         try {
             using (c) using (NetworkStream ns = c.GetStream()) {
@@ -46,6 +53,8 @@ static partial class StreamNative {
                 string method = p[0], path = Uri.UnescapeDataString(p[1].Split('?')[0]);
                 { int bi0 = req.IndexOf("\r\n\r\n"); if (ConstServe(ns, method, path, p[1].Contains("?") ? p[1].Substring(p[1].IndexOf('?') + 1) : "", bi0 >= 0 ? req.Substring(bi0 + 4) : "", req)) return; }
                 if (FlightServe(ns, path, p[1].Contains("?") ? p[1].Substring(p[1].IndexOf('?') + 1) : "")) return;
+                if (path == "/deck-face.png") { byte[] png = DeckFace == null ? null : DeckFace(); if (png == null) { Reply(ns, 404, "text/plain", Encoding.UTF8.GetBytes("no deck")); return; } Reply(ns, 200, "image/png", png); return; }
+                if (path == "/deck.png") { byte[] png = DeckSheet == null ? null : DeckSheet(); if (png == null) { Reply(ns, 404, "text/plain", Encoding.UTF8.GetBytes("no deck")); return; } Reply(ns, 200, "image/png", png); return; }
                 if (path == "/live.json") { Reply(ns, 200, "application/json", Encoding.UTF8.GetBytes(LiveJson())); return; }
                 if (path == "/twitch") {
                     if (method == "POST") { int bi2 = req.IndexOf("\r\n\r\n"); string body2 = bi2 >= 0 ? req.Substring(bi2 + 4) : ""; string cid = "";
@@ -99,7 +108,11 @@ static partial class StreamNative {
         d["music"] = new Dictionary<string, object> { { "playing", SpotifyNative.Playing }, { "track", SpotifyNative.Track }, { "artist", SpotifyNative.Artist }, { "album", SpotifyNative.Album },
             { "art", SpotifyNative.ArtUrl }, { "progress_ms", SpotifyNative.Pos() }, { "duration_ms", SpotifyNative.DurationMs } };
         d["pc"] = PcStats(); d["clock"] = DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture);
-        d["session"] = new Dictionary<string, object> { { "connected", Connected }, { "live", Live }, { "recording", Recording }, { "uptime_s", Live ? (int)(DateTime.Now - LiveSince).TotalSeconds : 0 }, { "scene", ActiveScene } };
+        d["session"] = new Dictionary<string, object> { { "connected", Connected }, { "live", Live }, { "recording", Recording }, { "uptime_s", Live ? (int)(DateTime.Now - LiveSince).TotalSeconds : 0 }, { "scene", ActiveScene },
+            { "rec_s", Recording ? (int)(DateTime.Now - RecSince).TotalSeconds : 0 }, { "replay", ReplayOn }, { "studio", Studio }, { "director", DirectorOn }, { "collection", Collection }, { "show", ShowRunner.Running }, { "show_step", ShowRunner.StepText },
+            { "scenes", SceneList.Select(x => x[1]).ToArray() }, { "muted", Muted.ToDictionary(kv => kv.Key, kv => (object)kv.Value) },
+            { "perf", new Dictionary<string, object> { { "cpu", PerfCpu }, { "drop_pct", PerfDrop }, { "drop_n", PerfDropN }, { "kbps", PerfKbps }, { "fps", PerfFps } } },
+            { "twitch", new Dictionary<string, object> { { "linked", TwitchNative.Linked }, { "channel", TwitchNative.Channel }, { "viewers", TwitchNative.Viewers }, { "title", TwitchNative.LiveTitle }, { "game", TwitchNative.LiveGame } } } };   // operator 18:57 PT: game-zone stream monitor + controls
         return Js.Serialize(d);
     }
 
@@ -159,6 +172,8 @@ static partial class StreamNative {
                 try { object tr = CallRaw("getModel", "TransitionsService", null); Studio = S(tr, "studioMode") == "True"; } catch (Exception) { }
                 try { object au = CallRaw("getSourcesForCurrentScene", "AudioService", null); System.Collections.ArrayList aa = au as System.Collections.ArrayList;
                     if (aa != null) { Dictionary<string, bool> m = new Dictionary<string, bool>(); foreach (object o in aa) { object model = CallRaw("getModel", "AudioSource[\"" + S(o, "sourceId") + "\"]", null); m[S(model, "name")] = S(model, "muted") == "True"; } Muted = m; } } catch (Exception) { }
+                try { object pf = CallRaw("getModel", "PerformanceService", null); PerfCpu = Dn(S(pf, "CPU")); PerfDrop = Dn(S(pf, "percentageDroppedFrames")); PerfKbps = Dn(S(pf, "streamingBandwidth")); PerfFps = Dn(S(pf, "frameRate")); PerfDropN = (long)Dn(S(pf, "numberDroppedFrames")); } catch (Exception) { }
+                if (Live) TwitchNative.PollViewers(); else TwitchNative.ClearViewers();
             } catch (Exception e) { Status = e.Message; Disconnect(); } finally { polling = false; }
             try { Direct(); } catch (Exception e) { DirLog("director: " + e.Message); }
         });
@@ -189,6 +204,7 @@ static partial class StreamNative {
                 case "collection": { string name = Set(a, "name", "MooseNet Live"); System.Collections.ArrayList ca = Call("collections", "SceneCollectionsService") as System.Collections.ArrayList;
                     object c = ca == null ? null : ca.Cast<object>().FirstOrDefault(x => S(x, "name") == name); if (c != null) Call("load", "SceneCollectionsService", S(c, "id")); else { Status = "no collection " + name; ok = false; } break; }
                 case "build": ThreadPool.QueueUserWorkItem(delegate { Build(); }); return;
+                case "ctl": MsfsDeck(a); return;
                 case "sim": { string cmd = Set(a, "lvar", "") != "" ? "lvar " + Set(a, "lvar", "") + " " + Set(a, "value", "1") : "event " + Set(a, "ev", "") + " " + Set(a, "value", "0");
                     if (Set(a, "lvar2", "") != "") cmd += "\n" + "lvar " + Set(a, "lvar2", "") + " " + Set(a, "value2", "0");
                     try { File.AppendAllText(Path.Combine(FanRoot, "state", "flight-cmd.txt"), cmd + "\n"); } catch (Exception) { ok = false; } a.Flash = DateTime.Now; a.FlashOk = ok; return; }
@@ -217,6 +233,49 @@ static partial class StreamNative {
     // ================= "MooseNet Live" collection builder =================
     // Scenes + sources via the API. Overlays are browser sources on the local server, so restyling never needs a rebuild.
     public static string BuildLog = "";
+    // game-friendly source settings (operator 2026-12-09: games struggle while Streamlabs runs; HDR capture looks washed out):
+    //  browser sources shut down while not visible; game capture: no overlay hooking, capture rate limited to the output fps,
+    //  10-bit (HDR) swapchains read as Rec.2100 PQ so HDR games are tone-mapped instead of washed out; cameras sleep when hidden.
+    public static string Optimize() {
+        try {
+            if (!Ensure()) return "streamlabs not connected";
+            System.Collections.ArrayList src = CallRaw("getSources", "SourcesService", null) as System.Collections.ArrayList ?? new System.Collections.ArrayList();
+            int n = 0;
+            foreach (object o in src) {
+                string type = S(o, "type"), id = S(o, "sourceId"), name = S(o, "name"); string res = S(o, "resourceId"); if (res == "") res = "Source[\"" + id + "\"]";
+                Dictionary<string, object> p = new Dictionary<string, object>();
+                if (type == "browser_source") { p["shutdown"] = true; p["restart_when_active"] = true; }
+                else if (type == "game_capture") { p["capture_overlays"] = false; p["limit_framerate"] = true; p["rgb10a2_space"] = "2100pq"; }
+                else if (type == "dshow_input") { p["deactivate_when_not_showing"] = true; }
+                if (p.Count == 0) continue;
+                try { CallRaw("updateSettings", res, new object[] { p }); n++; Note("optimize " + type + " '" + name + "'"); } catch (Exception e) { Note("optimize ! " + name + ": " + e.Message); }
+            }
+            return "optimized " + n + " source(s)";
+        } catch (Exception e) { return "optimize failed: " + e.Message; }
+    }
+    // per-game scenes for an existing collection: "<Game> Gameplay" (capture + frame + facecam) and "<Game> Cam Off". Never touches existing scenes.
+    public static string EnsureGameScenes(string game, string slug) {
+        try {
+            if (!Ensure()) return "streamlabs not connected";
+            System.Collections.ArrayList ex = CallRaw("getScenes", "ScenesService", null) as System.Collections.ArrayList ?? new System.Collections.ArrayList();
+            if (ex.Cast<object>().Any(x => S(x, "name") == game + " Gameplay")) return game + " scenes already exist";
+            string B = "http://127.0.0.1:4220/stream/"; if (CamDevice == "") CamDevice = FindCamera();
+            Func<string, Dictionary<string, object>> browser = url => new Dictionary<string, object> { { "url", url }, { "width", 1920 }, { "height", 1080 }, { "fps", 30 }, { "shutdown", true }, { "restart_when_active", true } };
+            Action<string, string, string, object> add = (sid, name, type, settings) => {
+                try { object it = CallRaw("createAndAddSource", "Scene[\"" + sid + "\"]", new object[] { name, type, settings ?? new Dictionary<string, object>() }); Note("  + " + name + " (" + type + ")");
+                    if (type == "dshow_input") { string res = "SceneItem[\"" + S(it, "sceneId") + "\",\"" + S(it, "sceneItemId") + "\",\"" + S(it, "sourceId") + "\"]";
+                        CallRaw("setTransform", res, new object[] { new Dictionary<string, object> { { "position", new Dictionary<string, object> { { "x", 1416 }, { "y", 786 } } }, { "scale", new Dictionary<string, object> { { "x", 0.25 }, { "y", 0.25 } } } } }); } }
+                catch (Exception e) { Note("  ! " + name + ": " + e.Message); } };
+            string id = S(CallRaw("createScene", "ScenesService", new object[] { game + " Gameplay" }), "id"); Note("scene " + game + " Gameplay");
+            add(id, game + " capture", "game_capture", new Dictionary<string, object> { { "capture_mode", "any_fullscreen" }, { "capture_overlays", false }, { "limit_framerate", true }, { "rgb10a2_space", "2100pq" } });
+            add(id, game + " frame", "browser_source", browser(B + "frame-" + slug + ".html"));
+            add(id, "Camera (" + game + ")", "dshow_input", string.IsNullOrEmpty(CamDevice) ? new Dictionary<string, object>() : new Dictionary<string, object> { { "video_device_id", CamDevice } });
+            string id2 = S(CallRaw("createScene", "ScenesService", new object[] { game + " Cam Off" }), "id"); Note("scene " + game + " Cam Off");
+            add(id2, game + " capture (no cam)", "game_capture", new Dictionary<string, object> { { "capture_mode", "any_fullscreen" }, { "capture_overlays", false }, { "limit_framerate", true }, { "rgb10a2_space", "2100pq" } });
+            add(id2, game + " frame (no cam)", "browser_source", browser(B + "frame-" + slug + "-nocam.html"));
+            return game + " scenes created";
+        } catch (Exception e) { return "game scenes failed: " + e.Message; }
+    }
     static void Note(string s) { BuildLog += DateTime.Now.ToString("HH:mm:ss ") + s + "\r\n"; try { File.AppendAllText(Path.Combine(FanRoot, "logs", "stream-build.log"), DateTime.Now.ToString("s") + " " + s + "\r\n"); } catch (Exception) { } }
     public static string CamDevice = "";   // dshow video_device_id copied from the user's existing collection (not a secret)
     static string FindCamera() {   // the user's camera device from the existing "MSFS + Rimworld" collection (device path only)

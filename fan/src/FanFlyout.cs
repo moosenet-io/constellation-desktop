@@ -420,7 +420,7 @@ class Flyout : Form {
         Txt(g, "Tartarus Pro", fBody, Head, Pad + 42, ry - 1);
         string pm = G(pad, "mode", "stopped"); string prof = G(pad, "profile", "-");
         string over = ""; try { over = File.ReadAllText(St("pad-profile.txt")).Trim(); } catch (Exception) { }
-        Txt(g, pm == "active" ? (G(pad, "anticheat", "0") == "1" ? "Hardware keys (anti-cheat)" : "MooseNet Input") : pm == "standby" ? "Synapse running" : "Engine stopped", fSmall, pm == "active" ? Live : Amber, Pad + 42, ry + 17);
+        Txt(g, G(pad, "xpad", "0") != "0" && G(pad, "xpad", "0") != "-1" ? "Tartarus is acting as an Xbox pad - games may ignore mouse aim" : pm == "active" ? (G(pad, "anticheat", "0") == "1" ? "Hardware keys (anti-cheat)" : "MooseNet Input") : pm == "standby" ? "Synapse running" : "Engine stopped", fSmall, pm == "active" ? Live : Amber, Pad + 42, ry + 17);
         RectangleF dd = R(W - Pad - 14 - 150, ry, 150, 26);
         using (GraphicsPath p = Round(dd, 8 * S)) { using (SolidBrush b = new SolidBrush(Hover(dd) || menuOpen == "pad" ? C(0x2A2546) : C(0x1F1B3A))) g.FillPath(b, p); using (Pen pen = new Pen(menuOpen == "pad" ? Aqua : Border, 1f * S)) g.DrawPath(pen, p); }
         string shown = (over == "" || over == "auto" ? "Auto · " : "") + prof; if (shown.Length > 21) shown = shown.Substring(0, 20) + "…";
@@ -466,7 +466,7 @@ class Flyout : Form {
     }
 
     float DrawFooter(Graphics g, float y) {
-        string[][] items = { new[] { "dash", "fan", "Dashboard" }, new[] { "widget", "sys", "Widget" }, new[] { "menu", "queue", "Classic menu" }, new[] { "folder", "disk", "Node folder" }, new[] { "close", "moon", "Close" } };
+        string[][] items = { new[] { "dash", "fan", "Dashboard" }, new[] { "widget", "sys", "Widget" }, new[] { "menu", "queue", "Classic menu" }, new[] { "folder", "disk", "Node folder" }, new[] { "admin", "power", "Admin (3h)" }, new[] { "close", "moon", "Close" } };
         float bw = (W - Pad * 2) / items.Length;
         using (Pen pen = new Pen(A(Border, 255), 1f * S)) g.DrawLine(pen, R(Pad, y, 0, 0).Location, R(W - Pad, y, 0, 0).Location);
         y += 8;
@@ -480,6 +480,8 @@ class Flyout : Form {
                 string bin = Path.Combine(FanRoot, "bin", "FanApp.exe");
                 if (id == "dash") Process.Start(bin); else if (id == "widget") Process.Start(bin, "--widget");
                 else if (id == "menu") TrayCmd("classic-menu"); else if (id == "folder") Process.Start("explorer.exe", NodeRoot);
+                else if (id == "admin") {   // temporary elevated runner for debugging: UAC prompt; runs node\ops\admin-inbox\*.ps1 for 3 h; close its window to stop
+                    try { Process.Start(new ProcessStartInfo("powershell.exe", "-NoExit -NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(NodeRoot, "ops", "Admin-Runner.ps1") + "\"") { UseShellExecute = true, Verb = "runas" }); } catch (Exception) { } }
                 Close();
             } });
         }
@@ -547,10 +549,18 @@ class Flyout : Form {
         // card height follows content: 4 key rows + help line, or + the editor (title + chips, may wrap)
         float h = selKey < 0 ? 252 : 312; RectangleF card = R(Pad, y, W - Pad * 2, h); Card(g, card, false);
         float inL = Pad + 14, inR = W - Pad - 14;   // inner edges of the card
-        Ico(g, "keypad", R(inL, y + 14, 20, 20), Aqua); Txt(g, "Tartarus Pro  ·  key map", fLabel, Head, inL + 28, y + 14);
+        Ico(g, "keypad", R(inL, y + 14, 20, 20), Aqua); Txt(g, "Key map", fLabel, Head, inL + 28, y + 14);
         RectangleF dd = R(inR - 140, y + 10, 140, 26);
         using (GraphicsPath p = Round(dd, 8 * S)) { using (SolidBrush b = new SolidBrush(Hover(dd) || menuOpen == "edit" ? C(0x2A2546) : C(0x1F1B3A))) g.FillPath(b, p); using (Pen pen = new Pen(menuOpen == "edit" ? Aqua : Border, 1f * S)) g.DrawPath(pen, p); }
-        string shown = editProfile.Length > 18 ? editProfile.Substring(0, 17) + "…" : editProfile; using (SolidBrush b = new SolidBrush(Head)) g.DrawString(shown, fSmall, b, dd.X + 9 * S, dd.Y + 5 * S);
+        string shown = "Edit: " + editProfile.Replace("DORK-SLAYER-", ""); if (shown.Length > 19) shown = shown.Substring(0, 18) + "…"; using (SolidBrush b = new SolidBrush(Head)) g.DrawString(shown, fSmall, b, dd.X + 9 * S, dd.Y + 5 * S);
+        {   // the picker above only chooses what to EDIT; this button makes the edited profile the active one (pins it, like the Deck)
+            string pinNow = ""; try { pinNow = File.ReadAllText(St("pad-profile.txt")).Trim(); } catch (Exception) { }
+            bool inUse = string.Equals(pinNow, editProfile, StringComparison.OrdinalIgnoreCase) || ((pinNow == "" || pinNow == "auto") && G(pad, "profile", "") == editProfile);
+            RectangleF ub = R(inR - 140 - 8 - 64, y + 10, 64, 26); string ep = editProfile;
+            using (GraphicsPath p = Round(ub, 8 * S)) { using (SolidBrush b = new SolidBrush(inUse ? A(Aqua, 60) : (Hover(ub) ? C(0x2A2546) : C(0x1F1B3A)))) g.FillPath(b, p); using (Pen pen = new Pen(inUse ? Aqua : Border, 1f * S)) g.DrawPath(pen, p); }
+            using (SolidBrush b = new SolidBrush(inUse ? Color.White : Head)) g.DrawString(inUse ? "In use" : "Use now", fSmall, b, ub.X + 9 * S, ub.Y + 5 * S);
+            if (!inUse) hits.Add(new Hit { R = ub, Click = delegate { try { File.WriteAllText(St("pad-profile.txt"), ep); } catch (Exception) { } } });
+        }
         DrawChevron(g, new RectangleF(dd.Right - 20 * S, dd.Y, 16 * S, dd.Height), false, false);
         hits.Add(new Hit { R = dd, Click = delegate { menuOpen = menuOpen == "edit" ? "" : "edit"; menuAnchor = dd; } });
         // keys: 4 rows of 5 (the pad's 01-20 layout); the bottom row sits slightly right like the real pad

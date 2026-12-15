@@ -37,7 +37,7 @@ static class Nv {
 
 
 class GpuDev {
-    const byte Addr = 0x64; public bool Ok; bool supported, dbg; int fails; DateTime retryAt = DateTime.MinValue; string last = ""; DateTime lastWrite = DateTime.MinValue;
+    const byte Addr = 0x64; public bool Ok; public bool Supported { get { return supported; } } bool supported, dbg; int fails; DateTime retryAt = DateTime.MinValue; string last = ""; DateTime lastWrite = DateTime.MinValue;
     public bool Open() {
         try {
             uint dev, sub; Nv.Init(out dev, out sub);
@@ -79,6 +79,115 @@ class GpuDev {
             int rc = Nv.Write8(Addr, 0x40, send.R, send.G, send.B, 0x01);
             if (rc != 0) { Fail("write rc " + rc); return; }
             last = k; lastWrite = DateTime.Now;
+        } catch (Exception e) { Fail(e.Message); }
+    }
+
+    // Colour shift (hardware mode 0x06): the card fades through an 8-colour list on its own, so the bus sees a handful of
+    // writes per scene change instead of a stream. The list goes into both colour banks (0xB0-0xB3 and 0xB4-0xB7):
+    // the probe tool used the first, Gigabyte's GvLedLib names the second for the light-bar zone; both are 8-byte writes.
+    string lastShift = ""; DateTime lastShiftAt = DateTime.MinValue;
+    public static Rgb[] ShiftList(Rgb[] pal, Rgb fallback) {
+        System.Collections.Generic.List<Rgb> ok = new System.Collections.Generic.List<Rgb>();
+        foreach (Rgb c in pal) {
+            int mx = Math.Max(c.R, Math.Max(c.G, c.B)), mn = Math.Min(c.R, Math.Min(c.G, c.B));
+            if (mx < 30 || mn > 185 || mx - mn < 40) continue;   // skip black, white and washed-out greys: no white on the card
+            Rgb v = new Rgb(c.R * 255 / mx, c.G * 255 / mx, c.B * 255 / mx); bool dup = false;
+            foreach (Rgb o in ok) if (Math.Abs(o.R - v.R) + Math.Abs(o.G - v.G) + Math.Abs(o.B - v.B) < 40) dup = true;
+            if (!dup) ok.Add(v);
+        }
+        if (ok.Count == 0) { int m = Math.Max(1, (int)Math.Max(fallback.R, Math.Max(fallback.G, fallback.B))); ok.Add(new Rgb(fallback.R * 255 / m, fallback.G * 255 / m, fallback.B * 255 / m)); }
+        if (ok.Count == 1) { Rgb a = ok[0]; ok.Add(new Rgb(a.R * 2 / 5, a.G * 2 / 5, a.B * 2 / 5)); }   // one colour: fade between it and a deep version of it
+        Rgb[] r = new Rgb[8]; for (int i = 0; i < 8; i++) r[i] = ok[i % ok.Count]; return r;
+    }
+    public void Shift(Rgb[] list, double speed, double bright) {
+        if (!Ok) { if (!supported || DateTime.Now < retryAt) return; if (Open()) { lastMode = ""; last = ""; lastShift = ""; fails = 0; Log.W("gpu: reopened"); } else { Fail("reopen failed"); return; } }
+        byte sp = SpeedByte(Math.Max(0, Math.Min(1, speed)) * 0.5), br = (byte)Math.Max(8, Math.Min(0x63, Math.Round(0x63 * bright)));
+        string k = sp + "/" + br + "/" + string.Join(",", Array.ConvertAll(list, c => c.ToString()));
+        if (k == lastShift || (DateTime.Now - lastShiftAt).TotalSeconds < 3) return;
+        try {
+            for (int bank = 0; bank < 2; bank++) for (int j = 0; j < 4; j++) {
+                Rgb a = list[j * 2], b = list[j * 2 + 1];
+                int rb = Nv.Write8(Addr, (byte)(0xB0 + bank * 4 + j), 0x06, a.R, a.G, a.B, b.R, b.G, b.B); if (rb != 0) { Fail("shift bank rc " + rb); return; }
+            }
+            int rm = Nv.Write8(Addr, 0x88, 0x06, sp, br, 0x08, 0x02); if (rm != 0) { Fail("shift mode rc " + rm); return; }
+            lastShift = k; lastShiftAt = DateTime.Now; lastMode = "shift"; last = "";
+            Log.W("gpu: colour shift " + k);
+        } catch (Exception e) { Fail(e.Message); }
+    }
+
+    // Recolour only (2026-12-08 tests): this card ignores mode packets and always runs its built-in animation;
+    // the 0x40 colour write retints that animation (dark colours deepen it, pure black falls back to white).
+    // So: one colour write per LED group, only when the colour changes, at most every 3 s. No streaming.
+    string lastTint = ""; DateTime lastTintAt = DateTime.MinValue;
+    public static readonly Rgb Dark = new Rgb(0, 0, 0);   // brightness 0 = true off on all four zones
+    // Static per zone, the way GvLedLib's RTX 30 WATERFORCE path does it (camera-verified 2026-12-08):
+    // zones are numbered 1-4 (zone 1 is the main bar), mode packet [88 01 06 bright 08 zone 00 00] then colour
+    // [40 R G B zone], 10 ms between writes. Brightness 0 is a true off. Only sent when the colour changes.
+    public void Tint(Rgb c) {
+        if (!Ok) { if (!supported || DateTime.Now < retryAt) return; if (Open()) { lastTint = ""; fails = 0; Log.W("gpu: reopened"); } else { Fail("reopen failed"); return; } }
+        string k = c.ToString(); if (k == lastTint || (DateTime.Now - lastTintAt).TotalSeconds < 3) return;
+        byte br = (byte)(c.IsBlack ? 0 : 0x63);
+        try {
+            for (byte z = 1; z <= 4; z++) {
+                int rm = Nv.Write8(Addr, 0x88, 0x01, 0x06, br, 0x08, z, 0x00, 0x00); System.Threading.Thread.Sleep(10);
+                int rc = Nv.Write8(Addr, 0x40, c.R, c.G, c.B, z); System.Threading.Thread.Sleep(10);
+                if (rm != 0 || rc != 0) { Fail("zone " + z + " rc " + rm + "/" + rc); return; }
+            }
+            lastTint = k; lastTintAt = DateTime.Now; Log.W("gpu: solid " + k + (c.IsBlack ? " (off)" : ""));
+        } catch (Exception e) { Fail(e.Message); }
+    }
+
+    // Live: zone 1 (the whole visible block, camera-mapped 2026-12-08) follows the scene canvas.
+    // Static mode is set once; after that each update is a single colour packet, paced >= 10 ms, capped at Hz.
+    // Bench 2026-12-08: 3 x 60 s at 4/10/16 updates/s, zero health failures. Black = brightness 0 (true off).
+    bool liveMode; double liveCredit; DateTime liveTick = DateTime.Now; int liveWrites; DateTime liveCountAt = DateTime.Now; string liveLast = ""; DateTime liveAt = DateTime.MinValue, liveHealth = DateTime.MinValue; int liveFails;
+    public static int Hz = 20;
+    public void Live(Rgb c) {
+        if (hwKey != "") { hwKey = ""; liveMode = false; }
+        if (!Ok) { if (!supported || DateTime.Now < retryAt) return; if (Open()) { liveMode = false; liveLast = ""; fails = 0; liveFails = 0; Log.W("gpu: reopened"); } else { Fail("reopen failed"); return; } }
+        // Token bucket: the lighting loop posts ~30 frames/s, so a fixed gap can only land on every frame (30/s) or every
+        // other frame (15/s). Credits accrue at Hz per second and a write spends one, which averages exactly Hz.
+        double dt = Math.Min(0.25, (DateTime.Now - liveTick).TotalSeconds); liveTick = DateTime.Now;
+        liveCredit = Math.Min(1.5, liveCredit + dt * Math.Max(1, Math.Min(20, Hz)));
+        if (liveCredit < 1) return;
+        string k = c.ToString(); if (k == liveLast && (DateTime.Now - liveAt).TotalSeconds < 5) return;
+        try {
+            bool off = c.IsBlack;
+            if (!liveMode || off != (liveLast == "off")) {
+                for (byte z = 1; z <= 4; z++) { Nv.Write8(Addr, 0x88, 0x01, 0x06, (byte)(off ? 0 : (z == 1 ? 0x63 : 0)), 0x08, z, 0x00, 0x00); System.Threading.Thread.Sleep(10); }
+                liveMode = true; Log.W("gpu: live " + (off ? "off" : "on") + " (zone 1, " + Hz + "/s)");
+                if (off) { liveLast = "off"; liveAt = DateTime.Now; return; }
+            }
+            if (off) { liveAt = DateTime.Now; return; }
+            int rc = Nv.Write8(Addr, 0x40, c.R, c.G, c.B, 0x01);
+            liveAt = DateTime.Now; liveCredit -= 1;
+            if (rc != 0) { if (++liveFails >= 3) { liveMode = false; liveFails = 0; Fail("live rc " + rc + " x3"); } return; }
+            liveFails = 0; liveLast = k; liveWrites++;
+            if ((DateTime.Now - liveCountAt).TotalSeconds >= 60) { Log.W("gpu: live " + (liveWrites / (DateTime.Now - liveCountAt).TotalSeconds).ToString("0.0") + " writes/s (target " + Hz + ")"); liveWrites = 0; liveCountAt = DateTime.Now; }
+            if ((DateTime.Now - liveHealth).TotalSeconds > 30) {   // cheap responsiveness check; a dead answer means re-open
+                liveHealth = DateTime.Now; System.Threading.Thread.Sleep(10);
+                Nv.Write8(Addr, 0xAB); byte[] r = new byte[4]; Nv.Read(Addr, r); if (r[0] != 0xAB) { liveMode = false; Fail("health check failed"); }
+            }
+        } catch (Exception e) { liveMode = false; Fail(e.Message); }
+    }
+
+    // Hardware animation on zone 1 (GvLedLib order): mode packet, 10 ms, then one colour (40 R G B 01) or the
+    // 8-colour list in registers B0-B3 ([reg, mode, c0 RGB, c1 RGB]). Sent only when the request changes.
+    string hwKey = "";
+    public void Hw(byte mode, byte speed, Rgb[] cols, byte bright) {
+        if (!Ok) { if (!supported || DateTime.Now < retryAt) return; if (Open()) { hwKey = ""; liveMode = false; fails = 0; Log.W("gpu: reopened"); } else { Fail("reopen failed"); return; } }
+        string k = mode + "/" + speed + "/" + bright + "/" + (cols == null ? "" : string.Join(",", Array.ConvertAll(cols, x => x.ToString())));
+        if (k == hwKey) return;
+        try {
+            if (hwKey == "" ) { for (byte z = 2; z <= 4; z++) { Nv.Write8(Addr, 0x88, 0x01, 0x06, 0x00, 0x08, z, 0, 0); System.Threading.Thread.Sleep(10); } }   // back-plate zones dark
+            int rm = Nv.Write8(Addr, 0x88, mode, speed, bright, 0x08, 0x01, 0x00, 0x00); System.Threading.Thread.Sleep(10);
+            if (rm != 0) { Fail("hw mode rc " + rm); return; }
+            if (cols != null && cols.Length == 1) { Nv.Write8(Addr, 0x40, cols[0].R, cols[0].G, cols[0].B, 0x01); System.Threading.Thread.Sleep(10); }
+            else if (cols != null) {
+                Rgb[] l = new Rgb[8]; for (int i = 0; i < 8; i++) l[i] = cols[i % cols.Length];
+                for (int j = 0; j < 4; j++) { Rgb a = l[j * 2], b = l[j * 2 + 1]; Nv.Write8(Addr, (byte)(0xB0 + j), mode, a.R, a.G, a.B, b.R, b.G, b.B); System.Threading.Thread.Sleep(10); }
+            }
+            hwKey = k; liveMode = false; liveLast = "";
         } catch (Exception e) { Fail(e.Message); }
     }
 }

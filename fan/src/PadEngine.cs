@@ -177,6 +177,36 @@ static class PadEngine {
     static string Cfg(string f) { return Path.Combine(Root, "config", "pad", f); }
     static string Status = Path.Combine(Root, "state", "pad-status.txt");
     static RzPad pad = new RzPad(); static volatile bool quit;
+    // Tartarus "controller" watch (2026-12-09): the pad (or Razer's filter driver under it) can enumerate an Xbox 360 controller,
+    // and games then hand the camera to it (BF6 mouse-look dead). Count connected XInput slots; log every change with context.
+    [StructLayout(LayoutKind.Sequential)] struct XCaps { public byte Type, SubType; public ushort Flags; public ushort b, lt_rt; public short lx, ly, rx, ry; public ushort vl, vr; }
+    [DllImport("xinput1_4.dll")] static extern uint XInputGetCapabilities(uint idx, uint flags, out XCaps c);
+    // Count ONLY Xbox controllers whose parent device is the Tartarus Pro (1532:0244). The operator plugs in real controllers
+    // (Steam controller, yoke with a built-in Xbox pad, a second pad): those are never counted or flagged. Non-admin SetupAPI/CfgMgr.
+    [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr SetupDiGetClassDevs(IntPtr cls, string enumerator, IntPtr hwnd, uint flags);
+    [DllImport("setupapi.dll", SetLastError = true)] static extern bool SetupDiEnumDeviceInfo(IntPtr set, uint idx, ref SpDevInfo info);
+    [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SetupDiGetDeviceInstanceId(IntPtr set, ref SpDevInfo info, StringBuilder id, int size, out int req);
+    [DllImport("setupapi.dll")] static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
+    [DllImport("cfgmgr32.dll")] static extern int CM_Get_Parent(out uint parent, uint dev, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] static extern int CM_Get_Device_ID(uint dev, StringBuilder buf, int len, uint flags);
+    [StructLayout(LayoutKind.Sequential)] struct SpDevInfo { public uint cbSize; public Guid ClassGuid; public uint DevInst; public IntPtr Reserved; }
+    public static int XPads() {
+        int n = 0; IntPtr set = IntPtr.Zero;
+        try {
+            set = SetupDiGetClassDevs(IntPtr.Zero, "USB", IntPtr.Zero, 0x2 | 0x4);   // DIGCF_PRESENT | DIGCF_ALLCLASSES
+            if (set == new IntPtr(-1)) return -1;
+            SpDevInfo di = new SpDevInfo(); di.cbSize = (uint)Marshal.SizeOf(typeof(SpDevInfo));
+            for (uint i = 0; SetupDiEnumDeviceInfo(set, i, ref di); i++) {
+                StringBuilder id = new StringBuilder(512); int req; if (!SetupDiGetDeviceInstanceId(set, ref di, id, id.Capacity, out req)) continue;
+                if (id.ToString().IndexOf("VID_045E&PID_028E", StringComparison.OrdinalIgnoreCase) < 0) continue;   // Xbox 360 controller class id
+                uint par; if (CM_Get_Parent(out par, di.DevInst, 0) != 0) continue;
+                StringBuilder pid = new StringBuilder(512); if (CM_Get_Device_ID(par, pid, pid.Capacity, 0) != 0) continue;
+                if (pid.ToString().IndexOf("VID_1532&PID_0244", StringComparison.OrdinalIgnoreCase) >= 0) n++;   // parent = Razer Tartarus Pro
+            }
+        } catch (Exception) { return -1; } finally { if (set != IntPtr.Zero && set != new IntPtr(-1)) SetupDiDestroyDeviceInfoList(set); }
+        return n;
+    }
+    static int xpadLast = -2; static string lastEvent = "start"; static DateTime xpadAt = DateTime.MinValue;
     static void Log(string s) { try { File.AppendAllText(Path.Combine(Root, "logs", "pad.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + s + "\r\n"); } catch (Exception) { } }
     static bool RazerRunning() { foreach (string n in new[] { "RazerAppEngine", "RzSDKService", "RzDeviceManager" }) if (Process.GetProcessesByName(n).Length > 0) return true; return false; }
     static void GiveBack() { try { pad.SetMode(0x00); Log("pad returned to normal mode"); } catch (Exception) { } }
@@ -203,16 +233,35 @@ static class PadEngine {
             }
         });
     }
+    static Mutex single;   // static: held for the life of the process (2026-12-11: a local was collected and duplicates started)
+    // Tartarus Xbox-controller mode off while MSFS runs (operator 2026-12-11 21:17 PT): the pad's own "RazerHX Ersatz Xbox Controller"
+    // (xusb22 child of the Tartarus MI_01) makes MSFS hand input to a gamepad. While a listed sim runs, the elevated on-demand task
+    // MooseNet\TartarusXpadOff disables ONLY Xbox controllers whose parent is the Tartarus; MooseNet\TartarusXpadOn re-enables them when
+    // the sim exits (the operator uses the stick as a hat in 2D games). Real Xbox controllers are never touched. config\pad\xpad-off.cfg lists exes.
+    static bool xpadSimOn; static DateTime xpadSimAt = DateTime.MinValue; static bool xpadFirst = true;
+    static void XpadForSims() {
+        if ((DateTime.Now - xpadSimAt).TotalSeconds < 3) return; xpadSimAt = DateTime.Now;
+        string[] exes = { "FlightSimulator", "FlightSimulator2024" };
+        try { string f = Path.Combine(Root, "config", "pad", "xpad-off.cfg"); if (File.Exists(f)) { var l = new List<string>(); foreach (string ln in File.ReadAllLines(f)) { string t = ln.Trim(); if (t.Length > 0 && !t.StartsWith("#")) l.Add(t.Replace(".exe", "")); } exes = l.ToArray(); } } catch (Exception) { }
+        bool run = false; foreach (string e in exes) if (Process.GetProcessesByName(e).Length > 0) { run = true; break; }
+        if (run == xpadSimOn && !xpadFirst) return;
+        int now = XPads(); xpadFirst = false; xpadSimOn = run;
+        if (run && now == 0) return; if (!run && now > 0) return;   // already in the wanted state
+        string task = run ? "MooseNet\\TartarusXpadOff" : "MooseNet\\TartarusXpadOn";
+        try { var psi = new ProcessStartInfo("schtasks.exe", "/run /tn \"" + task + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+              using (var pr = Process.Start(psi)) { string o = pr.StandardOutput.ReadToEnd() + pr.StandardError.ReadToEnd(); pr.WaitForExit(5000); Log("xpad: sim " + (run ? "running" : "closed") + " -> " + task + " (" + o.Trim().Replace("\r\n", " ") + ")"); } }
+        catch (Exception ex) { Log("xpad: " + task + " failed: " + ex.Message); }
+    }
     static int Main(string[] args) {
         bool force = Array.IndexOf(args, "--force") >= 0;
-        bool firstInst; Mutex single = new Mutex(true, "Global\\MooseNetInput", out firstInst); if (!firstInst) return 3; GC.KeepAlive(single);
+        bool firstInst; single = new Mutex(true, "Global\\MooseNetInput", out firstInst); if (!firstInst) return 3;
         Directory.CreateDirectory(Path.Combine(Root, "logs")); Directory.CreateDirectory(Path.Combine(Root, "state"));
         if (!force && RazerRunning()) { Log("Synapse is running - engine not started (use --force only for tests)"); File.WriteAllText(Status, "mode=standby\r\nreason=synapse running\r\n"); return 2; }
         if (!pad.Open()) { Log("pad: " + pad.Error); File.WriteAllText(Status, "mode=error\r\nreason=" + pad.Error + "\r\n"); return 1; }
         AppDomain.CurrentDomain.ProcessExit += delegate { quit = true; GiveBack(); };
         AppDomain.CurrentDomain.UnhandledException += delegate (object s, UnhandledExceptionEventArgs e) { Log("crash: " + e.ExceptionObject); GiveBack(); };
         Console.CancelKeyPress += delegate (object s, ConsoleCancelEventArgs e) { e.Cancel = true; quit = true; };
-        pad.SetMode(0x03); Log("engine start, pad mode " + pad.Mode());
+        pad.SetMode(0x03); Log("engine start, pad mode " + pad.Mode()); lastEvent = DateTime.Now.ToString("HH:mm:ss") + " engine start mode 03";
         PadHook.Current = () => curShared; PadHook.HyperLayer = () => hyperShared || PadHook.HyperHeld; PadHook.Log = Log;
         if (Array.IndexOf(args, "--nohook") < 0) PadHook.Start();
         List<Profile> profiles = LoadAll(); Profile cur = profiles[0]; DateTime cfgStamp = DateTime.MinValue;
@@ -233,16 +282,17 @@ static class PadEngine {
                 if (over != "" && over != "auto") foreach (Profile p in profiles) if (string.Equals(p.Name, over, StringComparison.OrdinalIgnoreCase)) { want = p; break; }
                 if (want.Name != cur.Name) {
                     for (int k = 1; k <= 20; k++) { if (on[k]) Out.Press(held[k], false); if (dualOn[k]) Out.Press(heldDual[k], false); on[k] = dualOn[k] = false; }
-                    hyper = false; cur = want; Log("profile -> " + cur.Name + " (" + fg + ")");
+                    hyper = false; cur = want; Log("profile -> " + cur.Name + " (" + fg + ")"); lastEvent = DateTime.Now.ToString("HH:mm:ss") + " profile " + cur.Name;
                 }
                 curShared = cur;
                 if (cur.AntiCheat != acMode) { acMode = cur.AntiCheat; pad.SetMode(acMode ? (byte)0x00 : (byte)0x03); Log(acMode ? "anti-cheat profile: pad in hardware mode (types its default keys, nothing injected)" : "pad back in driver mode"); }
                 if (File.Exists(quitFile)) { try { File.Delete(quitFile); } catch (Exception) { } break; }
-                if ((DateTime.Now - lastMode).TotalSeconds > 10) { lastMode = DateTime.Now; try { if (!acMode && pad.Mode() != 0x03) { pad.SetMode(0x03); Log("re-asserted driver mode"); } } catch (Exception) { } }
+                if ((DateTime.Now - lastMode).TotalSeconds > 10) { lastMode = DateTime.Now; try { if (!acMode && pad.Mode() != 0x03) { pad.SetMode(0x03); Log("re-asserted driver mode"); lastEvent = DateTime.Now.ToString("HH:mm:ss") + " re-asserted mode 03"; } } catch (Exception) { } }
             }
             if ((DateTime.Now - lastStatus).TotalSeconds > 2) {
-                lastStatus = DateTime.Now;
-                try { File.WriteAllText(Status, "mode=active\r\nprofile=" + cur.Name + "\r\nforeground=" + fg + "\r\nhypershift=" + (hyper || PadHook.HyperHeld ? 1 : 0) + "\r\nanticheat=" + (acMode ? 1 : 0) + "\r\nupdated=" + DateTime.Now.ToString("s") + "\r\n"); } catch (Exception) { }
+                lastStatus = DateTime.Now; XpadForSims();
+                int xp = xpadLast; if ((DateTime.Now - xpadAt).TotalSeconds >= 5) { xpadAt = DateTime.Now; xp = XPads(); } if (xp != xpadLast) { Log((xpadLast == -2 ? "xpad: " : "XPAD CHANGE: ") + xp + " Tartarus-made Xbox controller(s) present (was " + (xpadLast < 0 ? "?" : xpadLast.ToString()) + "); last pad event: " + lastEvent + "; fg=" + fg + "; pad mode " + (acMode ? "00" : "03")); xpadLast = xp; }
+                try { File.WriteAllText(Status, "mode=active\r\nprofile=" + cur.Name + "\r\nforeground=" + fg + "\r\nhypershift=" + (hyper || PadHook.HyperHeld ? 1 : 0) + "\r\nanticheat=" + (acMode ? 1 : 0) + "\r\nxpad=" + xpadLast + "\r\nupdated=" + DateTime.Now.ToString("s") + "\r\n"); } catch (Exception) { }
             }
             hyperShared = hyper;
             int rd = pad.ReadDepth(depth);

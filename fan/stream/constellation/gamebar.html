@@ -1,0 +1,183 @@
+<!doctype html><html><head><script src="aperture-idle.js"></script><meta charset=utf-8><title>Constellation Game Bar</title>
+<style>
+html,body{margin:0;background:transparent;overflow:hidden;color:#f5f3ff;font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;user-select:none}
+#stage{position:absolute;left:0;top:0;width:2560px;height:1440px;transform-origin:0 0}
+.glass{position:absolute;background:#1b1422;border:1.5px solid #2e2635;box-sizing:border-box}
+#L{position:absolute;left:0;top:0;width:2560px;height:1440px;pointer-events:none}
+#arm{position:absolute;left:1766px;top:0;width:640px;height:72px;display:flex;align-items:center;gap:16px;padding:0 0 0 26px;box-sizing:border-box}
+#arm h1{margin:0;font:600 17px "Segoe UI";letter-spacing:3px;color:#2be7df}#arm .s{font:500 15px "Segoe UI";color:#cdc5de;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gad{position:absolute;width:76px;height:76px;margin:-38px 0 0 -38px;border-radius:50%;cursor:pointer;clip-path:inset(-6px 64% -6px -6px);transition:clip-path .22s cubic-bezier(.22,1,.36,1),transform .22s cubic-bezier(.22,1,.36,1)}
+.gad:hover,.gad.on,.gad:focus-visible{clip-path:inset(-6px -6px -6px -6px);transform:translateX(-30px)}.gad img.gi{position:absolute;left:16px;top:16px;width:44px;height:44px;border-radius:50%;display:none;object-fit:cover}
+.gad svg{position:absolute;left:0;top:0;overflow:visible}.gad .run{position:absolute;right:6px;top:6px;width:12px;height:12px;border-radius:50%;background:#37e08a;box-shadow:0 0 8px #37e08a;display:none}
+.gad.on .face{stroke:var(--c)}.gad:focus-visible{outline:none}.gad:focus-visible .face{stroke:#f5f3ff}
+#fly{position:absolute;background:radial-gradient(1400px 600px at 20% 0%,rgba(31,23,39,.96) 0%,rgba(27,20,34,.95) 60%,rgba(27,20,34,.95) 100%);border:1px solid rgba(155,130,159,.34);box-shadow:inset 0 1px 0 rgba(219,204,223,.18);box-shadow:inset 0 2px 0 -1px var(--c,#2e2635);box-sizing:border-box;border-radius:20px;opacity:0;pointer-events:none;overflow:hidden}
+#fly.open{pointer-events:auto}#fly .flx{margin-left:14px;width:34px;height:34px;border-radius:17px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05);color:#d9d4f0;font:600 15px 'Segoe UI';cursor:pointer;flex:none}#fly .flx:hover{background:rgba(255,90,106,.2);border-color:#ff5a6a;color:#fff}#fly .inner{position:absolute;inset:0;opacity:0;transition:opacity .12s}
+#seam{position:absolute;inset:0;width:2560px;height:1440px;pointer-events:none;opacity:0;overflow:visible}
+#fly.compact .fh{top:14px}#fly.compact .sum{top:64px;flex-wrap:wrap;height:auto}#fly.compact .sum div{flex:1 1 30%}#fly.compact #pages,#fly.compact .chips{display:none}
+#fly.compact .hint{position:absolute;left:24px;bottom:16px;font:500 11px "Segoe UI";color:#cdc5de}
+#fly.full .hint{display:none}#fly.full .chips{display:none}#fly.full .sum{top:66px}#fly.full #pages{top:150px}
+.fh{position:absolute;left:24px;right:24px;top:22px;height:40px;display:flex;align-items:center;gap:14px}
+.fh b{font:500 20px "Segoe UI";letter-spacing:1px}.fh small{margin-left:auto;font:500 11px "Segoe UI";color:#cdc5de;white-space:nowrap}
+.chips{position:absolute;left:20px;top:66px;display:flex;gap:10px}.chips i{font:500 11px "Segoe UI";font-style:normal;padding:3px 16px;border-radius:9px;background:rgba(147,75,255,.18);border:1.2px solid #4a3a7a;color:#c9c3e6;cursor:pointer;min-width:110px}
+.chips i.on{border-color:var(--c);color:#f5f3ff}
+.sum{position:absolute;left:18px;right:18px;top:105px;height:64px;display:flex;gap:14px}.sum div{flex:1;background:#221b29;border-radius:12px;padding:8px 12px;min-width:0}
+.sum i{display:block;font:600 9px "Segoe UI";font-style:normal;color:#cdc5de;letter-spacing:.5px}.sum b{display:block;font:500 15px "Segoe UI";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sum b.na{color:#cdc5de}
+#pages{position:absolute;left:18px;right:18px;top:180px;bottom:18px;overflow:hidden}
+.pg{position:absolute;inset:0;display:grid;grid-template-columns:repeat(5,1fr);grid-auto-rows:168px;gap:12px;align-content:start;transition:transform .22s cubic-bezier(.22,1,.36,1),opacity .22s}
+.pg .lower{display:contents}
+.card{background:rgba(27,20,34,.8);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);border-radius:12px;padding:12px 14px;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.card h3{margin:0 0 8px;display:flex;justify-content:space-between;gap:10px;font:700 11px "Segoe UI";letter-spacing:1.8px;color:var(--c);white-space:nowrap}
+.card h3 small{font:500 10px "Segoe UI";letter-spacing:.4px;color:#cdc5de;overflow:hidden;text-overflow:ellipsis}
+.row{display:flex;justify-content:space-between;gap:12px;font:500 12px "Segoe UI";line-height:21px;color:#cdc5de;border-bottom:1px solid #262030;white-space:nowrap}
+.row span{overflow:hidden;text-overflow:ellipsis}.row b{color:#f5f3ff;font-weight:500;flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis}.row b.na{color:#cdc5de}
+.calm{font:500 11px "Segoe UI";color:#cdc5de;margin-top:auto}
+#peek{position:absolute;left:2254px;z-index:3;height:30px;border-radius:15px;background:#221b29;border:1.2px solid var(--c,#2be7df);font:500 11px "Segoe UI";padding:0 16px;display:flex;align-items:center;white-space:nowrap;opacity:0;pointer-events:none;transform:translateX(40px)}
+#prim{position:absolute;left:0;width:400px;bottom:0;box-sizing:border-box;padding:16px 22px 70px 40px;color:#f5f3ff;pointer-events:auto}
+#prim h2{margin:0;display:flex;justify-content:space-between;align-items:baseline;font:700 15px "Segoe UI";letter-spacing:3px;color:#f6c75f}#prim h2 small{font:500 12px "Segoe UI";letter-spacing:.5px;color:#cdc5de}
+#prim .now{display:flex;gap:14px;align-items:center;margin:12px 0 10px}#prim .now b{display:block;font:600 22px "Segoe UI";white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}#prim .now i{display:block;font:500 13px "Segoe UI";font-style:normal;color:#cdc5de}
+#prim .gl{display:flex;justify-content:space-between;font:500 13px "Segoe UI";line-height:22px;color:#cdc5de;border-bottom:1px solid #262030}#prim .gl b{color:#f5f3ff;font-weight:500}#prim .gl.z b{color:#cdc5de}
+#prim .gl span:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:8px;background:var(--d,#2e2635)}
+#pport{position:absolute;left:6px;width:20px;height:56px;display:flex;align-items:center;justify-content:center}#pport span{transform:rotate(-90deg);font:800 7px "Segoe UI";letter-spacing:.2em;color:rgba(223,255,253,.55)}
+#tip{position:fixed;pointer-events:none;z-index:9;display:none;max-width:360px;padding:12px;border-radius:8px;background:#28213f;box-shadow:inset 0 0 0 1px #66597e;font:600 14px "Segoe UI";white-space:nowrap}
+</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-portrait.css"><script defer src="widget-host-frame.js"></script><style id="ce-transparent-body">/* ce 2026-12-15 (operator: no black backing, opening or closing): this page draws on a canvas and the host clips the window to the region it reports. The axis-panel body glass (rgba(18,14,34,.96)) showed through every gap between that region and the drawn art, in both directions. Keep the body transparent; panels draw their own material. */html.axis-panel body{background:transparent!important}</style><style id="ce-gsh">/* ce 2026-12-15: game shelf picker + pin menu */.aptf{position:absolute;box-sizing:border-box;background:#1b1422f7;border-radius:12px;box-shadow:inset 0 0 0 1px rgba(155,130,159,.45),0 10px 32px #000a;font:400 13px "Segoe UI";color:#fcf9ff;padding:5px;z-index:9}.aptf .it{display:flex;align-items:center;height:30px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left;padding:0;width:100%;flex:none;cursor:default}.aptf .it:hover{background:#2a2350;box-shadow:inset 0 0 0 1px #2be7df55}.aptf .it.op .ck{color:#f6c75f}.aptf .ck{width:28px;flex:none;text-align:center;color:#2be7df;font-weight:700}.aptf .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.aptf .ar{width:10px;flex:none}.aptf hr{border:0;border-top:1px solid #2e2635;margin:4px 8px}.gsh-h{display:flex;align-items:center;gap:8px;margin:4px 8px 6px;color:#2be7df;font:600 11px "Segoe UI";letter-spacing:.14em}.gsh-h span:first-child{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gsh-n{color:#cdc5de;letter-spacing:0;font-weight:500}.gsh-x{border:0;background:none;color:#cdc5de;font:600 13px "Segoe UI";width:24px;height:24px;border-radius:6px}.gsh-x:hover{background:#2a2350;color:#fcf9ff}.gsh-l{max-height:440px;overflow-y:auto;display:flex;flex-direction:column}.gsh-e{padding:10px 8px;color:#cdc5de}</style></head><body><canvas id=gcv style="position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none"></canvas><div id=stage><svg id=L viewBox="0 0 2560 1440"></svg><div id=arm style="display:none"><span id=armS></span></div><div id=gads></div><svg id=seam viewBox="0 0 2560 1440"><path fill="none" stroke="#1b1422" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/><path fill="none" stroke="rgba(255,255,255,.16)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/></svg><div id=fly><div class=inner></div></div><div id=peek></div></div><div id=tip></div>
+<link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="gamebar"></script>
+<script src="aperture-ui.js"></script><script src="aperture-portrait.js"></script><script src="aperture-overlay-regions.js"></script><script src="aperture-right-assembly.js"></script><script>
+// Right-monitor game bar v2 · A / Bezel Cradle (operator-chosen 2026-12-10, shared with the central dock). Native 2560x1440.
+// Rounded L (top arm + right spine, 68 px inside turn) with round gadgets straddling the spine. Hover = compact library panel,
+// click/Enter = full display (36,120,2348,1284). Panels work whether or not the game runs; session facts only while it runs.
+// Real data only; missing sources say so. No hooks, overlays or injection into any game.
+const $=id=>document.getElementById(id),Q=new URLSearchParams(location.search),W=2560,H=1440;
+const CX=2517,COMPACT=[1890,72,540,330],FULL=[0,70,2456,1300];   // 17:44 PT: gadgets moved into the spine (centre x 2504)
+const GAMES=[{id:'factorio',name:'Factorio',c:'#f6c75f',y:170,g:'M-20-16H-3L7-6H21M-20 16H-3L7 6H21M-10-21V21M12-12L5 0H16L9 15'},
+ {id:'rimworld',name:'RimWorld',c:'#2be7df',y:320,g:'M-22 12Q0-5 22 12M-14 10V-3L0-16L14-3V10M-22 19H22'},
+ {id:'starwright',name:'Starwright',c:'#934bff',y:470,g:'M0-23L6-7L23 0L6 7L0 23L-6 7L-23 0L-6-7ZM-18-21L-9-12M13 14L22 23',dev:true},
+ {id:'msfs',name:'MSFS 2024',c:'#2be7df',y:620,g:'M0-23L18 16L0 8L-18 16ZM0-23V8M-23 23H23'},
+ {id:'racer',name:'Galactic Racer',c:'#f06acf',y:770,g:'M-23 16Q-10-15 11-19M-11 22Q2-7 23-11M-9-15L-2-14M5 10L13 10'}];
+// operator 16:46 PT: a primary in the lower left of this monitor. The main dock's GAMES bridge arrives at its port (the dock's top
+// edge, PY in this monitor's px); on wake the primary's bottom bar runs right as dock material and joins the game bar's spine, then
+// the bar and gadgets appear. At rest only the primary is drawn (the host keeps the window at gamebar_idle); the bar is hidden.
+const PY=Math.max(600,Math.min(1384,parseInt(Q.get('py')||'1137',10)||1137)),PW=400,BT=1384;let WK=0,WT=-1e9,WAKEF=false;
+let GB=null,FEED=null,OPEN=null,PAGE={},AWAKE=false,SC=1,T0=0,lastRegion='';
+try{PAGE=JSON.parse(localStorage.getItem('gbPages')||'{}')}catch(e){}
+const esc=s=>String(s).replace(/[<&>"]/g,c=>({'<':'&lt;','&':'&amp;','>':'&gt;','"':'&quot;'}[c]));
+const dur=s=>s==null?null:s<60?`${s|0} s`:s<3600?`${Math.round(s/60)} min`:`${Math.floor(s/3600)} h ${Math.round(s%3600/60)} m`;
+const g=id=>(GB&&GB.games&&GB.games[id])||null,F=id=>(GB&&GB.files&&GB.files[id])||{};
+// ---------- bar ----------
+function buildBar(){
+ // L: arm (1766,36,758,72) + spine (2440,108,84,1020); outer corner r26, concave inside turn r68
+ $('L').innerHTML=`<defs><radialGradient id=gl cx=".2" cy="0" r="1.1"><stop offset="0" stop-color="#1f1727" stop-opacity=".95"/><stop offset=".6" stop-color="#1b1422" stop-opacity=".94"/><stop offset="1" stop-color="#0e0c20" stop-opacity=".94"/></radialGradient></defs><path d="M1766 0H2560V1128H2466Q2440 1128 2440 1102V140Q2440 72 2372 72H1792Q1766 72 1766 46Z" fill="url(#gl)" stroke="rgba(255,255,255,.08)" stroke-width="1.5"/>`;
+ const wrap=$('gads');GAMES.concat([{id:'add',name:'Add game',c:'#cdc5de',y:920,g:'M-17 0H17M0-17V17'}]).forEach(G=>{
+  const n=document.createElement('div');n.className='gad';n.id='n-'+G.id;n.tabIndex=0;n.style.setProperty('--c',G.c);n.style.left=CX+'px';n.style.top=G.y+'px';n.setAttribute('role','button');n.setAttribute('aria-label',G.name);
+  n.innerHTML=`<svg width=76 height=76 viewBox="-38 -38 76 76"><circle r=37 fill="#1b1422" stroke="#934bff" stroke-opacity=".7" stroke-width=1.5 /><circle class=face r=34 fill="#221b29" stroke="#2e2635" stroke-width=1 />
+   <circle r=31 fill=none stroke="#2e2635" stroke-width=3 /><circle class=ring r=31 fill=none stroke="${G.c}" stroke-width=3 stroke-dasharray="0 999" transform="rotate(-90)" stroke-linecap=round />
+   <path class=glyph d="${G.g}" transform="scale(.72)" fill=none stroke="${G.c}" stroke-width=2.4 stroke-linecap=round stroke-linejoin=round /></svg><img class=gi alt=""><div class=run></div>`;
+  let it=null;n.addEventListener('mouseenter',()=>{clearTimeout(it);it=setTimeout(()=>{if(G.id!=='add'&&!n._nh&&(!OPEN||MODE==='compact'))openCompact(G.id)},OPEN?300:120)});n.addEventListener('mouseleave',()=>{clearTimeout(it);n._nh=false});
+  n.addEventListener('click',()=>{if(G.id==='add')return;if(OPEN===G.id&&MODE==='full'){n._nh=true;clearTimeout(it);closeAll();if((g(G.id)||{}).running)gameToggle(G)}else{gameToggle(G);openFull(G.id)}});/* operator 19:37 PT: click opens the game, a second click (game in front) closes it */n.addEventListener('keydown',e=>{if(e.key==='Enter'&&G.id!=='add')openFull(G.id)});wrap.appendChild(n)})}
+function paintBar(){let runN=0,todayT=0;for(const G of GAMES){const n=$('n-'+G.id),s=g(G.id),ring=n.querySelector('.ring');
+  const run=s&&s.running,goal=(GB&&GB.goal_s)||7200,t=s?s.today_s:null;if(run)runN++;if(t)todayT+=t;
+  ring.setAttribute('stroke-dasharray',t?`${(2*Math.PI*31*Math.min(1,t/goal)).toFixed(1)} 999`:'0 999');ring.style.visibility=t?'visible':'hidden';
+  n.querySelector('.run').style.display=run?'block':'none';
+  n.dataset.tip=`${G.name} · ${s==null?'process state unknown':run?'running · session '+dur(Date.now()/1e3-s.since):'not running'}${t?' · '+dur(t)+' today (goal '+dur(goal)+')':''}`;
+  n.classList.toggle('on',OPEN===G.id)}
+ if(typeof gzDirty==='function')gzDirty();$('armS').textContent=!GB?'host not connected':(runN?runN+' running':'none running')+(todayT?' · '+dur(todayT)+' today':'')}
+// ---------- flyout ----------
+const R=(l,v,tip)=>`<div class=row title=""><span>${esc(l)}</span><b class="${v==null?'na':''}">${v==null?'—':esc(v)}</b></div>`;
+const CARD=(t,sub,rows,calm)=>`<div class=card><h3><span>${esc(t)}</span><small>${esc(sub||'')}</small></h3>${rows.map(r=>R(...r)).join('')}${calm?`<div class=calm>${esc(calm)}</div>`:''}</div>`;
+function content(id){const s=g(id)||{},f=F(id),run=!!s.running,ses=run&&s.since?dur(Date.now()/1e3-s.since):null,today=s.today_s?dur(s.today_s):null,ago=x=>x==null?null:dur(x)+' ago';
+ const sum=[['STATE',run?'running':'not running'],['SESSION',ses],['TODAY',today]];
+ if(id==='factorio')return{pages:['Play','Civic Rail'],sum:sum.concat([['LATEST SAVE',ago(f.save_age_s)],['MODS',f.mods_n!=null?String(f.mods_n):null],['SOURCE','local files']]),
+  p:[`${CARD('SAVES','local',[['Latest save',f.save],['Saved',ago(f.save_age_s)],['Saves on disk',f.saves_n!=null?String(f.saves_n):null]])}${CARD('CIVIC RAIL','installed build',[['Installed mod',f.mod],['Installed',ago(f.mod_age_s)],['Newer playable build',null]],'Lineage build feed not connected')}
+   <div class=lower>${CARD('SERVER','headless',[['Status',null],['Players',null]],'no server source')}${CARD('MODS','load order',[['Mod files',f.mods_n!=null?String(f.mods_n):null],['Needs update',null]])}${CARD('PLAYTEST NOTES','→ Locus',[['Open notes',null]],'Locus write not wired')}${CARD('SESSION','this PC',[['Running for',ses],['Played today',today]])}</div>`,
+   `${CARD('CIVIC RAIL · CHANGELOG','since you last played',[['Merged PRs',null],['Cards landed',null]],'Lineage feed not connected')}${CARD('BUILD','door',[['Latest build',null],['Install',null]],'install action arrives with the build feed')}<div class=lower>${CARD('TESTS','gate',[['Last gate',null]])}${CARD('ART','atlas',[['Families',null]])}${CARD('ISSUES','open',[['Open',null]])}${CARD('LINKS','',[['Repo',null]])}</div>`]};
+ if(id==='rimworld')return{pages:['Play','SkyMind'],sum:sum.concat([['LATEST SAVE',ago(f.save_age_s)],['SAVES',f.saves_n!=null?String(f.saves_n):null],['SOURCE','local files']]),
+  p:[`${CARD('SAVES','local',[['Latest save',f.save],['Saved',ago(f.save_age_s)],['Saves on disk',f.saves_n!=null?String(f.saves_n):null]])}${CARD('SKYMIND','installed build',[['Installed version',null],['Newer playable build',null]],'Lineage build feed not connected')}<div class=lower>${CARD('MOD LIST','load order',[['Health',null]])}${CARD('ART ATLAS','families',[['Done',null]])}${CARD('PLAYTEST NOTES','→ Locus',[['Open notes',null]])}${CARD('SESSION','this PC',[['Running for',ses],['Played today',today]])}</div>`,
+   `${CARD('SKYMIND · CHANGELOG','since last play',[['Merged PRs',null]])}${CARD('BUILD','door',[['Latest',null]])}<div class=lower>${CARD('TESTS','',[['Gate',null]])}${CARD('ART','',[['Families',null]])}${CARD('ISSUES','',[['Open',null]])}${CARD('LINKS','',[['Repo',null]])}</div>`]};
+ if(id==='starwright'){const pr=FEED&&((FEED.sections||{}).lanes||{}).locus;const sp=pr&&(pr.projects||[]).find(p=>/^(STAR|SW|STW)/i.test(p.key));
+  const ip=sp?(((sp.states||[]).find(x=>/progress/i.test(x.name))||{}).n||0):null;
+  return{pages:['Development'],sum:[['STATE','in development'],['OPEN CARDS',sp?String(sp.open):null],['DONE',sp?String(sp.done):null],['IN PROGRESS',ip!=null?String(ip):null],['PLAYABLE BUILD',null],['SOURCE',sp?'Locus':'awaiting source']],
+  p:[`${CARD('MILESTONES','Locus',[['Next milestone',null],['Blockers',null]],sp?'milestone ids not in the feed yet':'Starwright project not found in the Locus feed')}${CARD('ART PIPELINE','queue → generated → reviewed → accepted',[['Cores',null],['Avatars',null],['Frames',null],['Worlds',null]],'Prism art counts not in the feed yet')}<div class=lower>${CARD('DESIGN QUESTIONS','waiting on you',[['Open',null]])}${CARD('PLAYTEST','',[['Notes',null]])}${CARD('BUILD','playable',[['Latest',null]])}${CARD('CARDS','Locus',[['Open',sp?String(sp.open):null],['Done',sp?String(sp.done):null]])}</div>`]}}
+ if(id==='msfs')return{pages:['Flight','Cabin','Airline ops','Add-ons','Log'],sum:sum.concat([['SIMCONNECT',null],['OFP',null],['SOURCE','process only']]),
+  p:[`${CARD('DISPATCH / OFP','SimBrief',[['Departure / runway',null],['Destination / runway',null],['Route / alternate',null],['Block fuel / reserve',null],['Weights / payload',null]],'SimBrief fetch not connected')}${CARD('LIVE FLIGHT','SimConnect',[['Altitude',null],['Ground speed',null],['Mach / vertical speed',null],['Fuel / ETA',null],['Sim rate / FPS',null]],'SimConnect bridge not built yet')}
+   <div class=lower>${CARD('RADIO / WEATHER','VATSIM · METAR',[['Network',null],['ATC dep / arr',null],['ATIS / METAR',null]])}${CARD('CABIN COMPANION','Mach & Moose',[['Cabin player',null],['Boarded',null],['Phase',null],['Satisfaction',null]],'phone companion not built yet')}${CARD('ADD-ONS','profiles',[['Active profile',null],['Conflicts',null]])}${CARD('LOG','',[['Flights',null],['Hours',null]])}</div>`,
+   `${CARD('CABIN COMPANION','Mach & Moose Skyways',[['Cabin player',null],['Phone session',null],['Boarded / seats',null],['Next cabin event',null]],'phone companion not built yet')}${CARD('SATISFACTION','this flight',[['Service',null],['Landing',null]])}<div class=lower>${CARD('ANNOUNCEMENTS','',[['Queued',null]])}${CARD('SERVICES','',[['Next',null]])}${CARD('AIRLINE','summary',[['Routes',null]])}${CARD('SESSION','',[['Running for',ses]])}</div>`,
+   `${CARD('AIRLINE OPS','read-only overview',[['Routes',null],['Fleet',null],['Reputation',null]],'phone owns the manager')}${CARD('SCHEDULE','',[['Next flight',null]])}<div class=lower>${CARD('FLEET','',[['Aircraft',null]])}${CARD('LOYALTY','',[['Members',null]])}${CARD('POLICIES','',[['Service',null]])}${CARD('FINANCE','',[['Balance',null]])}</div>`,
+   `${CARD('ADD-ON LIBRARY','Community folder',[['Linked',null],['Profiles',null],['Updates',null]],'add-on manager not built yet')}${CARD('CONFLICTS','',[['Found',null]])}<div class=lower>${CARD('NAVIGRAPH','cycle',[['Installed',null]])}${CARD('VATSIM','',[['Client',null]])}${CARD('SIMBRIEF','',[['User',null]])}${CARD('GSX / BEYOND ATC','kept',[['Status','not replaced']])}</div>`,
+   `${CARD('LOGBOOK','SimConnect',[['Flights',null],['Hours',null],['Last landing',null]],'logbook not built yet')}${CARD('ROUTES','',[['Flown',null]])}<div class=lower>${CARD('LANDINGS','',[['Avg rate',null]])}${CARD('AIRCRAFT','',[['Most flown',null]])}${CARD('AIRPORTS','',[['Visited',null]])}${CARD('EXPORT','',[['Plan',null]])}</div>`]};
+ return{pages:['Steam'],sum:sum.concat([['PLAYTIME 2 WK',null],['ACHIEVEMENTS',null],['SOURCE','process only']]),
+  p:[`${CARD('PLAYTIME','Steam',[['Total',null],['Last 2 weeks',null],['Today',today]],'Steam app id not configured')}${CARD('NEWS / PATCHES','Steam news',[['Latest',null]])}<div class=lower>${CARD('ACHIEVEMENTS','',[['Unlocked',null]])}${CARD('FRIENDS','playing',[['Now',null]])}${CARD('UPDATE','local client',[['State',null]])}${CARD('SESSION','',[['Running for',ses]])}</div>`]}}
+let MODE=null,leaveT=null;
+// One sampled flyout pose; geometry, seam, input and native pin share its lifecycle.
+let FLYSHOWN=null,FLYCLOSING=false,FLYMOVING=false,FLYEPOCH=0,FLYMOTION=null,FLYFADE=null;
+const RMO=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function flyRect(){return rectOf($('fly'))}
+function frameTo(r,ms,ease){const f=$('fly'),b=flyRect(),cur=[b[0],b[1],b[2]-b[0],b[3]-b[1]],epoch=++FLYEPOCH;
+ if(FLYMOTION)FLYMOTION.cancel();FLYMOVING=true;
+ const styles=q=>({left:q[0]+'px',top:q[1]+'px',width:q[2]+'px',height:q[3]+'px'});Object.assign(f.style,styles(r));
+ const a=f.animate([styles(cur),styles(r)],{duration:RMO?80:ms,easing:ease||'cubic-bezier(.22,1,.36,1)',fill:'both'});FLYMOTION=a;
+ return a.finished.then(()=>{if(epoch!==FLYEPOCH)return false;FLYMOVING=false;FLYMOTION=null;a.cancel();sendRegion();return true},()=>false)}
+function seam(G){if(!G||!FLYSHOWN)return;const f=flyRect(),n=rectOf($('n-'+G.id)),pts=ApertureRightAssembly.seam(f,n),sm=$('seam'),d=pts.map((p,i)=>(i?'L':'M')+p.join(' ')).join(' ');sm.querySelectorAll('path').forEach(p=>p.setAttribute('d',d));sm.style.opacity=1;sm.dataset.poly=JSON.stringify(pts);}
+function flyTrack(){if(FLYSHOWN)seam(GAMES.find(x=>x.id===FLYSHOWN));if(FLYMOVING||FLYCLOSING)sendRegion();}
+function flyOpacity(value,ms){const f=$('fly'),from=Number(getComputedStyle(f).opacity);if(FLYFADE)FLYFADE.cancel();f.style.opacity=value;const a=f.animate([{opacity:from},{opacity:value}],{duration:RMO?80:ms,fill:'both'});FLYFADE=a;a.finished.then(()=>{if(FLYFADE===a){FLYFADE=null;a.cancel()}},()=>{});}
+function openCompact(id,target){if(typeof gzEnsureParent==='function'&&!gzEnsureParent(id,target))return;const G=GAMES.find(x=>x.id===id);if(!G)return;const f=$('fly'),was=FLYSHOWN;OPEN=id;FLYSHOWN=id;FLYCLOSING=false;MODE=target?'full':'compact';f.style.setProperty('--c',G.c);f.className='open '+MODE;render();
+ if(!was){const n=rectOf($('n-'+id));Object.assign(f.style,{left:(n[0]-52)+'px',top:n[1]+'px',width:'52px',height:(n[3]-n[1])+'px'});}
+ flyOpacity(1,180);const ready=frameTo(target||COMPACT,target?420:280);const inn=f.querySelector('.inner');inn.style.opacity=0;ready.then(ok=>{if(ok&&OPEN===id)inn.style.opacity=1});seam(G);paintBar();regionSoon()}
+function openFull(id){try{localStorage.setItem('gbOpen',id)}catch(e){}openCompact(id,FULL)}
+function close(keep){if(!OPEN)return;if(!keep)try{localStorage.removeItem('gbOpen')}catch(e){}const G=GAMES.find(x=>x.id===OPEN),f=$('fly');
+ if(MODE==='full'&&!keep){MODE='compact';f.className='open compact';render();frameTo(COMPACT,320,'cubic-bezier(.4,0,.2,1)');seam(G);regionSoon();return}
+ OPEN=null;MODE=null;FLYCLOSING=true;f.querySelector('.inner').style.opacity=0;f.className='closing';const n=rectOf($('n-'+G.id));
+ frameTo([n[0]-52,n[1],52,n[3]-n[1]],280,'cubic-bezier(.4,0,.2,1)').then(ok=>{if(!ok||OPEN)return;flyOpacity(0,100);const a=FLYFADE;a.finished.then(()=>{if(OPEN||FLYFADE&&FLYFADE!==a)return;FLYCLOSING=false;FLYSHOWN=null;$('seam').style.opacity=0;sendRegion()},()=>{})});paintBar();regionSoon()}
+function closeAll(){try{localStorage.removeItem('gbOpen')}catch(e){}close(true)}   /* operator 19:45 PT: put the flyout away fully (no compact step) */
+function eligible(id){return!!GAMES.find(x=>x.id===id)}
+function toggle(id){if(OPEN===id&&MODE==='full'){close();return}openFull(id)}
+function regionSoon(){sendRegion();if(typeof gzDirty==='function')gzDirty()}
+function render(){if(!OPEN)return;const G=GAMES.find(x=>x.id===OPEN),c=content(OPEN),pi=Math.min(PAGE[OPEN]||0,c.pages.length-1),fl=$('fly').querySelector('.inner');
+ const fresh=GB?'live · host':'host not connected';
+ fl.innerHTML=`<div class=fh><svg width=44 height=44 viewBox="-24 -24 48 48"><path d="${G.g}" fill=none stroke="${G.c}" stroke-width=2.4 stroke-linecap=round stroke-linejoin=round /></svg><b style="color:${G.c}">${esc(G.name)}</b><small>${esc(fresh)}</small><button class=flx title="Close (or click the game again)" aria-label="Close">✕</button></div>
+ <div class=chips>${c.pages.map((p,i)=>`<i class="${i===pi?'on':''}" data-pg=${i}>${esc(p)}</i>`).join('')}</div>
+ <div class=sum>${c.sum.map(([k,v])=>`<div><i>${esc(k)}</i><b class="${v==null?'na':''}">${v==null?'—':esc(v)}</b></div>`).join('')}</div>
+ <div class=hint>Click the gadget or press Enter for the full display · Esc closes</div><div id=pages>${MODE==='full'?`<div class=pg>${c.p.join('')}</div>`:c.p.map((h,i)=>`<div class=pg style="transform:translateX(${(i-pi)*104}%);opacity:${i===pi?1:0}">${h}</div>`).join('')}</div>`;
+ {const xb=fl.querySelector('.flx');if(xb)xb.onclick=e=>{e.stopPropagation();closeAll()}}
+ fl.querySelectorAll('.chips i').forEach(b=>b.onclick=()=>{PAGE[OPEN]=+b.dataset.pg;try{localStorage.setItem('gbPages',JSON.stringify(PAGE))}catch(e){}const ps=fl.querySelectorAll('.pg');ps.forEach((p,i)=>{p.style.transform=`translateX(${(i-PAGE[OPEN])*104}%)`;p.style.opacity=i===PAGE[OPEN]?1:0});fl.querySelectorAll('.chips i').forEach((x,i)=>x.classList.toggle('on',i===PAGE[OPEN]))})}
+// peek: one-line tip out of the node (40 px travel), then back
+function peek(id,text){const G=GAMES.find(x=>x.id===id)||{c:'#cdc5de',y:1266,name:''},p=$('peek');p.style.setProperty('--c',G.c);p.textContent=`${G.name} · ${text}`;p.style.top=(G.y-20)+'px';
+ const w=p.offsetWidth;p.style.left=(CX-51-w-12)+'px';p.animate([{opacity:0,transform:'translateX(40px)'},{opacity:1,transform:'translateX(0)',offset:.14},{opacity:1,transform:'translateX(0)',offset:.86},{opacity:0,transform:'translateX(40px)'}],{duration:1800,easing:'cubic-bezier(.22,1,.36,1)'});
+ sendRegion(true);setTimeout(sendRegion,1850)}
+// ---------- host link, region, scale ----------
+function fit(){SC=Math.min(innerWidth/W,innerHeight/H);$('stage').style.transform=`scale(${SC})`}
+function rectOf(el){const r=el.getBoundingClientRect();return[r.left/SC,r.top/SC,r.right/SC,r.bottom/SC]}
+function sendRegion(withPeek){const ps=(typeof GZREG!=='undefined'?GZREG:[]).slice();const rr=([a,b,c,d])=>[[a,b],[c,b],[c,d],[a,d]];if(FLYSHOWN){ps.push(rr(flyRect()));try{const p=JSON.parse($('seam').dataset.poly||'[]');for(let i=1;i<p.length;i++){const a=p[i-1],b=p[i];ps.push(rr([Math.min(a[0],b[0])-8,Math.min(a[1],b[1])-8,Math.max(a[0],b[0])+8,Math.max(a[1],b[1])+8]))}}catch(_){}}if(withPeek)ps.push(rr(rectOf($('peek'))));
+ ps.push(...OVERLAYS.polygons());const s='R:'+ps.map(p=>p.map(q=>q.map(Math.round).join(',')).join(',')).join(';');if(s===lastRegion)return;lastRegion=s;if(window.ApertureWidgetHost&&ApertureWidgetHost.region(ps))return;try{window.chrome.webview.postMessage(s)}catch(e){}}
+function onHost(m){if(typeof m==='string')try{m=JSON.parse(m)}catch(e){return}if(!m)return;
+ if(m.awake!=null&&m.awake!==AWAKE){AWAKE=m.awake;if(typeof gzWake==='function')gzWake(AWAKE);else{WAKEF=AWAKE;WT=performance.now();}if(typeof gzDirty==='function')gzDirty();if(!AWAKE&&OPEN)close(true);if(AWAKE)setTimeout(()=>{if(!AWAKE||OPEN)return;let r=null;try{r=localStorage.getItem('gbOpen')}catch(e){}if(r&&eligible(r))openFull(r)},1050)}
+ if(m.gb){const was=GB;GB=m.gb;paintBar();if(OPEN)render();
+  // a game that just started gets one peek (real event, not a loop)
+  if(was)for(const G of GAMES){const a=was.games[G.id],b=GB.games[G.id];if(b&&b.running&&!(a&&a.running))peek(G.id,'running')}}}
+window.chrome&&window.chrome.webview&&window.chrome.webview.addEventListener('message',e=>onHost(e.data));
+async function feed(){try{const r=await(await fetch('/constellation.json',{cache:'no-store'})).json();if(r&&r.sections){FEED=r;if(OPEN==='starwright')render()}}catch(e){}}
+// tooltips
+const TIP=$('tip');const OVERLAYS=ApertureOverlayRegions(()=>SC,()=>sendRegion());function placeTip(e){const tw=TIP.offsetWidth,th=TIP.offsetHeight,m=36*SC,left=Math.max(m,Math.min(innerWidth-tw-m,e.clientX-tw-16)),top=Math.max(m,Math.min(innerHeight-th-m,e.clientY+14));TIP.style.left=left+'px';TIP.style.top=top+'px';OVERLAYS.capture(TIP,{left,top,width:tw,height:th})}addEventListener('mousemove',e=>{const n=e.target.closest&&e.target.closest('[data-tip]');if(n){TIP.textContent=n.dataset.tip;TIP.style.display='block';placeTip(e)}else TIP.style.display='none'});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&OPEN)close()});
+// leaving the whole assembly: 450 ms grace, then close the compact panel (a full display stays until Esc / click)
+addEventListener('mousemove',e=>{if(!OPEN||MODE!=='compact')return;const x=e.clientX/SC,y=e.clientY/SC,inF=x>=COMPACT[0]-8&&x<=CX+60&&y>=36&&y<=COMPACT[1]+COMPACT[3]+8||x>=CX-60;clearTimeout(leaveT);if(!inF)leaveT=setTimeout(()=>{if(MODE==='compact')close(true)},450)});
+const ez=t=>1-Math.pow(1-Math.max(0,Math.min(1,t)),3);
+function baseK(){const t=performance.now()-WT;if(WAKEF)return{bar:ez((t-120)/520),sp:ez((t-640)/220),arm:ez((t-760)/260)};return{bar:1-ez((t-200)/260),sp:1-ez(t/160),arm:1-ez(t/160)}}
+function drawBase(){const k=baseK(),xe=PW+(2560-PW)*k.bar,ye=1128+(BT-1128)*k.sp;
+ // one piece of dock material: primary (square top-left = the port, meets the main dock's bridge) + bottom bar + spine drop
+ let d=`M0 ${PY}H${PW-28}Q${PW} ${PY} ${PW} ${PY+28}V${BT}`;
+ if(k.bar>=0.999)d+=`H2560V1440H0Z`;else if(k.bar>0.001)d+=`H${Math.max(PW,xe-28)}Q${xe} ${BT} ${xe} ${Math.min(1440,BT+28)}V1440H0Z`;else d+=`V1440H0Z`;
+ if(k.sp>0.001)d+=`M2440 1100H2560V${ye+(k.sp>=0.999?2:0)}H2440Z`;   // the spine drops to meet the bar
+ $('B').innerHTML=`<defs><linearGradient id=dm x1=0 y1=0 x2=0 y2=1><stop offset=0 stop-color="#1f1727" stop-opacity=".97"/><stop offset=1 stop-color="#1b1422" stop-opacity=".97"/></linearGradient></defs><path d="${d}" fill="${ApertureUI.effects.gradient?'url(#dm)':'#1b1422'}" stroke="rgba(255,255,255,.08)" stroke-width="1.2"/>`;
+ $('L').style.opacity=k.arm;$('gads').style.opacity=k.arm;$('arm').style.opacity=k.arm;$('gads').style.pointerEvents=k.arm>0.9?'auto':'none';$('arm').style.pointerEvents=k.arm>0.9?'auto':'none';
+ if(k.arm<0.05&&OPEN)close(true);sendRegion();return k}
+function baseLoop(now=performance.now()){const t=now-WT;if(!document.hidden&&(t>=1100||ApertureUI.due(now))){drawBase();ApertureUI.painted(now)}if(t<1100)ApertureUI.requestFrame(baseLoop)}
+function paintPrim(){const P=$('prim');P.style.top=PY+'px';$('pport').style.top=PY+'px';if(!GB){P.innerHTML='<h2>GAMES<small>host not connected</small></h2>';return}
+ let run=null,tot=0;for(const G of GAMES){const s=g(G.id);if(s&&s.running&&(!run||s.since>g(run.id).since))run=G;if(s&&s.today_s)tot+=s.today_s}
+ const goal=GB.goal_s||7200,fr=Math.min(1,tot/goal),rs=run?g(run.id):null;
+ P.innerHTML=`<h2>GAMES<small>${dur(tot)?dur(tot)+' today':'no play today'}</small></h2>
+ <div class=now><svg width=64 height=64 viewBox="-32 -32 64 64"><circle r=27 fill=none stroke="#2e2635" stroke-width=5 /><circle r=27 fill=none stroke="${run?run.c:'#f6c75f'}" stroke-width=5 stroke-linecap=round transform="rotate(-90)" stroke-dasharray="${(2*Math.PI*27*fr).toFixed(1)} 999"/>${run?`<path d="${run.g}" transform="scale(.62)" fill=none stroke="${run.c}" stroke-width=3 stroke-linecap=round stroke-linejoin=round />`:''}</svg>
+ <div><b>${run?esc(run.name):'nothing running'}</b><i>${run&&rs.since?'session '+dur(Date.now()/1e3-rs.since):'today '+(dur(tot)||'0 min')+' of '+dur(goal)}</i></div></div>
+ ${GAMES.map(G=>{const s=g(G.id)||{};return`<div class="gl${s.today_s?'':' z'}" style="--d:${s.running?'#37e08a':'#2e2635'}"><span>${esc(G.name)}</span><b>${s.running?'running':s.today_s?dur(s.today_s):'—'}</b></div>`}).join('')}`}
+buildBar();addEventListener('resize',()=>{fit();sendRegion()});fit();paintBar();setTimeout(sendRegion,300);feed();ApertureIdle.poll(feed,15000);
+if(Q.get('sample')){GB={games:{factorio:{running:true,since:Date.now()/1e3-4000,today_s:5400},rimworld:{running:false,since:0,today_s:0},starwright:{running:false,since:0,today_s:0},msfs:{running:true,since:Date.now()/1e3-900,today_s:900},racer:{running:false,since:0,today_s:0}},files:{factorio:{save:'civic-rail-test-07.zip',save_age_s:600,saves_n:14,mod:'civic-rail_0.4.2.zip',mod_age_s:86400,mods_n:22},rimworld:{save:'Colony 3.rws',save_age_s:90000,saves_n:6}},day_s:86400,sessions:(()=>{const d=new Date();d.setHours(0,0,0,0);const t=d.getTime()/1e3,n=Date.now()/1e3;return[['rimworld',t+9.2*3600,t+10.1*3600],['factorio',t+13.5*3600,t+14.4*3600],['factorio',n-4000,0],['msfs',n-900,0]]})(),week:(()=>{const o={};for(let i=6;i>=0;i--){const d=new Date(Date.now()-i*864e5);o[d.toISOString().slice(0,10)]={factorio:[2400,0,5700,3600,7200,1800,5400][6-i],rimworld:[0,4800,0,2700,0,0,0][6-i],msfs:[0,0,0,0,3600,0,900][6-i]}}return o})()};paintBar();const o=Q.get('open');if(o)openFull(o);const c=Q.get('compact');if(c)openCompact(c)}
+</script><script src="array.js"></script><script src="gamezone.js"></script><script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script></body></html>

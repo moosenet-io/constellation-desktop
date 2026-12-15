@@ -39,6 +39,7 @@ static class ShowRunner {
             case "music":
                 if (a0 == "pause") { if (SpotifyNative.Playing) SpotifyNative.Run(A("net.moosenet.spotify", "op", "now")); }
                 else if (a0 == "safe") SpotifyNative.Run(A("net.moosenet.spotify", "op", "safeplay", "q", a1));
+                else if (a0 == "mine") SpotifyNative.Run(A("net.moosenet.spotify", "op", "mypick", "names", rest.Substring(rest.IndexOf(' ') + 1)));
                 else SpotifyNative.Run(A("net.moosenet.spotify", "op", "vibe", "q", a1)); break;
             case "launch": { var cur = Process.GetProcesses().Select(x => x.ProcessName).ToList(); Process.Start(new ProcessStartInfo(rest) { UseShellExecute = true }); break; }
             case "wait":
@@ -47,6 +48,8 @@ static class ShowRunner {
                 else Wait(() => false, int.Parse(a0)); break;
             case "streamlabs":
                 if (a0 == "launch") { if (Process.GetProcessesByName("Streamlabs OBS").Length == 0) StreamNative.Run(A("net.moosenet.stream", "op", "launch")); Wait(() => StreamNative.Connected, 120); }
+                else if (a0 == "optimize") Log("  " + StreamNative.Optimize());
+                else if (a0 == "scenes") { string[] gs = rest.Substring(rest.IndexOf(' ') + 1).Split('|'); Log("  " + StreamNative.EnsureGameScenes(gs[0].Trim(), gs.Length > 1 ? gs[1].Trim() : gs[0].Trim().ToLowerInvariant())); }
                 else if (a0 == "collection") { if (StreamNative.Collection != a1) { StreamNative.Run(A("net.moosenet.stream", "op", "collection", "name", a1)); Thread.Sleep(4000); Wait(() => StreamNative.Connected && StreamNative.Collection == a1, 60); } }
                 break;
             case "scene": StreamNative.Run(A("net.moosenet.stream", "op", "scene", "scene", rest)); break;

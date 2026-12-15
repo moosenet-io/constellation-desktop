@@ -1,0 +1,140 @@
+<!doctype html><script src="aperture-idle.js"></script><meta charset=utf-8><title>MooseNet Cluster</title>
+<!-- Cluster widget (2026-12-09 22:51): the rest of MooseNet, below the devices widget on the portrait screen.
+     Data: /constellation.json sections.cluster (Prometheus node + lxc exporters, service probes), 5 s. Real values only. -->
+<style>
+:root{--glass:rgba(22,19,48,.8);--ink:#f5f3ff;--mute:#cdc5de;--dim:#cdc5de;--teal:#2be7df;--vio:#B49DEF;--pink:#f06acf;--amb:#f6c75f;--red:#ff5a6a;--grn:#A5D46A;--blu:#3a8bff}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#0b0a1a;color:var(--ink);font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
+body{background:radial-gradient(1600px 700px at 50% 0%,#24184a 0%,#0b0a1a 65%)}
+#stage{position:absolute;left:0;top:0;width:1400px;transform-origin:0 0;padding:10px;display:flex;flex-direction:column;gap:8px}
+.card{position:relative;border-radius:16px;background:var(--glass);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);padding:10px 12px;overflow:hidden;display:flex;flex-direction:column;gap:6px;min-width:0}
+.card::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(120deg,transparent 42%,rgba(255,255,255,.04) 50%,transparent 58%);background-size:300% 100%;animation:sheen 12s linear infinite}
+@keyframes sheen{to{background-position:-300% 0}}
+h3{font:800 11px "Segoe UI";letter-spacing:.2em;color:var(--teal);display:flex;justify-content:space-between;align-items:center;gap:8px;white-space:nowrap}
+h3 small{color:var(--mute);letter-spacing:.04em;font-weight:600;font-size:9.5px}
+h4{font:700 8.5px "Segoe UI";letter-spacing:.16em;color:var(--dim);text-transform:uppercase;display:flex;justify-content:space-between;white-space:nowrap}
+h4 b{color:var(--mute);letter-spacing:.04em;text-transform:none}
+.row{display:flex;gap:8px;align-items:center}.col{display:flex;flex-direction:column;gap:4px;min-width:0}
+.kv{display:flex;justify-content:space-between;gap:6px;font:600 9.5px "Segoe UI";color:var(--mute);white-space:nowrap}.kv b{color:var(--ink)}
+.bar{height:5px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden;flex:1}.col>.bar,.card>.bar{flex:none}.bar i{display:block;height:100%;border-radius:3px;transition:width 1.2s}
+.tiny{font:600 8px "Segoe UI";color:var(--dim)}
+.dot{width:7px;height:7px;border-radius:50%;flex:none;display:inline-block}
+.pulse{animation:pulse 2s ease-in-out infinite}@keyframes pulse{50%{opacity:.3}}
+.spin{animation:spin 1.2s linear infinite;transform-origin:center;transform-box:fill-box}@keyframes spin{to{transform:rotate(360deg)}}
+.hero{display:grid;grid-template-columns:repeat(8,1fr);gap:8px}
+.stat{border-radius:12px;background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05);padding:8px 10px;display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden}.stat>.col{flex:1;min-width:0}.stat>:not(.col){flex:none}
+.stat .v{font:800 20px "Segoe UI";line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stat .v small{font-size:12px;opacity:.8}.stat .l{font:700 8px "Segoe UI";letter-spacing:.14em;color:var(--dim);text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:8px}
+.guests{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px}.nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.g{border-radius:10px;background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05);padding:5px 6px;min-width:0;display:flex;flex-direction:column;gap:3px}
+.g.down{box-shadow:inset 0 0 0 1px rgba(255,90,106,.55);background:rgba(255,90,106,.07)}
+.board{flex:1 1 auto;min-height:0}.psileg{display:flex;gap:6px;font:600 8px 'Segoe UI';color:#cdc5de;white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums;height:12px;align-items:center}.psileg>span{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:clip}.psileg b{display:inline-block;min-width:26px}
+.bgrid{display:grid;grid-template-columns:1.15fr 1.3fr 1.1fr .7fr 1.1fr;gap:8px;flex:1;min-height:0}
+.bgroup{border-radius:10px;background:rgba(0,0,0,.18);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05),inset 0 2px 0 var(--gc);padding:6px 7px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.bchips{display:grid;grid-template-columns:1fr 1fr;gap:4px;align-content:start}
+.bchip{border-radius:8px;background:rgba(255,255,255,.035);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);padding:3px 6px;display:flex;flex-direction:column;gap:1px;min-width:0;transition:background .2s}
+.bchip.link{cursor:pointer}.bchip.link:hover{background:rgba(147,75,255,.16)}.bchip.down{box-shadow:inset 0 0 0 1px rgba(255,90,106,.55);background:rgba(255,90,106,.08)}.bchip.pend{opacity:.55}
+.bchip .bt{display:flex;align-items:center;gap:5px;font:700 9.5px "Segoe UI";color:#f5f3ff;min-width:0}.bchip .bt b{flex:1}.bchip .ms{font:700 9px "Segoe UI";color:#c9c3e6;white-space:nowrap}
+.bchip .bb{display:flex;align-items:center;gap:6px;min-width:0}.bchip .bb svg{flex:none}
+.svc{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:5px}
+.s{display:flex;align-items:center;gap:6px;font:600 9.5px "Segoe UI";color:#d9d4f0;padding:5px 7px;border-radius:8px;background:rgba(255,255,255,.03)}
+.s.down{background:rgba(255,90,106,.12);color:#ffd3d8}
+.ctl{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:5px}
+.btn{font:600 10px "Segoe UI";padding:6px 8px;border-radius:9px;background:rgba(147,75,255,.14);box-shadow:inset 0 0 0 1px rgba(147,75,255,.45);display:flex;align-items:center;justify-content:center;gap:6px;color:var(--ink);cursor:pointer;border:0;white-space:nowrap}
+.btn:hover{background:rgba(147,75,255,.3)}.btn.off{opacity:.38;cursor:default}.btn img{width:14px;height:14px;filter:brightness(1.4)}
+svg text{font-family:"Segoe UI"}
+#toast{position:fixed;right:14px;bottom:12px;font:600 11px "Segoe UI";background:rgba(22,19,48,.95);box-shadow:inset 0 0 0 1px rgba(147,75,255,.4);padding:6px 10px;border-radius:9px;opacity:0;transition:opacity .3s}
+</style><style id="ce-polish">/* ce 2026-12-15 polish pass (operator 02:09): no cut-off text, no overlaps, clean spacing */.stat .v{line-height:1.2}.ctl b{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.15}</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-portrait.css">
+<div id=stage class=sm></div><div id=toast></div>
+<link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="cluster"></script>
+<script src="aperture-ui.js"></script><script src="aperture-burndown.js"></script><link rel="stylesheet" href="aperture-widget-frame.css"><link rel="stylesheet" href="widget-axis-theme.css"><script src="aperture-widget-frame.js"></script><script src="widget-axis-theme.js"></script><script src="widget-axis-frame-adapter.js"></script><script src="widget-signal-binding.js"></script><script src="aperture-portrait.js"></script><script src="smooth.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),Q=new URLSearchParams(location.search),SAMPLE=Q.get('sample')==='1',DW=1400;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=(v,d=0)=>v==null||isNaN(+v)?'–':(+v).toFixed(d);const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+let D={sections:{}},LINKS=[],lastHtml='';const H={};
+// time-based history (style guide §4): values averaged into one point per 20 s (the feed refreshes every ~30 s); 60 points = 20 min
+const HB={};function hist(k,v,n=60){const now=Date.now();if(v!=null&&!isNaN(+v)){const b=HB[k]||(HB[k]={s:0,c:0,t:now});b.s+=+v;b.c++;if(now-b.t>=20000){const a=H[k]||(H[k]=[]);a.push(+(b.s/b.c).toFixed(3));while(a.length>n)a.shift();HB[k]={s:0,c:0,t:now}}}return H[k]||[]}
+const hot=v=>v>85?'#ff5a6a':v>65?'#f6c75f':'#2be7df';
+function ring(v,label,sub,col){const a=clamp((+v||0)/100)*100;return`<svg width=86 height=86 viewBox="0 0 100 100" style="flex:none"><circle cx=50 cy=50 r=40 fill=none stroke="rgba(255,255,255,.07)" stroke-width=9 />
+ <circle cx=50 cy=50 r=40 fill=none stroke="${col||hot(v)}" stroke-width=9 stroke-linecap=round pathLength=100 stroke-dasharray="${a.toFixed(1)} 100" transform="rotate(-90 50 50)" style="transition:stroke-dasharray 1.2s"/>
+ <text x=50 y=52 text-anchor=middle fill="#fff" font-size=20 font-weight=800>${num(v)}%</text><text x=50 y=66 text-anchor=middle fill="#cdc5de" font-size=8 font-weight=700>${label}</text>${sub?`<text x=50 y=76 text-anchor=middle fill="#cdc5de" font-size=7 font-weight=700>${sub}</text>`:''}</svg>`}
+function thermo(t){const p=clamp(((+t||0)-25)/65),c=t>80?'#ff5a6a':t>65?'#f6c75f':'#2be7df';return`<svg width=24 height=86 viewBox="0 0 24 86" style="flex:none"><title>hottest sensor ${t!=null?num(t,1)+' °C':'–'}</title><rect x=8 y=3 width=8 height=54 rx=4 fill="rgba(255,255,255,.07)"/><rect x=8 y=${3+54*(1-p)} width=8 height=${54*p} rx=4 fill="${c}" style="transition:all 1s"/><circle cx=12 cy=63 r=6.5 fill="${c}"/><text x=12 y=83 text-anchor=middle fill="#d9d4f0" font-size=9 font-weight=800>${t!=null?num(t)+'°':'–'}</text></svg>`}
+function area(a,b,w,h){if(!a||a.length<2)return`<svg width=${w} height=${h}></svg>`;const pt=(arr)=>arr.map((v,i)=>`${(i*w/(arr.length-1)).toFixed(1)},${(h-1-clamp(v/100)*(h-2)).toFixed(1)}`).join(' ');
+ return`<svg width=${w} height=${h}><defs><linearGradient id=ga x1=0 x2=0 y1=0 y2=1><stop offset=0 stop-color="#2be7df" stop-opacity=".45"/><stop offset=1 stop-color="#2be7df" stop-opacity="0"/></linearGradient></defs>
+ ${[25,50,75].map(y=>`<line x1=0 x2=${w} y1=${h-y/100*h} y2=${h-y/100*h} stroke="rgba(255,255,255,.05)"/>`).join('')}
+ <polygon points="0,${h} ${pt(a)} ${w},${h}" fill="url(#ga)"/><polyline points="${pt(a)}" fill=none stroke="#2be7df" stroke-width=1.6 />${b&&b.length>1?`<polyline points="${pt(b)}" fill=none stroke="#f06acf" stroke-width=1.3 stroke-dasharray="3 2"/>`:''}</svg>`}
+function spark(a,w,h,col){if(!a||a.length<2)return`<svg width=${w} height=${h}></svg>`;const mx=Math.max(0.01,...a);return`<svg width=${w} height=${h}><polyline fill=none stroke="${col}" stroke-width=1.3 points="${a.map((v,i)=>`${(i*w/(a.length-1)).toFixed(1)},${(h-1-v/mx*(h-2)).toFixed(1)}`).join(' ')}"/></svg>`}
+const meter=(l,v,p,g)=>`<div class=kv><span>${l}</span><span>${v}</span></div><div class=bar><i style="width:${clamp(p,0,100)}%;background:${g}"></i></div>`;
+const rate=v=>v==null?'–':v>=100?num(v)+' Mb':v>=1?num(v,1)+' Mb':num(v*1000)+' kb';
+function nodeCard(n){const memp=n.mem_total_gb?n.mem_used_gb/n.mem_total_gb*100:0;hist('rx'+n.name,n.rx_mbps);hist('tx'+n.name,n.tx_mbps);
+ const fan=n.fan_rpm>0;const lp=n.cores?clamp(n.load/n.cores)*100:0;
+ return`<div class=card style="${!n.up?'box-shadow:inset 0 0 0 1px rgba(255,90,106,.6)':n.io_full>=20?'box-shadow:inset 0 0 0 1px rgba(255,90,106,.45)':''}"><h3><span><span class="dot ${n.up?'':'pulse'}" style="background:${n.up?'#A5D46A':'#ff5a6a'};margin-right:6px"></span>${esc(n.name.toUpperCase())}</span><small>${n.cores?n.cores+' cores · ':''}up ${n.uptime_h!=null?(n.uptime_h>48?num(n.uptime_h/24)+' d':num(n.uptime_h)+' h'):'–'}</small></h3>
+ <div class=row style="align-items:flex-start">${ring(n.cpu,'CPU',n.load!=null?'load '+num(n.load,1):'')}${thermo(n.temp_c)}
+  <div class=col style="flex:1;gap:3px">${meter('memory',`<b>${num(n.mem_used_gb,1)}</b>/${num(n.mem_total_gb)} G`,memp,'linear-gradient(90deg,#B49DEF,#2be7df)')}
+   ${meter('root disk',`<b>${num(n.disk_pct)}%</b>`,n.disk_pct,n.disk_pct>85?'#ff5a6a':'linear-gradient(90deg,#f06acf,#f6c75f)')}
+   ${meter('load / cores',`<b>${num(lp)}%</b>`,lp,'#3a8bff')}
+   ${n.gpu_busy!=null?meter('gpu'+(n.gpu_w!=null?' · '+num(n.gpu_w)+' W':''),`<b>${num(n.gpu_busy)}%</b> · GTT ${num(n.gtt_used_gb)}/${num(n.gtt_total_gb)} G`,n.gpu_busy,'linear-gradient(90deg,#2be7df,#A5D46A)'):''}
+   ${(n.nics||[]).map(nc=>{const cap=(nc.gbps||1)*1000,u=clamp(((nc.rx_mbps||0)+(nc.tx_mbps||0))/cap)*100,ten=(nc.gbps||0)>=10;return`<div class=kv title="${esc(nc.name)} · ${num(nc.gbps)} Gb/s link · ${nc.up?'up':'DOWN'} · ↓${rate(nc.rx_mbps)} ↑${rate(nc.tx_mbps)}${nc.temp_c!=null?' · '+num(nc.temp_c,1)+' °C':''}"><span><b style="color:${nc.up?(ten?'#f6c75f':'#2be7df'):'#ff5a6a'}">${ten?'10 GbE':num(nc.gbps)+' GbE'}</b> ${esc(nc.name)}${nc.temp_c!=null?' · '+num(nc.temp_c)+'°':''}</span><span>↓${rate(nc.rx_mbps)} ↑${rate(nc.tx_mbps)}</span></div><div class=bar style="height:3px"><i style="width:${Math.max(u,nc.up?1:0)}%;background:${ten?'#f6c75f':'#2be7df'}"></i></div>`}).join('')}
+   ${n.gpu&&n.gpu_busy==null?`<div class=kv title="${esc(n.gpu.name)} (hwmon)"><span>gpu · ${esc(n.gpu.name)}</span><span><b>${num(n.gpu.temp_c)}°</b>${n.gpu.watts!=null?' · '+num(n.gpu.watts)+' W':''}</span></div>`:''}
+   <div class=kv><span>${fan?`<svg width=12 height=12 viewBox="-6 -6 12 12" style="vertical-align:-2px"><g class=spin style="animation-duration:${(60/Math.max(n.fan_rpm,60)*30).toFixed(2)}s"><path d="M0 0 C2 -5 5 -4 4 -1Z M0 0 C5 2 4 5 1 4Z M0 0 C-2 5 -5 4 -4 1Z M0 0 C-5 -2 -4 -5 -1 -4Z" fill="#B49DEF"/></g></svg> `+n.fan_rpm+' rpm':''}${n.gpu&&n.gpu_busy!=null&&n.gpu.temp_c!=null?(fan?' · ':'')+'gpu '+num(n.gpu.temp_c)+'°':''}</span><span>${n.smart_ok==null?'':n.smart_ok?'<b style="color:#A5D46A">SMART ok</b>':'<b style="color:#ff5a6a">SMART!</b>'}</span></div></div></div>
+ <h4>24 h <b><span style="color:#2be7df">cpu</span> · <span style="color:#f06acf">memory</span></b></h4>${area(n.cpu_24h,n.mem_24h,230,46)}${psiBlock(n)}
+ <div class=row style="gap:10px"><div class=col style="flex:1"><h4>↓ rx <b>${rate(n.rx_mbps)}</b></h4>${spark(H['rx'+n.name],108,18,'#2be7df')}</div><div class=col style="flex:1"><h4>↑ tx <b>${rate(n.tx_mbps)}</b></h4>${spark(H['tx'+n.name],108,18,'#f06acf')}</div></div></div>`}
+// IO / memory / CPU pressure (PSI): % of time tasks waited (some) or were fully stalled (full). >10% full = overloaded.
+function sev(v){return v>=20?'#ff5a6a':v>=5?'#f6c75f':'#A5D46A'}
+function psiChart(p,w,h){const a=(p&&p.io_some)||[],b=(p&&p.io_full)||[],m=(p&&p.mem_full)||[],gp=(p&&p.gpu)||[];if(a.length<2)return`<svg width=${w} height=${h}><text x=4 y=${h/2+3} fill="#cdc5de" font-size=8>collecting…</text></svg>`;
+ const mx=Math.max(10,...a,...m),X=i=>(i/(a.length-1)*w).toFixed(1),Y=v=>(h-2-(v/mx)*(h-4)).toFixed(1);
+ const line=s=>s.map((v,i)=>`${X(i)},${Y(v)}`).join(' ');
+ return`<svg width=100% height=${h} viewBox="0 0 ${w} ${h}" preserveAspectRatio=none><line x1=0 x2=${w} y1=${Y(10)} y2=${Y(10)} stroke="rgba(246,199,95,.35)" stroke-dasharray="2 3"/><polygon points="0,${h} ${line(a)} ${w},${h}" fill="rgba(246,199,95,.18)"/><polyline points="${line(a)}" fill=none stroke="#f6c75f" stroke-width=1.2 /><polyline points="${line(b)}" fill=none stroke="#ff5a6a" stroke-width=1.6 /><polyline points="${line(m)}" fill=none stroke="#B49DEF" stroke-width=1.2 />${gp.length===a.length?`<polyline points="${gp.map((v,i)=>`${X(i)},${(h-2-(v/100)*(h-4)).toFixed(1)}`).join(' ')}" fill=none stroke="#2be7df" stroke-width=1.2 stroke-dasharray="3 2"/>`:''}<text x=${w-2} y=8 text-anchor=end fill="#cdc5de" font-size=7>${num(mx)}%</text></svg>`}
+function psiBlock(n){if(n.io_some==null)return'';
+ return`<h4>pressure · 10 min <b style="color:${sev(n.io_full)}">io stall ${num(n.io_full,1)}%</b></h4>${psiChart(n.psi_10m,230,34)}
+ <div class=psileg><span><i style="display:inline-block;width:8px;height:2px;background:#f6c75f;vertical-align:2px"></i> io <b style="color:#fff">${num(n.io_some,1)}%</b></span><span><i style="display:inline-block;width:8px;height:2px;background:#ff5a6a;vertical-align:2px"></i> stall <b style="color:#fff">${num(n.io_full,1)}%</b></span><span><i style="display:inline-block;width:8px;height:2px;background:#B49DEF;vertical-align:2px"></i> mem <b style="color:#fff">${num(n.mem_full,1)}%</b></span><span title="cpu wait">cpu <b style="color:#fff">${num(n.cpu_some,1)}%</b></span>${n.gpu_busy!=null?`<span><i style="display:inline-block;width:8px;height:0;border-top:2px dashed #2be7df;vertical-align:2px"></i> gpu <b style="color:#fff">${num(n.gpu_busy)}%</b></span>`:''}</div>`}
+function guestTile(g){const memp=g.mem_total_gb?g.mem_used_gb/g.mem_total_gb*100:0;hist('g'+g.ctid,(g.rx_mbps||0)+(g.tx_mbps||0),40);
+ return`<div class="g ${g.up?'':'down'}"><div class=row style="gap:5px"><span class="dot ${g.up?'':'pulse'}" style="background:${g.up?'#A5D46A':'#ff5a6a'}"></span><b style="font:700 10px Segoe UI;white-space:normal;overflow-wrap:anywhere;line-height:1.1;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;flex:1">${esc(g.name)}</b><span class=tiny>${esc(g.ctid)}</span></div>
+ <div class=tiny style="white-space:nowrap;overflow:hidden">${esc(g.role)} · ${esc(g.node)}</div>
+ ${g.up?`<div class=row style="gap:4px"><span class=tiny style="width:22px">mem</span><div class=bar><i style="width:${memp}%;background:#B49DEF"></i></div><span class=tiny style="width:34px;text-align:right">${num(g.mem_used_gb,1)}G</span></div>
+ <div class=row style="gap:4px"><span class=tiny style="width:22px">disk</span><div class=bar><i style="width:${g.disk_pct||0}%;background:${g.disk_pct>85?'#ff5a6a':'#f6c75f'}"></i></div><span class=tiny style="width:34px;text-align:right">${num(g.disk_pct)}%</span></div>
+ <div class=row style="gap:4px"><span class=tiny style="width:22px">net</span>${spark(H['g'+g.ctid],60,12,'#2be7df')}<span class=tiny style="flex:1;text-align:right;white-space:nowrap">${rate((g.rx_mbps||0)+(g.tx_mbps||0))}</span></div>`:'<div class=tiny style="color:#ff8a96">exporter down</div>'}</div>`}
+const GROUPS=[['network','NETWORK & EDGE','#2be7df'],['platform','PLATFORM','#B49DEF'],['data','DATA & STORAGE','#f6c75f'],['ops','OPERATIONS','#3a8bff'],['media','MEDIA','#f06acf']];
+const LINKOF={harmony:'harmony',plex:'plex',prometheus:'prometheus',portainer:'portainer','pve-pvm':'proxmox','pve-pvs':'proxmox','pve-pve':'proxmox','pve-pvf1':'proxmox',gitea:'gitea',muse:'muse',tdarr:'tdarr',chord:'chord',lumina:'lumina',terminus:'terminus'};
+function activity(k){const S=D.sections||{},ch=S.chord||{},h=S.harmony||{},pl=(S.plex||{}).activity||{},t=S.terminus||{},mu=S.muse||{},cl=S.cluster||{};
+ switch(k){case 'plex':return pl.streams!=null?`${pl.streams} stream${pl.streams==1?'':'s'}`:'';case 'chord':return ch.req_24h!=null?`${ch.req_24h} req 24h`:'';case 'ollama':return (ch.models||[]).length?`${(ch.models||[]).length} loaded`:'';
+  case 'harmony':return `${(h.running||[]).length} lanes · ${h.done_6h??'–'} done 6h`;case 'terminus':return t.door?`door q ${t.door.queued??0}`:'';case 'sentinel':return cl.targets?`${cl.targets.up}/${cl.targets.total} targets`:'';
+  case 'muse':return mu.pipeline?`${mu.pipeline.requests??0} req · ${mu.pipeline.intake??0} dl`:'';case 'tdarr':return '';default:return ''}}
+function chip(r){const lk=LINKOF[r.key],ok=lk&&LINKS.includes(lk),col=r.pending?'#cdc5de':r.up?((r.ms||0)>200?'#f6c75f':'#A5D46A'):'#ff5a6a';
+ const act=r.blocking!=null?(r.blocking?'ad-block ✓':'ad-block ✗'):activity(r.key);const sub=r.pending?(r.note||'not configured'):r.exporter_only?'host up · '+(r.note||''):act||(r.code?'HTTP '+r.code:r.kind.toUpperCase());
+ return`<div class="bchip ${r.pending?'pend':r.up?'':'down'} ${ok?'link':''}" ${ok?`data-open="${lk}"`:''} title="${esc(r.name)} · ${esc(r.kind)}${r.up_1h!=null?' · '+r.up_1h+'% up last hour':''}${r.note?' · '+esc(r.note):''}">
+  <div class=bt><span class="dot ${r.up===false?'pulse':''}" style="background:${col};box-shadow:0 0 6px ${col}"></span><b class=nm>${esc(r.name)}</b><span class=ms>${r.ms!=null?num(r.ms,r.ms<10?1:0)+' ms':r.pending?'–':r.up?'':'down'}</span></div>
+  <div class=bb>${spark(r.hist&&r.hist.length>1?r.hist:null,40,11,col)}<span class="tiny nm" style="flex:1">${esc(sub)}</span><span class=tiny style="color:${r.up_1h==null?'#cdc5de':r.up_1h>=99.5?'#A5D46A':r.up_1h>=95?'#f6c75f':'#ff5a6a'}">${r.up_1h!=null?num(r.up_1h,r.up_1h<100?1:0)+'%':''}</span></div></div>`}
+function boardCard(rows){const up=rows.filter(r=>r.up===true).length,down=rows.filter(r=>r.up===false).length,pend=rows.filter(r=>r.pending).length;
+ return`<div class="card board"><h3><span><img src="kit/emblems/64/emblem-service-probe.png" alt="" style="width:16px;height:16px;vertical-align:-3px;margin-right:6px">SERVICE BOARD</span><small><b style="color:#A5D46A">${up} up</b> · <b style="color:${down?'#ff5a6a':'#cdc5de'}">${down} down</b> · ${pend} pending · probed every 15 s by Sentinel · tap to open</small></h3>
+  <div class=bgrid>${GROUPS.map(([g,label,c])=>{const rs=rows.filter(r=>r.group===g);if(!rs.length)return'';const gu=rs.filter(r=>r.up===true).length,gt=rs.filter(r=>!r.pending).length;
+   return`<div class=bgroup style="--gc:${c}"><h4><span style="color:${c}">${label}</span><b>${gu}/${gt} up</b></h4><div class=bchips style="${rs.length<=6?'grid-template-columns:1fr':''}">${rs.map(chip).join('')}</div></div>`}).join('')}</div></div>`}
+function B(k,label,icon){const ok=LINKS.includes(k);return`<button class="btn ${ok?'':'off'}" data-open="${k}" title="${ok?'':'add link.'+k+'= to constellation.ini'}"><img src="art/${icon}.svg" alt="">${esc(label)}</button>`}
+const ORD={pvm:0,pvs:1,pve:2,pvf1:3};
+function draw(){const c=(D.sections||{}).cluster||{},ns=(c.nodes||[]).slice().sort((a,b)=>(ORD[a.name]??9)-(ORD[b.name]??9)),gs=c.guests||[],sv=c.services||[],tg=c.targets||{};
+ const gu=gs.filter(g=>g.up).length,su=sv.filter(s=>s.state==='up').length,mu=ns.reduce((a,n)=>a+(n.mem_used_gb||0),0),mt=ns.reduce((a,n)=>a+(n.mem_total_gb||0),0),
+  rx=ns.reduce((a,n)=>a+(n.rx_mbps||0),0),avg=ns.length?ns.reduce((a,n)=>a+(n.cpu||0),0)/ns.length:0;hist('clcpu',avg);
+ const stat=(v,l,col,extra)=>`<div class=stat><div class=col style="gap:3px"><span class=v style="color:${col||'#fff'}">${v}</span><span class=l>${l}</span></div>${extra||''}</div>`;
+ const byNode={};gs.forEach(g=>(byNode[g.node]=byNode[g.node]||[]).push(g));
+ const html=`<div class=card><h3><span><img src="kit/emblems/64/emblem-cluster-server-rack.png" alt="" style="width:16px;height:16px;vertical-align:-3px;margin-right:6px">MOOSENET CLUSTER</span><small>${c.ts?'sentinel · '+(a=>a<90?a+' s':a<5400?Math.round(a/60)+' min':Math.round(a/3600)+' h')(Math.max(0,Math.round((Date.now()-new Date(c.ts))/1000)))+' ago':'awaiting cluster feed'}</small></h3>
+  <div class=hero>${stat(`${ns.filter(n=>n.up).length}/${ns.length}`,'nodes up',ns.every(n=>n.up)?'#A5D46A':'#ff5a6a')}${stat(`${gu}/${gs.length}`,'containers up',gu===gs.length?'#A5D46A':'#f6c75f')}
+   ${stat(`${su}/${sv.length}`,'services',su===sv.length?'#A5D46A':'#f6c75f')}${stat(`${tg.up??'–'}/${tg.total??'–'}`,'scrape targets')}${stat(c.alerts??'–','alerts firing',c.alerts?'#ff5a6a':'#A5D46A')}${(()=>{const w=ns.filter(n=>n.io_full!=null).sort((x,y)=>y.io_full-x.io_full)[0];return w?stat(num(w.io_full,1)+'%','worst io stall · '+esc(w.name),sev(w.io_full)):''})()}
+   ${stat(num(avg)+'%','avg cpu',hot(avg),spark(H.clcpu,70,24,'#2be7df'))}${stat(`${num(mu)}<small>/${num(mt)}G</small>`,'memory','#fff',`<div style="width:46px">${'<div class=bar style="height:8px"><i style="width:'+(mt?mu/mt*100:0)+'%;background:linear-gradient(90deg,#B49DEF,#2be7df)"></i></div>'}</div>`)}</div></div>
+ <div class=nodes>${ns.map(nodeCard).join('')||'<div class=card><div class=tiny>awaiting node feed</div></div>'}</div>
+ <div class=card><h3><span><img src="kit/emblems/64/emblem-container.png" alt="" style="width:16px;height:16px;vertical-align:-3px;margin-right:6px">CONTAINERS</span><small>node_exporter in each LXC · grouped by host</small></h3>${Object.keys(byNode).map(n=>`<h4>${esc(n)} <b>${byNode[n].filter(g=>g.up).length}/${byNode[n].length} up</b></h4><div class=guests>${byNode[n].map(guestTile).join('')}</div>`).join('')}</div>
+ ${boardCard(c.board||[])}`;
+ if(html!==lastHtml){Smooth.morph($('stage'),html);lastHtml=html}globalThis.ApertureWidgetFrame?.decorateCluster($('stage'));fit()}
+function fit(){const s=innerWidth/DW,st=$('stage');st.style.transform=`scale(${s})`;st.style.minHeight=(innerHeight/s)+'px'}
+addEventListener('resize',fit);
+async function poll(){try{const r=await (await fetch(SAMPLE?'sample/full.json':Q.get('sample')?'sample/'+Q.get('sample').replace(/[^a-z0-9-]/gi,'')+'.json':'/constellation.json',{cache:'no-store'})).json();if(r&&r.sections)D=r}catch(e){}draw()}
+async function links(){try{const r=await (await fetch('/constellation/links.json',{cache:'no-store'})).json();if(Array.isArray(r))LINKS=r}catch(e){}}
+function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.opacity=0,2000)}
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-open]');if(!b||b.classList.contains('off'))return;
+ const r=await fetch('/constellation/open?k='+encodeURIComponent(b.dataset.open),{method:'POST',headers:{'X-MooseNet':'desk'}}).then(r=>r.json()).catch(e=>({ok:false,error:String(e)}));if(!r.ok)toast(r.error)});
+links();poll();ApertureIdle.poll(poll,1000);ApertureIdle.poll(links,30000);
+</script>
+<script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script>
+
+<script defer src="widget-host-frame.js"></script>

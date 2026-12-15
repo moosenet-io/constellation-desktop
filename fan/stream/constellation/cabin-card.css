@@ -1,0 +1,47 @@
+/* MSFS page: cabin card. Shares the GSX slot (toggle with CABIN ▸ / GSX ▸). */
+#pCab{display:none}
+body.cab #pGsx{display:none}
+body.cab #pCab{display:flex}
+.cab-swap{color:var(--teal);font:700 10.5px "Arial Narrow",Arial,sans-serif;letter-spacing:.12em;background:none;border:0;cursor:pointer;margin-left:10px;padding:0}
+.cab-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:10px}
+.cab-grid>div{background:rgba(255,255,255,.04);border-radius:10px;padding:8px 10px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);min-width:0}
+.cab-grid span{display:block;font:700 9.5px "Arial Narrow",Arial,sans-serif;letter-spacing:.14em;color:var(--dim)}
+.cab-grid b{display:block;font:600 13px Arial,sans-serif;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cab-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;font:700 10.5px "Arial Narrow",Arial,sans-serif;letter-spacing:.12em}
+.cab-row input{width:90px;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.15);border-radius:8px;color:inherit;padding:6px 8px;font:600 14px Consolas,monospace;letter-spacing:.2em}
+.cab-code{font:700 20px Consolas,monospace;letter-spacing:.25em;color:var(--amber)}
+.cab-note{font:600 11px Arial,sans-serif;color:var(--dim);margin-top:6px}
+.cab-note.warn{color:var(--amber)}
+
+/* Reuses panel tokens; the host owns slot geometry. */
+#cabBody{display:flex;flex-direction:column;min-width:0;gap:var(--ap-space-8,8px)}
+#cabInfo{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.cab-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--ap-space-8,8px);margin:0}
+.cab-grid>div{border-radius:var(--ap-r-well,8px);background:var(--ap-well,#1d1832);padding:10px 12px;box-shadow:inset 0 0 0 1px var(--ap-edge,#302a49),inset 0 1px 0 #ffffff0a}
+.cab-grid span{font-size:10px;color:var(--mute,#a7a2c4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cab-grid b{font:700 18px 'Arial Narrow',Arial,sans-serif;font-variant-numeric:tabular-nums;line-height:1.25;color:var(--ink,#f5f3ff)}
+.cab-grid>div:first-child b{color:var(--teal,#2be7df)}
+.cab-row{margin:0;min-width:0;flex-wrap:nowrap;gap:8px;margin-top:auto}
+.cab-row .btn{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:32px;border-radius:var(--ap-r-well,8px)}
+.cab-row a{margin-left:auto;text-decoration:none}.cab-row input{min-width:60px;max-width:100%;flex:0 1 90px;min-height:32px}
+.cab-note{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute,#a7a2c4);font-size:12px;line-height:1.5;margin:0}
+.cab-code{font-size:18px;white-space:nowrap}.cab-swap:focus-visible,#cabBody :focus-visible{outline:2px solid var(--teal,#2be7df);outline-offset:2px}
+@media(max-width:1600px){.cab-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cab-grid b{font-size:16px}}
+@media(prefers-reduced-motion:reduce){#cabBody *{animation:none!important;transition:none!important}}
+
+.cab-section{font:700 10px 'Arial Narrow',Arial,sans-serif;letter-spacing:.16em;color:var(--teal,#2be7df);margin-top:6px}
+.cab-status{display:flex;align-items:center;gap:12px;min-width:0;padding:10px 12px;background:var(--ap-well,#1d1832);border-radius:8px;box-shadow:inset 0 0 0 1px var(--ap-edge,#302a49);font:700 11px 'Arial Narrow',Arial,sans-serif;letter-spacing:.1em}
+.cab-status b{color:var(--teal,#2be7df)}.cab-status span:last-child{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute,#a7a2c4)}
+.cab-ledger{border-radius:8px;padding:0 12px;background:var(--ap-well,#1d1832);box-shadow:inset 0 0 0 1px var(--ap-edge,#302a49)}
+.cab-ledger>div{display:flex;gap:12px;align-items:center;min-height:36px;border-bottom:1px solid #ffffff09;font:700 12px 'Arial Narrow',Arial,sans-serif;min-width:0}.cab-ledger>div:last-child{border:0}
+.cab-ledger b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cab-ledger span{min-width:0;max-width:25%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute,#a7a2c4)}.cab-ledger strong{color:var(--amber,#f6c75f);font-variant-numeric:tabular-nums}
+.cab-equipment{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.cab-equipment>div{min-width:0;padding:8px 10px;border-radius:8px;background:var(--ap-well,#1d1832);box-shadow:inset 0 0 0 1px var(--ap-edge,#302a49)}
+.cab-equipment span,.cab-equipment b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 10px 'Arial Narrow',Arial,sans-serif;letter-spacing:.1em;color:var(--mute,#a7a2c4)}.cab-equipment b{font-size:16px;color:var(--ink,#f5f3ff);margin-top:4px}
+
+/* Approved airline identity; host slot geometry and control semantics are retained. */
+#pCab{--teal:#00A9AD;--ink:#FAFBFC;--mute:#C6CBD2;--dim:#C6CBD2;--ap-well:#10192F;--ap-edge:#344359;background:linear-gradient(135deg,#162238,#10192F)}
+#cabBody .cab-brand{display:flex;align-items:center;gap:14px;padding:4px 0 10px;border-bottom:1px solid #344359;min-width:0}
+.cab-brand img{display:block;width:90px;height:60px;object-fit:contain;flex-shrink:0}.cab-brand>div{min-width:0}.cab-brand b{display:block;font:700 18px Arial,sans-serif;color:#FAFBFC;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cab-brand span{display:block;font:700 10px Arial,sans-serif;letter-spacing:.14em;color:#C6CBD2;margin-top:6px}
+#cabBody .cab-grid b,#cabBody .cab-equipment b{font-family:Arial,sans-serif}#cabBody .cab-grid b{font-size:15px}#cabBody .cab-grid>div:first-child b,#cabBody .cab-status b{color:#FAFBFC}
+#cabBody .cab-row .btn{background:#00A9AD1f;box-shadow:inset 0 0 0 1px #00A9AD80;color:#FAFBFC}#cabBody .cab-row .btn.ghost{background:#202e44;color:#C6CBD2;box-shadow:inset 0 0 0 1px #344359}

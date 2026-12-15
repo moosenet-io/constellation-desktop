@@ -1,4 +1,4 @@
-# Peter approved 2026-12-06 00:44 PT: "approved to build the fan app and swap over".
+# operator approved 2026-12-06 00:44 PT: "approved to build the fan app and swap over".
 # ELEVATED. Retires Argus fan control (stop + disable autostart, nothing uninstalled), installs + starts the MooseNetFan service.
 # Undo: B:\MooseNet\fan\scripts\restore-argus.ps1
 $ErrorActionPreference = 'Continue'

@@ -5,7 +5,7 @@
 [flightsim]
 trigger = FlightSimulator.exe, FlightSimulator2024.exe
 start = C:\Program Files\Navigraph\Simlink\NavigraphSimlink.exe
-start = C:\Users\operator\AppData\Local\Programs\SimBrief Downloader\SimBrief Downloader.exe
+start = %USERPROFILE%\AppData\Local\Programs\SimBrief Downloader\SimBrief Downloader.exe
 start = C:\Program Files\Logitech\Flight Rudder Pedals\RudderPedals_Profiler.exe
 stop_after = 1
 grace = 60

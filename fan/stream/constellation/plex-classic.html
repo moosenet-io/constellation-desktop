@@ -1,0 +1,215 @@
+<!doctype html><script src="aperture-idle.js"></script><meta charset=utf-8><title>MooseNet Plex</title>
+<!-- Plex ⇄ Muse stack (2026-12-10): one widget slot, two pages (Octopi-style). PLEX|MUSE switch in each header, horizontal drag/swipe or wheel to change page; slides 350 ms; remembers the page.
+     Plex = Tautulli via sections.plex; Muse = Muse DB via sections.muse; posters via top-level art (rk… Plex, mu…/md… Muse). -->
+<style>
+:root{--glass:rgba(22,19,48,.8);--ink:#f5f3ff;--mute:#cdc5de;--dim:#cdc5de;--teal:#2be7df;--vio:#934bff;--pink:#f06acf;--amb:#f6c75f;--red:#ff5a6a;--grn:#37e08a;--plex:#e5a00d;--muse:#2be7df}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#0b0a1a;color:var(--ink);font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
+body{background:#0b0a1a}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden}
+#track{position:absolute;left:0;top:0;height:100%;width:300%;display:flex;transition:transform .35s cubic-bezier(.22,.8,.28,1);will-change:transform}
+.page{position:relative;width:33.3333%;height:100%;padding:8px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 236px 1fr auto;gap:8px;flex:none}
+#plexPage{background:radial-gradient(900px 500px at 80% 0%,rgba(229,160,13,.14) 0%,#0b0a1a 60%)}
+#musePage{background:radial-gradient(900px 500px at 80% 0%,rgba(43,231,223,.12) 0%,#0b0a1a 60%)}
+#musePage h3{color:var(--muse)}
+#wherePage{background:radial-gradient(900px 500px at 50% 0%,rgba(147,75,255,.14) 0%,#0b0a1a 60%)}#wherePage h3{color:#c9a7ff}
+.seg b.on[data-p="2"]{background:#b48cff}
+@keyframes ping{0%{r:4;opacity:.9}100%{r:16;opacity:0}}.ping{animation:ping 1.6s ease-out infinite}
+.seg{display:inline-flex;border-radius:8px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);overflow:hidden;flex:none}
+.seg b{font:800 9px "Segoe UI";letter-spacing:.16em;padding:3px 8px;color:var(--dim);cursor:pointer;transition:background .2s,color .2s}
+.seg b.on{color:#0b0a1a}.seg b.on[data-p="0"]{background:var(--plex)}.seg b.on[data-p="1"]{background:var(--muse)}
+.seg b:not(.on):hover{color:var(--ink)}
+.page .card,.page .card *{white-space:nowrap}
+.hd{display:flex;align-items:center;gap:8px;min-width:0}
+.badge{position:absolute;left:2px;top:2px;font:800 6.5px "Segoe UI";letter-spacing:.08em;padding:1px 3px;border-radius:3px;background:rgba(11,10,26,.85);color:var(--grn)}
+.card>*{flex-shrink:0}.card{position:relative;border-radius:14px;background:var(--glass);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);padding:9px 11px;overflow:hidden;display:flex;flex-direction:column;gap:5px;min-width:0;min-height:0}
+h3{font:800 10.5px "Segoe UI";letter-spacing:.2em;color:var(--plex);display:flex;justify-content:space-between;align-items:center;gap:8px;white-space:nowrap}
+h3 small{color:var(--mute);letter-spacing:.04em;font-weight:600;font-size:9.5px;overflow:hidden;text-overflow:ellipsis}
+h4{font:700 8.5px "Segoe UI";letter-spacing:.16em;color:var(--dim);text-transform:uppercase;display:flex;justify-content:space-between;white-space:nowrap}
+h4 b{color:var(--mute);letter-spacing:.04em;text-transform:none}
+.row{display:flex;gap:8px;align-items:center}.col{display:flex;flex-direction:column;gap:3px;min-width:0}
+.kv{display:flex;justify-content:space-between;gap:6px;font:600 9.5px "Segoe UI";color:var(--mute);white-space:nowrap}.kv b{color:var(--ink)}
+.bar{height:5px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden;flex:1}.bar i{display:block;height:100%;border-radius:3px;transition:width 1s}
+.tiny{font:600 8px "Segoe UI";color:var(--dim)}
+.big{font:800 22px "Segoe UI";line-height:1}
+.chip{font:700 8px "Segoe UI";letter-spacing:.08em;padding:2px 5px;border-radius:6px;background:rgba(255,255,255,.07);color:#d9d4f0;white-space:nowrap}
+.poster{width:44px;height:66px;border-radius:5px;object-fit:cover;background:linear-gradient(160deg,#2a2740,#14121e);box-shadow:0 2px 8px rgba(0,0,0,.5);flex:none}
+.poster.sm{width:22px;height:33px;border-radius:3px}
+.sess{display:flex;gap:8px;padding:6px;border-radius:10px;background:rgba(255,255,255,.03)}
+.nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pulse{animation:pulse 2s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}
+.eq i{display:inline-block;width:3px;margin-right:1px;background:var(--plex);animation:eq 1s ease-in-out infinite;vertical-align:bottom}
+@keyframes eq{0%,100%{height:3px}50%{height:11px}}
+svg text{font-family:"Segoe UI"}
+</style>
+<div id=stage><div id=track><div id=plexPage class=page></div><div id=musePage class=page></div><div id=wherePage class=page></div></div></div>
+<link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="plex-classic"></script>
+<script src="aperture-ui.js"></script><script src="smooth.js"></script>
+<script src="map.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),Q=new URLSearchParams(location.search),SAMPLE=Q.get('sample')==='1',W=820,HH=700;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=(v,d=0)=>v==null||isNaN(+v)?'–':(+v).toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d});
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+let D={sections:{}},ART={};const H={};
+function hist(k,v,n=60){if(v==null||isNaN(+v))return H[k]||[];const a=H[k]||(H[k]=[]);a.push(+v);while(a.length>n)a.shift();return a}
+const img=(k,cls)=>k&&ART[k]?`<img class="poster ${cls||''}" src="${ART[k]}" alt="">`:`<div class="poster ${cls||''}"></div>`;
+const mbps=k=>k>=1000?num(k/1000,1)+' Mb/s':num(k)+' kb/s';
+const COL={TV:'#2be7df',Movies:'#f06acf',Music:'#f6c75f','Live TV':'#934bff','Direct-Play':'#37e08a','Direct-Stream':'#2be7df',Transcode:'#ff5a6a'};
+function stacked(days,series,w,h){if(!days||!days.length)return`<svg width=${w} height=${h}></svg>`;const n=days.length,bw=w/n,tot=days.map((_,i)=>series.reduce((a,s)=>a+((s.data||[])[i]||0),0)),mx=Math.max(1,...tot);
+ let s='';days.forEach((d,i)=>{let y=h-12;series.forEach(sr=>{const v=(sr.data||[])[i]||0,bh=v/mx*(h-14);if(bh>0){s+=`<rect x="${(i*bw+1).toFixed(1)}" y="${(y-bh).toFixed(1)}" width="${(bw-2).toFixed(1)}" height="${bh.toFixed(1)}" fill="${COL[sr.name]||'#934bff'}" opacity=".85"><title>${esc(d)} ${esc(sr.name)} ${v}</title></rect>`;y-=bh}})});
+ [0,Math.floor(n/2),n-1].forEach((i,j)=>s+=`<text x="${(j===0?0:j===2?w:i*bw+bw/2).toFixed(1)}" y="${h-2}" text-anchor=${['start','middle','end'][j]} fill="#cdc5de" font-size=7>${esc(days[i])}</text>`);return`<svg width=${w} height=${h}>${s}</svg>`}
+function clock(hours,r,col='229,160,13'){const mx=Math.max(1,...hours);let s=`<circle cx=${r} cy=${r} r=${r-14} fill=none stroke="rgba(255,255,255,.06)"/>`;
+ hours.forEach((v,i)=>{const a=(i/24)*Math.PI*2-Math.PI/2,l=(r-22)*(.15+.85*v/mx),x1=r+12*Math.cos(a),y1=r+12*Math.sin(a),x2=r+(12+l)*Math.cos(a),y2=r+(12+l)*Math.sin(a);s+=`<line x1=${x1} y1=${y1} x2=${x2} y2=${y2} stroke="${v===mx?`rgb(${col})`:`rgba(${col},.55)`}" stroke-width=4 stroke-linecap=round><title>${i}:00 ${v}</title></line>`});
+ [0,6,12,18].forEach(i=>{const a=(i/24)*Math.PI*2-Math.PI/2;s+=`<text x=${r+(r-6)*Math.cos(a)} y=${r+(r-6)*Math.sin(a)+3} text-anchor=middle fill="#cdc5de" font-size=7 font-weight=700>${i}</text>`});
+ const pk=hours.indexOf(mx);return`<svg width=${r*2} height=${r*2}>${s}<text x=${r} y=${r+3} text-anchor=middle fill="#fff" font-size=9 font-weight=800>${pk}:00</text></svg>`}
+// operator 19:20 PT: ?src=jellyfin renders the second media server with the same page (feed section has the same shape as sections.plex)
+const SRC=Q.get('src')==='jellyfin'?'jellyfin':'plex',SRCN=SRC==='plex'?'Tautulli':'Jellyfin';if(SRC==='jellyfin')document.documentElement.style.setProperty('--plex','#aa5cc3');
+function plexHtml(){const p=(D.sections||{})[SRC];if(!p||p.missing)return`<div class=card style="grid-column:1/3"><h3><span class=hd>${seg(0)}<span>${SRC.toUpperCase()}</span></span><small>${p&&p.missing?esc(p.missing):'awaiting '+SRCN+' feed'}</small></h3><div class=tiny style="font-size:10px;margin-top:6px">${SRC==='jellyfin'?'Jellyfin stats arrive with the jellyfin feed section (requested from the feed builder 03:30Z); this page fills in automatically.':''}</div></div>`;
+ const a=p.activity||{},st=p.stats_30d||{},libs=p.libraries||[],srv=p.server||{};hist('bw',(a.kbps||0)/1000);hist('ns',a.streams||0);
+ const tot=(a.lan_kbps||0)+(a.wan_kbps||0)||1;
+ const sess=(a.sessions||[]).map(x=>`<div class=sess>${img(x.art)}<div class=col style="flex:1;gap:2px"><div class=row style="gap:6px"><b class=nm style="font:700 11px Segoe UI;flex:1">${esc(x.title)}</b>${x.state==='paused'?'<span class=chip>PAUSED</span>':'<span class=eq><i></i><i style="animation-delay:.2s"></i><i style="animation-delay:.4s"></i></span>'}</div>
+  <div class=tiny style="color:#cdc5de">${esc(x.user)} · ${esc(x.player)} · ${esc(x.platform)} ${x.lan?'· LAN':'· WAN'}</div>
+  <div class=row style="gap:5px"><div class=bar style="height:6px"><i style="width:${x.pct}%;background:linear-gradient(90deg,#e5a00d,#f6c75f)"></i></div><span class=tiny>${x.pct}% · ${x.remain_min}m left</span></div>
+  <div class=row style="gap:4px;flex-wrap:wrap"><span class=chip style="color:${x.decision==='transcode'?'#ff8a96':'#37e08a'}">${esc(String(x.decision||'').toUpperCase())}${x.hw?' · HW':''}</span><span class=chip>${esc(x.res||x.quality)}</span><span class=chip>${esc(x.codec)}</span><span class=chip>V ${esc(x.video)} · A ${esc(x.audio)}</span><span class=chip>${mbps(x.kbps)}</span>${x.speed?`<span class=chip>${esc(x.speed)}x</span>`:''}</div></div></div>`).join('');
+ const lw=(st.last_watched||[])[0];
+ const libTiles=libs.map(l=>`<div class=col style="padding:3px 6px;border-radius:8px;background:rgba(255,255,255,.03);gap:0"><span class="tiny nm">${esc(l.name)}</span><b style="font:800 13px Segoe UI">${num(l.count)}</b><span class="tiny nm">${l.type==='show'?num(l.parents)+' seasons · '+num(l.children)+' eps':l.type==='artist'?num(l.parents)+' albums · '+num(l.children)+' tracks':'titles'}</span></div>`).join('');
+ const topList=(rows,unit)=>(rows||[]).slice(0,3).map((r,i)=>`<div class=row style="gap:6px">${img(r.art,'sm')}<div class=col style="flex:1;gap:1px"><span class=nm style="font:700 9.5px Segoe UI">${i+1}. ${esc(r.name)}</span><div class=row style="gap:4px"><div class=bar><i style="width:${clamp(r.plays/Math.max(1,(rows[0]||{}).plays))*100}%;background:#e5a00d"></i></div><span class=tiny>${r.plays} ${unit}</span></div></div></div>`).join('')||'<div class=tiny>nothing in 30 days</div>';
+ const barRows=(rows,col)=>(rows||[]).slice(0,4).map(r=>`<div class=row style="gap:5px"><span class="tiny nm" style="width:70px;color:#d9d4f0">${esc(r.name)}</span><div class=bar><i style="width:${clamp(r.plays/Math.max(1,(rows[0]||{}).plays))*100}%;background:${col}"></i></div><span class=tiny style="width:46px;text-align:right">${r.plays} · ${num(r.hours,0)}h</span></div>`).join('');
+ const dow=p.plays_by_dow||{},dmx=Math.max(1,...(dow.data||[1]));
+ const ps=p.platform_streams||{};
+ const html=`
+ <div class=card style="grid-column:1/3"><h3><span class=hd>${seg(0)}<span class=nm>${esc(srv.name||'PLEX')}</span></span><small>v${esc(srv.version||'')}${srv.plexpass?' · Plex Pass':''} · '+SRCN+' · ${p.ts?ago(Math.max(0,(Date.now()-new Date(p.ts))/1000))+' ago':''}</small></h3>
+  <div class=row style="gap:14px">
+   <div class=col><span class=big style="color:${a.streams?'#e5a00d':'#fff'}">${a.streams||0}</span><span class=tiny>STREAMS NOW</span></div>
+   <div class=col><span class=big>${a.direct_play||0}<span class=tiny> DP</span> ${a.direct_stream||0}<span class=tiny> DS</span> <span style="color:${a.transcode?'#ff5a6a':'#fff'}">${a.transcode||0}</span><span class=tiny> TC</span></span><span class=tiny>DECISIONS</span></div>
+   <div class=col style="flex:1"><div class=kv><span>bandwidth</span><b>${mbps(a.kbps||0)}</b></div><div class=row style="height:7px;gap:1px;border-radius:4px;overflow:hidden;align-items:stretch"><div style="flex:${a.lan_kbps||0};background:#2be7df"></div><div style="flex:${a.wan_kbps||0};background:#f06acf"></div>${a.kbps?'':'<div style="flex:1;background:rgba(255,255,255,.07)"></div>'}</div><span class=tiny>LAN ${mbps(a.lan_kbps||0)} · WAN ${mbps(a.wan_kbps||0)}</span></div>
+   <div class=col><span class=big>${num(p.users)}</span><span class=tiny>USERS</span></div><div class=col><span class=big>${num((p.history||{}).plays)}</span><span class=tiny>PLAYS ALL TIME</span></div><div class=col><span style="font:800 12px Segoe UI">${esc((p.history||{}).watch_time)}</span><span class=tiny>WATCHED</span></div></div></div>
+ <div class=card style="grid-column:1/2"><h3><span><img src="kit/emblems/64/emblem-now-playing.png" alt="" style="width:16px;height:16px;vertical-align:-3px;margin-right:6px">NOW PLAYING</span><small>${(a.sessions||[]).length} session${(a.sessions||[]).length===1?'':'s'}</small></h3><div class=col style="gap:5px;overflow:hidden">${sess||`<div class=tiny>NOTHING PLAYING RIGHT NOW · RECENTLY WATCHED</div>${[...new Set((st.last_watched||[]).map(r=>r.name))].slice(0,5).map(n=>`<div class=row style="gap:6px;opacity:.85"><span class=dot style="width:6px;height:6px;border-radius:50%;background:#e5a00d;display:inline-block"></span><span class=nm style="font:600 10px Segoe UI">${esc(n)}</span></div>`).join('')}
+  <h4 style="margin-top:6px">most concurrent · 30 d</h4>${(st.most_concurrent||[]).map(r=>`<div class=kv><span>${esc(r.name)}</span><b>${r.plays}</b></div>`).join('')}
+    <h4 style="margin-top:6px">stream type by platform</h4>${(ps.platforms||[]).slice(0,3).map((pl,i)=>{const t=(ps.series||[]).reduce((a,s)=>a+((s.data||[])[i]||0),0)||1;return`<div class=row style="gap:5px"><span class="tiny nm" style="width:62px">${esc(pl)}</span><div class=row style="flex:1;height:6px;gap:1px;border-radius:3px;overflow:hidden;align-items:stretch">${(ps.series||[]).map(s=>`<div style="flex:${(s.data||[])[i]||0};background:${COL[s.name]||'#934bff'}" title="${esc(s.name)} ${(s.data||[])[i]||0}"></div>`).join('')}</div><span class=tiny style="width:18px;text-align:right">${t}</span></div>`}).join('')}`}</div></div>
+ <div class=card style="grid-column:2/3"><h3><span><img src="kit/emblems/64/emblem-media-library.png" alt="" style="width:16px;height:16px;vertical-align:-3px;margin-right:6px">LIBRARIES</span><small>${libs.length} sections</small></h3><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px">${libTiles}</div></div>
+ <div class=card style="grid-column:1/2"><h4>plays · 30 days <b>${(p.plays_30d&&p.plays_30d.series||[]).filter(s=>s.name!=='Total').map(s=>`<span style="color:${COL[s.name]||'#934bff'}">${esc(s.name)}</span>`).join(' · ')}</b></h4>${stacked((p.plays_30d||{}).days,((p.plays_30d||{}).series||[]).filter(s=>s.name!=='Total'),372,48)}
+  <div class=row style="align-items:flex-start;gap:10px"><div class=col><h4>by hour</h4>${clock(p.plays_by_hour||Array(24).fill(0),44)}</div>
+   <div class=col style="flex:1"><h4>by weekday</h4>${(dow.days||[]).map((d,i)=>`<div class=row style="gap:5px;line-height:1"><span class=tiny style="width:22px">${esc(d)}</span><div class=bar><i style="width:${(dow.data[i]||0)/dmx*100}%;background:#e5a00d"></i></div><span class=tiny style="width:18px;text-align:right">${dow.data[i]||0}</span></div>`).join('')}</div></div></div>
+ <div class=card style="grid-column:2/3"><div class=row style="align-items:flex-start;gap:10px;min-height:0">
+  <div class=col style="flex:1;gap:4px"><h4>top movies · 30 d</h4>${topList(st.top_movies,'plays')}</div><div class=col style="flex:1;gap:4px"><h4>top shows · 30 d</h4>${topList(st.top_tv,'plays')}</div></div>
+  <div class=row style="align-items:flex-start;gap:10px"><div class=col style="flex:1"><h4>top users</h4>${barRows(st.top_users,'#2be7df')}</div><div class=col style="flex:1"><h4>top platforms</h4>${barRows(st.top_platforms,'#f06acf')}</div></div></div>
+ <div class=card style="grid-column:1/3"><h4>recently added <b>${(p.recent||[]).length} newest</b></h4><div class=row style="gap:8px;overflow:hidden">${(p.recent||[]).slice(0,10).map(r=>`<div class=col style="width:66px;flex:none;gap:2px">${img(r.art)}<span class="nm" style="font:700 8.5px Segoe UI;width:66px">${esc(r.title)}</span><span class="tiny nm" style="width:66px">${esc(r.sub)}</span></div>`).join('')}</div></div>`;
+ return html}
+
+// operator 19:20 PT: SEERR page, same card language: requests (posters), downloads in flight, upcoming / missing, indexers + health. Source: sections.acquisition.
+function seerrHtml(){const A=(D.sections||{}).acquisition;
+ if(!A)return`<div class=card style="grid-column:1/3"><h3><span class=hd><span style="color:#b48cff">SEERR · REQUESTS &amp; ACQUISITION</span></span><small>awaiting acquisition feed</small></h3><div class=tiny style="font-size:10px;margin-top:6px">Requests, Sonarr/Radarr queue, qBittorrent, upcoming, missing and Prowlarr health arrive with the acquisition feed section (requested from the feed builder 03:30Z). This page fills in automatically.</div></div>`;
+ const sr=A.seerr||{},c=sr.counts||{},q=A.queue||[],cl=A.client||{},up=A.upcoming||[],wn=A.wanted||{},ix=A.indexers||{},hl=A.health||[];
+ const stat=(v,l,col)=>`<div class=col style="gap:2px"><span class=big style="color:${v?col||'var(--ink)':'var(--dim)'}">${v==null?'–':num(v)}</span><span class=tiny style="letter-spacing:.12em">${l}</span></div>`;
+ const stc={pending:'#f6c75f',approved:'#2be7df',processing:'#934bff',available:'#37e08a',declined:'#ff5a6a'};
+ const reqs=(sr.requests||[]).slice(0,7).map(r=>`<div class=row style="gap:7px">${img(r.art,'sm')}<div class=col style="flex:1;gap:1px"><b class=nm style="font:700 10.5px Segoe UI">${esc(r.title)}${r.year?' <span class=tiny>'+esc(r.year)+'</span>':''}</b><span class=tiny>${esc(r.requested_by||'')}${r.age_s!=null?' · '+ago(r.age_s)+' ago':''}</span></div><span class=chip style="color:${stc[r.status]||'#d9d4f0'}">${esc((r.status||'').toUpperCase())}</span></div>`).join('')||`<div class=tiny style="font-size:10px">no requests</div>`;
+ const dls=q.slice(0,6).map(x=>`<div class=row style="gap:7px">${img(x.art,'sm')}<div class=col style="flex:1;gap:2px"><div class=row><b class=nm style="font:700 10.5px Segoe UI;flex:1">${esc(x.title)}</b><span class=tiny>${x.eta_s!=null?ago(x.eta_s):esc(x.status||'')}</span></div><div class=row style="gap:6px"><div class=bar><i style="width:${clamp((x.progress_pct||0)/100)*100}%;background:${x.app==='radarr'?'#f6c75f':'#2be7df'}"></i></div><span class=tiny>${num(x.progress_pct||0)}%</span></div><span class=tiny>${esc(x.sub||'')}${x.size_gb!=null?' · '+num(x.size_gb,1)+' GB':''} · ${esc(x.app||'')}</span></div></div>`).join('')||`<div class=tiny style="font-size:10px">nothing downloading</div>`;
+ const day=t=>new Date(t*1e3).toLocaleDateString([],{weekday:'short'})+' '+new Date(t*1e3).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+ const ups=up.slice(0,7).map(u=>`<div class=kv><span class=nm style="flex:1">${u.has_file?'<span style="color:var(--grn)">✓ </span>':''}${esc(u.title)}${u.sub?' <span class=tiny>'+esc(u.sub)+'</span>':''}</span><b>${day(u.air_ts)}</b></div>`).join('')||`<div class=tiny style="font-size:10px">nothing in the next 7 days</div>`;
+ const strip=(sr.requests||[]).filter(r=>r.art).slice(0,10).map(r=>`<div class=col style="gap:2px;width:64px">${img(r.art).replace('class="poster ','class="poster " style="width:64px;height:96px" data-x="')}<b class=nm style="font:700 9.5px Segoe UI">${esc(r.title)}</b><span class=tiny>${esc(r.status||'')}</span></div>`).join('');
+ return`<div class=card style="grid-column:1/3"><h3><span class=hd><span style="color:#b48cff">SEERR · REQUESTS &amp; ACQUISITION</span></span><small>${esc(sr.state||'')} · Sonarr · Radarr · ${esc(cl.name||'client')} · Prowlarr</small></h3>
+  <div class=row style="justify-content:space-between">${stat(c.pending,'PENDING','#f6c75f')}${stat(c.approved,'APPROVED','#2be7df')}${stat(c.processing,'PROCESSING','#934bff')}${stat(c.available,'AVAILABLE','#37e08a')}${stat(q.length,'DOWNLOADING','#2be7df')}
+  <div class=col style="gap:2px"><span class=big style="font-size:16px">↓ ${cl.down_kbps!=null?mbps(cl.down_kbps):'–'}</span><span class=tiny>↑ ${cl.up_kbps!=null?mbps(cl.up_kbps):'–'} · ${num(cl.active)} active${cl.stalled?' · '+cl.stalled+' stalled':''}</span></div>${stat(wn.episodes_missing!=null||wn.movies_missing!=null?(wn.episodes_missing||0)+(wn.movies_missing||0):null,'MISSING','#ff5a6a')}</div></div>
+ <div class=card style="grid-column:1"><h3 style="color:#b48cff">REQUESTS<small>latest ${Math.min(7,(sr.requests||[]).length)}</small></h3>${reqs}</div>
+ <div class=card style="grid-column:2"><h3 style="color:#2be7df">DOWNLOADS<small>${q.length} in queue</small></h3>${dls}</div>
+ <div class=card style="grid-column:1"><h3 style="color:#f6c75f">UPCOMING<small>next 7 days</small></h3>${ups}</div>
+ <div class=card style="grid-column:2"><h3 style="color:#37e08a">LIBRARY HEALTH<small>wanted · indexers · warnings</small></h3>
+  <div class=kv><span>episodes missing</span><b>${num(wn.episodes_missing)}</b></div><div class=kv><span>movies missing</span><b>${num(wn.movies_missing)}</b></div><div class=kv><span>cutoff unmet</span><b>${num(wn.cutoff_unmet)}</b></div>
+  <h4 style="margin-top:4px">INDEXERS <b>${num(ix.enabled)} / ${num(ix.total)} enabled</b></h4>${(ix.failing||[]).slice(0,3).map(f=>`<div class=kv><span style="color:var(--red)">${esc(f.name)}</span><b class=nm style="max-width:60%">${esc(f.reason||'failing')}</b></div>`).join('')||'<div class=tiny>all indexers healthy</div>'}
+  <h4 style="margin-top:4px">WARNINGS <b>${hl.length}</b></h4>${hl.slice(0,4).map(h=>`<div class=kv><span style="color:${h.level==='error'?'var(--red)':'var(--amb)'}">${esc(h.app)}</span><b class=nm style="max-width:75%">${esc(h.message)}</b></div>`).join('')||'<div class=tiny>no warnings</div>'}</div>
+ <div class=card style="grid-column:1/3"><h3 style="color:#b48cff">REQUESTED<small>newest first</small></h3><div class=row style="gap:10px;align-items:flex-start">${strip||'<span class=tiny>no requests with posters yet</span>'}</div></div>`}
+function seg(i){return`<span class=seg title="switch page (or drag sideways)">${['PLEX','MUSE','WHERE'].map((n,k)=>`<b data-p="${k}" class="${k===i?'on':''}">${n}</b>`).join('')}</span>`}
+const ago=s=>s==null?'–':s<90?Math.round(s)+' s':s<5400?Math.round(s/60)+' min':s<172800?Math.round(s/3600)+' h':Math.round(s/86400)+' d';
+const RESCOL={'4K':'#934bff','1080p':'#2be7df','720p':'#37e08a',SD:'#f6c75f',unknown:'#cdc5de'};
+const CODCOL=['#2be7df','#934bff','#f06acf','#f6c75f','#37e08a'];
+function museHtml(){const m=(D.sections||{}).muse;
+ if(!m||!m.library)return`<div class=card style="grid-column:1/3"><h3><span class=hd>${seg(1)}<span>MUSE</span></span><small>awaiting Muse feed</small></h3></div>`;
+ const L=m.library||{},P=m.pipeline||{},F=m.foundry||{},PS=m.plays_sum||{},pl=m.plays||{},age=m.ts?Math.max(0,Math.round((Date.now()-new Date(m.ts))/1000)):null;
+ const fin=PS.n?Math.round((PS.finished||0)/PS.n*100):null;
+ const resT=(m.res||[]).reduce((a,r)=>a+r.n,0)||1,codT=(m.codecs||[]).reduce((a,r)=>a+r.n,0)||1;
+ const prT=(L.files||0)||1;
+ const fst={};(F.states||[]).forEach(x=>fst[x.name]=x.n);const fjobs=Object.values(fst).reduce((a,b)=>a+b,0);
+ const tile=(r,w,brief)=>`<div class=col style="width:${w}px;flex:none;gap:2px;position:relative" title="${esc(r.title)}${r.year?' ('+r.year+')':''}${r.in_lib?' · in your library':''}">${img(r.art)}${r.in_lib?'<span class=badge>IN LIB</span>':''}<span class=nm style="font:700 8.5px Segoe UI;width:${w}px">${esc(r.title)}</span><span class="tiny nm" style="width:${w}px;${brief?'display:none':''}">${r.year||''} · ${esc(r.kind||'')}${r.age_s!=null?' · '+ago(r.age_s)+' ago':''}</span></div>`;
+ const pdays=(pl.days||[]),fser=[{name:'finished',data:pl.finished||[]},{name:'other',data:(pl.data||[]).map((v,i)=>Math.max(0,v-((pl.finished||[])[i]||0)))}];
+ COL.finished='#2be7df';COL.other='#934bff';
+ return `
+ <div class=card style="grid-column:1/3"><h3><span class=hd>${seg(1)}<span class=nm>MUSE · LIBRARY BRAIN</span></span><small>muse db · ${age==null?'':ago(age)+' ago'}</small></h3>
+  <div class=row style="gap:14px">
+   <div class=col><span class=big style="color:#2be7df">${num(L.movies)}</span><span class=tiny>MOVIES</span></div>
+   <div class=col><span class=big>${num(L.shows)}</span><span class=tiny>SHOWS · ${num(L.episodes)} EPS</span></div>
+   <div class=col><span class=big>${num(L.tb,1)}<span class=tiny> TB</span></span><span class=tiny>${num(L.files)} FILES</span></div>
+   <div class=col style="flex:1"><div class=kv><span>probed</span><b>${num((L.probed||0)/prT*100,0)}%</b></div><div class=row style="height:7px;gap:1px;border-radius:4px;overflow:hidden;align-items:stretch"><div title="probed ${num(L.probed)}" style="flex:${L.probed||0};background:#2be7df"></div><div title="not probed yet ${num(L.unprobed)}" style="flex:${L.unprobed||0};background:rgba(255,255,255,.12)"></div><div title="probe failed ${num(L.probe_failed)}" style="flex:${Math.max(L.probe_failed||0,(L.files||0)/400)};background:#ff5a6a"></div></div><span class=tiny>${num(L.unprobed)} waiting · ${num(L.probe_failed)} failed</span></div>
+   <div class=col><span class=big>${num(PS.n)}</span><span class=tiny>PLAYS · 30 D</span></div>
+   <div class=col><span class=big>${fin==null?'–':fin+'%'}</span><span class=tiny>FINISHED</span></div>
+   <div class=col><span class=big>${num(m.airings_today)}</span><span class=tiny>AIRING TODAY</span></div></div></div>
+ <div class=card style="grid-column:1/2"><h3><span>PIPELINE</span><small>${fjobs?fjobs+' foundry jobs':'foundry idle'}</small></h3>
+  <div class=row style="gap:10px">${[['INTAKE',P.intake,'downloads in the queue'],['REQUESTS',P.requests,'open media requests'],['ENCODING',P.transcode,'Foundry jobs running'],['STUCK',P.failed,'Foundry jobs failed or waiting for a human'],['DVR',m.dvr_upcoming,'recordings scheduled']].map(([k,v,t])=>`<div class=col title="${t}" style="flex:1;padding:4px 6px;border-radius:8px;background:rgba(255,255,255,.03);gap:0"><b style="font:800 15px Segoe UI;color:${k==='STUCK'&&v?'#ff5a6a':v?'#2be7df':'#f5f3ff'}">${num(v)}</b><span class="tiny nm">${k}</span></div>`).join('')}</div>
+  <h4 style="margin-top:4px">foundry · 30 d <b>${num(F.done_30d)} jobs · ${F.done_30d?num((F.ok_30d||0)/F.done_30d*100)+'% ok':'none yet'} · ${num(F.saved_gb,1)} GB saved</b></h4>
+  <div class=row style="height:6px;gap:1px;border-radius:3px;overflow:hidden;align-items:stretch">${fjobs?Object.entries(fst).map(([k,v])=>`<div title="${esc(k)} ${v}" style="flex:${v};background:${/fail|human/.test(k)?'#ff5a6a':/run|lease/.test(k)?'#2be7df':/done|ok/.test(k)?'#37e08a':'#934bff'}"></div>`).join(''):'<div style="flex:1;background:rgba(255,255,255,.07)"></div>'}</div>
+  <div class=kv><span>last transform</span><b>${F.last_age_s==null?'never':ago(F.last_age_s)+' ago'}</b></div><div class=kv><span>health findings</span><b style="color:${F.findings?'#f6c75f':'#f5f3ff'}">${num(F.findings)}</b></div>
+  <h4 style="margin-top:4px">discovery feeds <b>${num(m.proactive)} picks queued</b></h4>
+  ${(m.feeds||[]).map(f=>`<div class=kv><span class=nm><span style="display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:5px;background:${f.state==='ok'?(f.age_s>86400?'#f6c75f':'#37e08a'):'#ff5a6a'}"></span>${esc(f.name)}</span><b>${num(f.items)} · ${ago(f.age_s)}</b></div>`).join('')}</div>
+ <div class=card style="grid-column:2/3"><h3><span>LIBRARY</span><small>${num(L.files)} files · ${num(m.accounts)} accounts</small></h3>
+  <h4>resolution</h4><div class=row style="height:9px;gap:1px;border-radius:4px;overflow:hidden;align-items:stretch">${(m.res||[]).map(r=>`<div title="${esc(r.name)} ${num(r.n)}" style="flex:${r.n};background:${RESCOL[r.name]||'#cdc5de'}"></div>`).join('')}</div>
+  <div class=row style="gap:8px">${(m.res||[]).filter(r=>r.name!=='unknown').map(r=>`<span class=tiny><b style="color:${RESCOL[r.name]}">${esc(r.name)}</b> ${num(r.n/resT*100)}%</span>`).join('')}</div>
+  <h4 style="margin-top:4px">video codec</h4>${(m.codecs||[]).map((c,i)=>`<div class=row style="gap:5px"><span class="tiny nm" style="width:62px;color:#d9d4f0">${esc(c.name)}</span><div class=bar><i style="width:${c.n/codT*100}%;background:${CODCOL[i%5]}"></i></div><span class=tiny style="width:52px;text-align:right">${num(c.n)}</span></div>`).join('')}
+  <h4 style="margin-top:4px">movies · shows</h4><div class=row style="height:7px;gap:1px;border-radius:4px;overflow:hidden;align-items:stretch"><div title="movies ${num(L.movies)}" style="flex:${L.movies||0};background:#f06acf"></div><div title="shows ${num(L.shows)}" style="flex:${L.shows||0};background:#2be7df"></div></div><span class=tiny>${num(L.movies)} movies · ${num(L.shows)} shows · ${num(L.episodes)} episodes on disk</span></div>
+ <div class=card style="grid-column:1/2"><h4>plays · 30 days <b><span style="color:#2be7df">finished</span> · <span style="color:#934bff">other</span></b></h4>${stacked(pdays,fser,372,70)}
+  <div class=row style="align-items:flex-start;gap:10px"><div class=col><h4>by hour · 90 d</h4>${clock(m.by_hour||Array(24).fill(0),44,'43,231,223')}</div>
+   <div class=col style="flex:1;gap:4px"><h4>viewing</h4>
+    <div class=kv><span>watched</span><b>${num(PS.hours)} h</b></div><div class=kv><span>finished</span><b>${num(PS.finished)}</b></div><div class=kv><span>abandoned</span><b>${num(PS.abandoned)}</b></div><div class=kv><span>viewers</span><b>${num(PS.accounts)}</b></div>
+    <div class=kv><span>last play logged</span><b style="color:${PS.last_age_s>172800?'#f6c75f':'#f5f3ff'}">${ago(PS.last_age_s)} ago</b></div></div></div></div>
+ <div class=card style="grid-column:2/3"><h4>trending now <b>simkl · not in library unless marked</b></h4>
+  ${['movie','show'].map(k=>`<div class=col style="gap:2px"><span class=chip style="align-self:flex-start">${k==='movie'?'MOVIES':'SHOWS'}</span><div class=row style="gap:8px;overflow:hidden">${(m.trending||[]).filter(r=>r.kind===k).slice(0,4).map(r=>tile(r,84,1)).join('')||'<span class=tiny>no feed</span>'}</div></div>`).join('')}</div>
+ <div class=card style="grid-column:1/3"><h4>recently added <b>newest files</b></h4><div class=row style="gap:8px;overflow:hidden">${(m.recent||[]).slice(0,10).map(r=>tile(r,66)).join('')}</div></div>`}
+// ---------- WHERE: where people watch from (Plex + Muse geo; city level, no IPs or names in the feed) ----------
+function whereHtml(){const pg=((D.sections||{}).plex||{}).geo,mg=((D.sections||{}).muse||{}).geo;
+ if(!pg&&!mg)return`<div class=card style="grid-column:1/3"><h3><span class=hd>${seg(2)}<span>WHERE</span></span><small>awaiting geo feed</small></h3></div>`;
+ const P=[...((pg||{}).places||[]).map(p=>({...p,src:'plex'})),...((mg||{}).places||[]).map(p=>({...p,src:'muse'}))];
+ const live=P.filter(p=>p.live).length,remote=((pg||{}).remote_plays||0)+((mg||{}).remote_plays||0),home=((pg||{}).home_plays||0)+((mg||{}).home_plays||0);
+ const countries=new Set(P.map(p=>p.country)).size,cities=new Set(P.map(p=>p.city+'|'+p.region)).size;
+ // frame the map on the places (min span keeps a sense of geography), equirectangular scaled by cos(mid latitude)
+ const W=788,HM=420;let lo0=-125,lo1=-66,la0=24,la1=50;if(P.length){lo0=Math.min(...P.map(p=>p.lon));lo1=Math.max(...P.map(p=>p.lon));la0=Math.min(...P.map(p=>p.lat));la1=Math.max(...P.map(p=>p.lat))}
+ let cxl=(lo0+lo1)/2,cyl=(la0+la1)/2,sx=Math.max(24,(lo1-lo0)*1.25),sy=Math.max(13,(la1-la0)*1.35);const c=Math.cos(cyl*Math.PI/180);
+ if(sx*c/sy<W/HM)sx=sy*W/HM/c;else sy=sx*c*HM/W;const k=W/(sx*c),L0=cxl-sx/2,T0=cyl+sy/2;
+ const X=lon=>((lon-L0)*c*k).toFixed(1),Y=lat=>((T0-lat)*k).toFixed(1),mx=Math.max(1,...P.map(p=>p.plays));
+ const LBL=[],free=(x,y)=>!LBL.some(q=>Math.abs(q[0]-x)<70&&Math.abs(q[1]-y)<12);
+ const dots=P.slice().sort((a,b)=>b.plays-a.plays).map((p,i)=>{const r=(3+9*Math.sqrt(p.plays/mx)).toFixed(1),col=p.src==='plex'?'#e5a00d':'#2be7df',t=`${p.city}, ${p.region} · ${p.country} · ${p.plays} plays · ${p.viewers} viewer${p.viewers===1?'':'s'}${p.last_age_s!=null?' · last '+ago(p.last_age_s)+' ago':''}${p.live?' · WATCHING NOW':''} (${p.src})`;
+  return`<g><title>${esc(t)}</title>${p.live?`<circle class=ping cx=${X(p.lon)} cy=${Y(p.lat)} r=4 fill=none stroke="${col}" stroke-width=2 />`:''}<circle cx=${X(p.lon)} cy=${Y(p.lat)} r=${r} fill="${col}" fill-opacity=".28" stroke="${col}" stroke-width=1.4 /><circle cx=${X(p.lon)} cy=${Y(p.lat)} r=2 fill="${col}"/>${i<10&&free(+X(p.lon),+Y(p.lat))&&LBL.push([+X(p.lon),+Y(p.lat)])?`<text x=${(+X(p.lon)+(+r)+4).toFixed(1)} y=${(+Y(p.lat)+3).toFixed(1)} fill="#d9d4f0" font-size=10 font-weight=700 paint-order=stroke stroke="#0b0a1a" stroke-width=3>${esc(p.city)}</text>`:''}</g>`}).join('');
+ const top=P.slice().sort((a,b)=>(b.live-a.live)||(b.plays-a.plays)).slice(0,8);
+ return `
+ <div class=card style="grid-column:1/3"><h3><span class=hd>${seg(2)}<span class=nm>WHERE PEOPLE WATCH FROM</span></span><small>last ${(pg||mg).since_days||90} days · city level</small></h3>
+  <div class=row style="gap:16px">
+   <div class=col><span class=big style="color:#c9a7ff">${num(cities)}</span><span class=tiny>PLACES</span></div>
+   <div class=col><span class=big>${num(countries)}</span><span class=tiny>COUNTR${countries===1?'Y':'IES'}</span></div>
+   <div class=col><span class=big style="color:${live?'#37e08a':'#fff'}">${num(live)}</span><span class=tiny>WATCHING NOW</span></div>
+   <div class=col style="flex:1"><div class=kv><span>remote vs home plays</span><b>${num(remote)} · ${num(home)}</b></div><div class=row style="height:7px;gap:1px;border-radius:4px;overflow:hidden;align-items:stretch"><div title="remote ${remote}" style="flex:${remote};background:#b48cff"></div><div title="home (LAN) ${home}" style="flex:${home};background:rgba(255,255,255,.18)"></div></div><span class=tiny><b style="color:#e5a00d">●</b> Plex ${num((pg||{}).remote_plays)} · <b style="color:#2be7df">●</b> Muse ${num((mg||{}).remote_plays)}${mg&&!(mg.places||[]).length?' (no locations recorded yet)':''}</span></div></div></div>
+ <div class=card style="grid-column:1/3;grid-row:2/4;padding:4px"><svg width=100% height=100% viewBox="0 0 ${W} ${HM}" preserveAspectRatio="xMidYMid meet" style="display:block">
+  <g transform="scale(${(c*k).toFixed(4)},${(-k).toFixed(4)}) translate(${(-L0).toFixed(3)},${(-T0).toFixed(3)})"><path d="${MAP_LAND}" fill="rgba(147,75,255,.10)" stroke="rgba(180,140,255,.35)" stroke-width=1 vector-effect=non-scaling-stroke data-sm-skip=d /><path d="${MAP_STATES}" fill=none stroke="rgba(180,140,255,.16)" stroke-width=.8 vector-effect=non-scaling-stroke data-sm-skip=d /></g>
+  ${dots}</svg></div>
+ <div class=card style="grid-column:1/3"><h4>top places <b>${top.length} of ${P.length} · hover a dot for details</b></h4><div class=row style="gap:6px;overflow:hidden">${top.map(p=>`<div class=col title="${esc(p.city+', '+p.region)}" style="flex:1;min-width:0;padding:4px 7px;border-radius:8px;background:rgba(255,255,255,.04);gap:1px"><span class=nm style="font:700 10px Segoe UI">${p.live?'<span style="color:#37e08a">● </span>':''}${esc(p.city)}</span><span class="tiny nm">${esc(p.region)}</span><b style="font:800 13px Segoe UI;color:${p.src==='plex'?'#e5a00d':'#2be7df'}">${num(p.plays)}<span class=tiny> plays</span></b></div>`).join('')}</div></div>`}
+let PAGE=0;try{PAGE=Math.max(0,Math.min(2,+(localStorage.getItem('plexMusePage')||0)||0))}catch(e){}
+// operator 19:20 PT: the Media widget's PLEX / MUSE / WHERE tabs show these approved pages as-is: ?page=0|1|2 pins the page, &embed=1 hides the page switch and swipe
+const PIN=Q.has('page')?Math.max(0,Math.min(3,+Q.get('page')||0)):null,EMB=Q.get('embed')==='1';if(PIN!=null)PAGE=PIN===3?0:PIN;if(EMB){const st=document.createElement('style');st.textContent='.seg{display:none!important}';document.head.appendChild(st)}
+function go(i){if(PIN!=null)i=PIN===3?0:PIN;PAGE=Math.max(0,Math.min(2,i));$('track').style.transform=`translateX(${-100/3*PAGE}%)`;if(PIN==null)try{localStorage.setItem('plexMusePage',String(PAGE))}catch(e){}draw()}
+const last={p:'',m:'',w:''};
+function draw(){const ph=PIN===3?seerrHtml():plexHtml(),mh=museHtml(),wh=whereHtml();
+ if(ph!==last.p){Smooth.morph($('plexPage'),ph);last.p=ph}if(mh!==last.m){Smooth.morph($('musePage'),mh);last.m=mh}if(wh!==last.w){Smooth.morph($('wherePage'),wh);last.w=wh}
+ document.querySelectorAll('.seg b').forEach(b=>b.classList.toggle('on',+b.dataset.p===PAGE))}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('.seg b');if(b)go(+b.dataset.p)});
+let drag=null;
+addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('.seg'))return;drag={x:e.clientX,y:e.clientY}});
+addEventListener('pointerup',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag=null;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5)go(PAGE+(dx<0?1:-1))});
+let wheelT=0;addEventListener('wheel',e=>{const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:(e.shiftKey?e.deltaY:0);if(Math.abs(d)<20||Date.now()-wheelT<500)return;wheelT=Date.now();go(PAGE+(d>0?1:-1))},{passive:true});
+function fit(){const s=Math.min(innerHeight/HH,innerWidth/W),st=$('stage');st.style.transform=`scale(${s})`;st.style.width=(innerWidth/s)+'px';st.style.height=(innerHeight/s)+'px'}   // fit the tighter dimension; the flexible row absorbs extra height
+addEventListener('resize',fit);
+async function poll(){try{const src=SAMPLE?'sample/full.json':Q.get('sample')?'sample/'+Q.get('sample').replace(/[^a-z0-9-]/gi,'')+'.json':'/constellation.json';const r=await (await fetch(src,{cache:'no-store'})).json();if(r&&r.sections){D=r;if(r.art)ART=Object.assign(ART,r.art)}}catch(e){}draw()}
+$('track').style.transition='none';$('track').style.transform=`translateX(${-100/3*PAGE}%)`;ApertureUI.requestFrame(()=>ApertureUI.requestFrame(()=>$('track').style.transition=''));
+fit();poll();ApertureIdle.poll(poll,8000);
+</script>
+<script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script>
+
+<script defer src="widget-host-frame.js"></script>

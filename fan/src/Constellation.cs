@@ -8,6 +8,48 @@ using System; using System.IO; using System.Linq; using System.Net; using System
 using System.Collections.Generic; using System.Net.Sockets; using System.Diagnostics;
 
 static partial class StreamNative {
+    // The node core (constellation-desktop --headless) publishes its menu to control\node-menu.json and takes "click <id>"
+    // lines in control\NODE_CMD; Aperture takes "panel [x y]" in control\APERTURE_CMD. The dock only relays.
+
+    const uint ApertureAdminId = 0xA6000001;
+    static string DevRead(string path, int maxChars) {
+        using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var r = new StreamReader(f, Encoding.UTF8, true)) { char[] b = new char[maxChars + 1]; int n = r.ReadBlock(b, 0, b.Length); if (n > maxChars) throw new IOException("oversized developer menu source"); return new string(b, 0, n); }
+    }
+    static bool DevToolsConfigured() { try { var values = DevRead(NodeCtl("aperture.ini"), 32768).Split('\n').Select(l => l.Trim()).Where(l => !l.StartsWith("#") && !l.StartsWith(";")).Select(l => l.Split(new[] {'='}, 2)).Where(p => p.Length == 2 && p[0].Trim() == "devtools").Select(p => p[1].Trim()).ToArray(); return values.Length == 1 && values[0] == "1"; } catch { return false; } }
+    static Dictionary<string,object> DevItemFromJson(string raw, DateTime now) {
+        try { var v = Js.DeserializeObject(raw) as Dictionary<string,object>; if (v == null || Convert.ToInt32(v["version"]) != 1 || !(v["private_build"] is bool) || !(bool)v["private_build"] || !(v["enabled"] is bool) || !(bool)v["enabled"]) return null;
+            DateTimeOffset stamp; if (!DateTimeOffset.TryParse(Convert.ToString(v["updated"]), CultureInfo.InvariantCulture, DateTimeStyles.None, out stamp)) return null; double age = (new DateTimeOffset(now.ToUniversalTime()) - stamp).TotalSeconds; if (age < -5 || age >= 60) return null;
+            var item = v["item"] as Dictionary<string,object>; if (item == null || Convert.ToUInt64(item["id"]) != ApertureAdminId || !(item["disabled"] is bool)) return null;
+            string title = Convert.ToString(item["title"]), tip = Convert.ToString(item["tooltip"]); if (title == null || title.Length > 120 || tip.Length > 400) return null;
+            return new Dictionary<string,object>{{"id",ApertureAdminId},{"parent",0},{"title",title},{"tooltip",tip},{"disabled",(bool)item["disabled"]},{"checkable",false},{"checked",false},{"hidden",false},{"separator",false}};
+        } catch { return null; }
+    }
+    static Dictionary<string,object> DevItem() { if (!DevToolsConfigured()) return null; try { return DevItemFromJson(DevRead(NodeCtl("native-devtools-menu.json"), 16384), DateTime.UtcNow); } catch { return null; } }
+    static string WithDevItem(string raw) { try { var dev = DevItem(); if (dev == null) return raw; var model = Js.DeserializeObject(raw) as Dictionary<string,object>; if (model == null) return raw; var items = model["items"] as object[]; if (items == null) return raw;
+            if (items.OfType<Dictionary<string,object>>().Any(i => i.ContainsKey("id") && Convert.ToUInt64(i["id"]) == ApertureAdminId)) return raw;
+            model["items"] = items.Concat(new object[] { dev }).ToArray(); return Js.Serialize(model);
+        } catch { return raw; }
+    }
+
+    static string NodeMenuJson() {
+        try { string p = NodeCtl("node-menu.json"); if (!File.Exists(p)) return "{\"ok\":false,\"error\":\"the node core is not running\"}";
+            string j = File.ReadAllText(p).Trim(); j = WithDevItem(j); double age = (DateTime.UtcNow - File.GetLastWriteTimeUtc(p)).TotalSeconds;
+            return "{\"ok\":true,\"age\":" + ((int)age).ToString(CultureInfo.InvariantCulture) + ",\"menu\":" + (j.StartsWith("{") ? j : "null") + "}";
+        } catch (Exception e) { return "{\"ok\":false,\"error\":" + Js.Serialize(e.Message) + "}"; }
+    }
+    static string NodeClick(string id) {
+        if (id == ApertureAdminId.ToString(CultureInfo.InvariantCulture)) { var item = DevItem(); if (item == null || (bool)item["disabled"]) return "{\"ok\":false,\"error\":\"developer tool unavailable\"}";
+            try { File.AppendAllText(NodeCtl("APERTURE_CMD"), "admin_runner\n"); return "{\"ok\":true,\"pending\":true}"; } catch { return "{\"ok\":false,\"error\":\"developer request unavailable\"}"; } }
+
+        int n; if (!int.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out n) || n < 1 || n > 1000000) return "{\"ok\":false,\"error\":\"bad id\"}";
+        try { File.AppendAllText(NodeCtl("NODE_CMD"), "click " + n + "\n"); return "{\"ok\":true}"; } catch (Exception e) { return "{\"ok\":false,\"error\":" + Js.Serialize(e.Message) + "}"; }
+    }
+    static string NodePanel(string x, string y) {
+        int px, py; string line = "panel";
+        if (int.TryParse(x, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out px) && int.TryParse(y, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out py)) line += " " + px + " " + py;
+        try { File.AppendAllText(NodeCtl("APERTURE_CMD"), line + "\n"); return "{\"ok\":true}"; } catch (Exception e) { return "{\"ok\":false,\"error\":" + Js.Serialize(e.Message) + "}"; }
+    }
     static string NodeCtl(string f) { return Path.GetFullPath(Path.Combine(FanRoot, "..", "node", "ops", "control", f)); }
     static string TraySet(string key) { try { foreach (string l in File.ReadAllLines(NodeCtl("tray-settings.ini"))) if (l.StartsWith(key + "=")) return l.Substring(key.Length + 1).Trim(); } catch (Exception) { } return ""; }
     static string JobBase() { string js = TraySet("job_server"); if (js == "") js = TraySet("job_server_default"); return System.Text.RegularExpressions.Regex.Replace(js.TrimEnd('/'), "/ready$", ""); }
@@ -24,12 +66,66 @@ static partial class StreamNative {
             if (Header(raw, "X-MooseNet") != "desk") { Reply(ns, 403, "application/json", Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"forbidden\"}")); return true; }
             string origin = Header(raw, "Origin"); if (origin != "" && origin != "http://127.0.0.1:4220" && origin != "null") { Reply(ns, 403, "application/json", Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"origin\"}")); return true; }
         }
+        if (path == "/constellation/app/icon") {   // real app icons for the dock (PNG, cached; 404 until rendered)
+            byte[] png = AppIcon(Q(query, "id"));
+            if (png == null) Reply(ns, 404, "application/json", Encoding.UTF8.GetBytes("{\"ok\":false,\"pending\":true}")); else Reply(ns, 200, "image/png", png);
+            return true;
+        }
+        if (path == "/constellation/window/thumb") {   // hover peek: last drawn image of a listed window (operator 19:43 PT)
+            byte[] wt = WindowThumb(Q(query, "h"));
+            if (wt == null) Reply(ns, 404, "application/json", Encoding.UTF8.GetBytes("{\"ok\":false}")); else Reply(ns, 200, "image/jpeg", wt);
+            return true;
+        }
+        if (path == "/constellation/steam/icon") {   // Steam's cached library icon for a game (local file)
+            byte[] si = SteamIcon(Q(query, "appid"));
+            if (si == null) Reply(ns, 404, "application/json", Encoding.UTF8.GetBytes("{\"ok\":false}")); else Reply(ns, 200, "image/jpeg", si);
+            return true;
+        }
+        if (path == "/constellation/tray/icon") {   // tray icons hosted by the dock (ManagedShell)
+            byte[] tp = TrayIconPng(Q(query, "id"));
+            if (tp == null) Reply(ns, 404, "application/json", Encoding.UTF8.GetBytes("{\"ok\":false}")); else Reply(ns, 200, "image/png", tp);
+            return true;
+        }
+        if (path.StartsWith("/constellation/loading") && LoadingServe(ns, path, query)) return true;
+        if (path.StartsWith("/constellation/cabin")) { string cj = CabinServe(method, path, query); if (cj != null) { Reply(ns, 200, "application/json", Encoding.UTF8.GetBytes(cj)); return true; } }
+        if (path.StartsWith("/constellation/msfs")) { string mj = MsfsServe(method, path, query, body); if (mj != null) { Reply(ns, 200, "application/json", Encoding.UTF8.GetBytes(mj)); return true; } }
         string json;
         if (path == "/constellation.json") json = ConstJson();
         else if (path == "/constellation/action" && method == "POST") json = LocalAction(Q(query, "op"));
         else if (path == "/constellation/request" && method == "POST") json = NewRequest(body);
         else if (path == "/constellation/request/confirm" && method == "POST") json = ConfirmRequest(Q(query, "token"));
         else if (path == "/constellation/desk.json") json = DeskJson();
+        else if (path == "/constellation/pc.json") json = PcJson();
+        else if (path == "/constellation/devices.json") json = DevicesJson();
+        else if (path == "/constellation/controls.json") json = ControlsJson();
+        else if (path == "/constellation/audio" && method == "POST") json = AudioEndpoint(Q(query, "cmd"));
+        else if (path == "/constellation/light" && method == "POST") json = LightEndpoint(Q(query, "k"), Q(query, "v"));
+        else if (path == "/constellation/act" && method == "POST") json = ActEndpoint(body);
+        else if (path == "/constellation/show" && method == "POST") json = ShowEndpoint(Q(query, "id"));
+        else if (path == "/constellation/deck/press" && method == "POST") json = DeckPress(Q(query, "k"));
+        else if (path == "/constellation/pad" && method == "POST") json = PadPin(Q(query, "profile"));
+        else if (path == "/constellation/day.json") json = DayJson();
+        else if (path == "/constellation/apps.json") json = AppsJson();
+        else if (path == "/constellation/tray.json") json = TrayJson();
+        else if (path == "/constellation/node/menu") json = NodeMenuJson();   // Aperture menu button on the dock (operator 00:45 PT)
+        else if (path == "/constellation/node/click" && method == "POST") json = NodeClick(Q(query, "id"));
+        else if (path == "/constellation/node/panel" && method == "POST") json = NodePanel(Q(query, "x"), Q(query, "y"));
+        else if (path == "/constellation/steam.json") json = SteamJson();
+        else if (path == "/constellation/steam/news") json = SteamNews(Q(query, "appids"));
+        else if (path == "/constellation/zone.json") json = ZoneJson();
+        else if (path == "/constellation/zone/dock" && method == "POST") json = ZoneDock(Q(query, "app"));
+        else if (path == "/constellation/tray/click" && method == "POST") json = TrayClick(Q(query, "id"), Q(query, "b"), Q(query, "x"), Q(query, "y"));
+        else if (path == "/constellation/app/launch" && method == "POST") json = Q(query, "toggle") == "1" ? AppToggle(Q(query, "id")) : AppLaunch(Q(query, "id"));
+        else if (path == "/constellation/app/pin" && method == "POST") json = AppPin(Q(query, "id"), Q(query, "on"));
+        else if (path == "/constellation/app/move" && method == "POST") json = AppMove(Q(query, "id"), Q(query, "to"));
+        else if (path == "/constellation/window/focus" && method == "POST") json = Q(query, "toggle") == "1" ? WindowToggle(Q(query, "h")) : WindowFocus(Q(query, "h"));
+        else if (path == "/constellation/launchers.json") json = LaunchersJson();
+        else if (path == "/constellation/launcher/toggle" && method == "POST") json = LauncherToggle(Q(query, "id"));
+        else if (path == "/constellation/launcher/grid" && method == "POST") json = LauncherGrid();
+        else if (path == "/constellation/game/toggle" && method == "POST") json = GameToggle(Q(query, "id"), Q(query, "appid"));
+        else if (path == "/constellation/links.json") json = LinksJson();
+        else if (path == "/constellation/open" && method == "POST") json = OpenLink(Q(query, "k"));
+        else if (path == "/constellation/deck" && method == "POST") json = DeckPage(Q(query, "page"));
         else return false;
         Reply(ns, 200, "application/json", Encoding.UTF8.GetBytes(json)); return true;
     }
@@ -39,15 +135,17 @@ static partial class StreamNative {
         try { d["power_target"] = File.ReadAllText(NodeCtl("POWER_TARGET")).Trim(); } catch (Exception) { } return d;
     }
     static string ConstJson() {
-        if ((DateTime.Now - constAt).TotalSeconds > 5 && !constBusy) { constBusy = true; ThreadPool.QueueUserWorkItem(delegate {
+        if ((DateTime.Now - constAt).TotalSeconds > 0.9 && !constBusy) { constBusy = true; ThreadPool.QueueUserWorkItem(delegate {
             try {
                 Dictionary<string, object> agg = null; string b = JobBase();
-                try { agg = Js.Deserialize<Dictionary<string, object>>(Get(b + "/constellation.json")); if (agg != null && !agg.ContainsKey("sections")) agg = null; } catch (Exception) { }
+                string sb = ConstCfg("sentinel", "").TrimEnd('/'); string src = "terminus";   // Sentinel (CT327) is the source of truth; the target5 file is the fallback
+                if (sb != "") { try { agg = Js.Deserialize<Dictionary<string, object>>(Get(sb + "/v1/snapshot")); if (agg != null && !agg.ContainsKey("sections")) agg = null; else src = "sentinel"; } catch (Exception) { agg = null; } }
+                if (agg == null) try { agg = Js.Deserialize<Dictionary<string, object>>(Get(b + "/constellation.json")); if (agg != null && !agg.ContainsKey("sections")) agg = null; } catch (Exception) { }
                 if (agg == null) {   // aggregator not live yet: what we can see from here
                     Dictionary<string, object> q = null; try { q = Js.Deserialize<Dictionary<string, object>>(Get(b + "/queue.json")); } catch (Exception) { }
                     var secs = new Dictionary<string, object>(); if (q != null && q.ContainsKey("queued")) secs["terminus"] = new Dictionary<string, object> { { "ts", DS(q, "ts") }, { "door", q } };
                     agg = new Dictionary<string, object> { { "v", 1 }, { "ts", DateTime.UtcNow.ToString("o") }, { "source", "local-fallback" }, { "sections", secs } };
-                } else agg["source"] = "terminus";
+                } else agg["source"] = src;
                 agg["local"] = new Dictionary<string, object> { { "tray", TrayState() }, { "host", Environment.MachineName } };
                 constCache = Js.Serialize(agg); constAt = DateTime.Now;
             } catch (Exception) { constAt = DateTime.Now.AddSeconds(-3); } finally { constBusy = false; } }); }

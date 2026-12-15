@@ -1,0 +1,160 @@
+<!doctype html><script src="aperture-idle.js"></script><meta charset=utf-8><title>MooseNet Controls</title>
+<!-- Controls widget (2026-12-09 23:11): Terminus desktop controls in one place: modes, PC lighting scenes, Hue rooms + routines,
+     the MooseNet Audio mixer, Spotify, and show sequences. Data: /constellation/controls.json + /live.json (music) every 2 s.
+     Actions: /constellation/action (tray), /constellation/light, /constellation/audio, /constellation/act (deck actions), /constellation/show. -->
+<style>
+:root{--glass:rgba(22,19,48,.8);--ink:#f5f3ff;--mute:#cdc5de;--dim:#cdc5de;--teal:#2be7df;--vio:#934bff;--pink:#f06acf;--amb:#f6c75f;--red:#ff5a6a;--grn:#37e08a}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#0b0a1a;color:var(--ink);font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;user-select:none}
+body{background:radial-gradient(800px 500px at 20% 0%,#2a1c55 0%,#0b0a1a 60%)}
+html.embed,html.embed body{background:transparent}
+#stage{position:absolute;left:0;top:0;width:590px;height:700px;transform-origin:0 0;padding:8px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto 1fr auto;gap:8px}
+.card{position:relative;border-radius:14px;background:var(--glass);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);padding:9px 11px;overflow:hidden;display:flex;flex-direction:column;gap:5px;min-width:0;min-height:0}
+.card>*{flex-shrink:0}
+h3{font:800 10.5px "Segoe UI";letter-spacing:.2em;color:var(--teal);display:flex;justify-content:space-between;align-items:center;gap:8px;white-space:nowrap}
+h3 small{color:var(--mute);letter-spacing:.04em;font-weight:600;font-size:9.5px;overflow:hidden;text-overflow:ellipsis}
+h4{font:700 8.5px "Segoe UI";letter-spacing:.16em;color:var(--dim);text-transform:uppercase;display:flex;justify-content:space-between;white-space:nowrap}
+h4 b{color:var(--mute);letter-spacing:.04em;text-transform:none}
+.row{display:flex;gap:6px;align-items:center}.col{display:flex;flex-direction:column;gap:4px;min-width:0}
+.btn{font:600 9.5px "Segoe UI";padding:5px 7px;border-radius:8px;background:rgba(147,75,255,.14);box-shadow:inset 0 0 0 1px rgba(147,75,255,.45);display:flex;align-items:center;justify-content:center;gap:5px;color:var(--ink);cursor:pointer;border:0;white-space:nowrap;overflow:hidden}
+.btn:hover{background:rgba(147,75,255,.32)}.btn.on{background:rgba(43,231,223,.15);box-shadow:inset 0 0 0 1px rgba(43,231,223,.75),0 0 10px rgba(43,231,223,.2);color:#dffffd}
+.btn.warn{background:rgba(255,90,106,.16);box-shadow:inset 0 0 0 1px rgba(255,90,106,.6)}.btn.arm{background:rgba(246,199,95,.2);box-shadow:inset 0 0 0 1px #f6c75f;animation:pulse 1s infinite}
+.grid{display:grid;gap:4px}
+.sw{display:flex;height:12px;border-radius:3px;overflow:hidden;width:100%}.sw i{flex:1}
+.scene{padding:4px;border-radius:8px;background:rgba(255,255,255,.03);cursor:pointer;display:flex;flex-direction:column;gap:3px;font:600 8.5px "Segoe UI";color:#d9d4f0;white-space:nowrap;overflow:hidden}
+.scene:hover{background:rgba(147,75,255,.2)}.scene.on{box-shadow:inset 0 0 0 1.5px #2be7df;background:rgba(43,231,223,.1)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:3px;background:rgba(255,255,255,.08);outline:none;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#2be7df;box-shadow:0 0 8px rgba(43,231,223,.6)}
+.fader{display:flex;flex-direction:column;align-items:center;gap:4px;width:52px}
+.fader .track{position:relative;width:26px;height:150px;border-radius:13px;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);cursor:ns-resize;overflow:hidden}
+.fader .lvl{position:absolute;left:0;right:0;bottom:0;border-radius:13px;opacity:.55;transition:height .4s}
+.fader .pk{position:absolute;left:3px;right:3px;bottom:0;border-radius:10px;transition:height .12s}
+.fader .knob{position:absolute;left:-2px;right:-2px;height:5px;border-radius:3px;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.6)}
+.room{display:grid;grid-template-columns:10px 1fr 60px 34px;gap:6px;align-items:center;font:600 9.5px "Segoe UI";color:#d9d4f0}
+.dot{width:8px;height:8px;border-radius:50%}
+.nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scroll{overflow-y:auto!important;scrollbar-width:thin;scrollbar-color:rgba(147,75,255,.5) transparent}.scroll::-webkit-scrollbar{width:5px}.scroll::-webkit-scrollbar-thumb{background:rgba(147,75,255,.5);border-radius:3px}
+.tiny{font:600 8px "Segoe UI";color:var(--dim)}
+.pulse{animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.4}}
+.art{width:64px;height:64px;border-radius:8px;object-fit:cover;background:linear-gradient(160deg,#2a2740,#14121e);flex:none}
+#toast{position:fixed;right:10px;bottom:10px;font:600 11px "Segoe UI";background:rgba(22,19,48,.95);box-shadow:inset 0 0 0 1px rgba(147,75,255,.4);padding:6px 10px;border-radius:9px;opacity:0;transition:opacity .3s}
+
+body.compact #stage{width:700px;height:272px;grid-template-columns:1.05fr 1fr 1fr;grid-template-rows:auto 1fr;gap:6px;padding:6px}
+body.compact .card{padding:7px 8px;gap:4px}
+body.compact .track{height:62px;width:18px}
+body.compact .fader{width:auto;flex:1;gap:2px;min-width:0}
+body.compact .scene{flex-direction:row;align-items:center;padding:2px 5px;height:18px;flex:none}body.compact .scene .nm{line-height:14px}
+body.compact .scene .sw{width:26px;flex:none}
+body.compact .room{grid-template-columns:8px 1fr 52px 30px;gap:4px;font-size:9px}
+body.compact .hs{display:flex;gap:3px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:rgba(147,75,255,.5) transparent;padding-bottom:2px}
+body.compact .hs>*{flex:none}
+.fchip{display:flex;justify-content:space-between;gap:4px;font:600 8.5px "Segoe UI";padding:3px 6px;border-radius:7px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);color:#cdc5de;white-space:nowrap;overflow:hidden}.fchip b{color:#f5f3ff;font-weight:700}.fchip.on b{color:#2be7df}.fchip.warn b{color:#f6c75f}.fchip.bad b{color:#ff5a6a}
+</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-portrait.css">
+<div id=stage class=sm></div><div id=toast></div>
+<link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="controls"></script>
+<script src="aperture-ui.js"></script><script src="aperture-portrait.js"></script><script src="smooth.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),Q=new URLSearchParams(location.search),SAMPLE=Q.get('sample')==='1',COMPACT=Q.get('compact')==='1'||(+Q.get('h')>0&&+Q.get('h')<420),W=COMPACT?700:590,HH=COMPACT?272:700;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let C={},L={},F=null,fAt=0,cat='all',lastHtml='',drag=null;
+// factory state (replaces the Spotify block: playback now lives on the central monitor; operator rule: no data on two screens)
+function factory(){const S=(F&&F.sections)||{},ln=S.lanes||{},rt=ln.routing||{},dr=ln.door||{},hm=S.harmony||{},by=((S.myelin||{}).burst)||{},t=C.tray||{};
+ const run=Array.isArray(ln.running)?ln.running.length:null,stuck=(dr.inflight||[]).filter(j=>j.stale).length,ch=(l,v,cls,tip)=>`<span class="fchip ${cls||''}" title="${esc(tip||'')}" style="justify-content:space-between"><span>${l}</span><b>${esc(v)}</b></span>`;
+ if(!F)return`<div class=tiny>factory feed unavailable</div>`;
+ return`<div class=grid style="grid-template-columns:repeat(3,1fr);gap:3px">${ch('lanes',run==null?'?':run+' run',run?'on':'',`queue ${(ln.queue||{}).total??'?'} · holds ${((ln.queue||{}).holds||[]).length}`)}${ch('art',rt.art_pause?'paused':'on',rt.art_pause?'warn':'on','art lanes')}${ch('door',dr.max!=null?(dr.inflight||[]).length+'/'+dr.max+(stuck?' stuck':''):'?',stuck?'bad':'','build door')}${ch('burst',by.enabled==null?'?':by.enabled?(by.phase||'idle'):'off',by.instances?'on':'','cloud burst')}${ch('relay',hm.relay_alive==null?'?':hm.relay_alive?'alive':'down',hm.relay_alive?'on':'bad','relay heartbeat')}${ch('night',t.overnight==='1'?'on':'off',t.overnight==='1'?'on':'','overnight build-node mode')}</div><div class=tiny style="color:#cdc5de">state only · factory buttons arrive as signed relay requests (carded)</div>`}
+if(COMPACT)document.body.classList.add('compact');if(Q.get('embed')==='1')document.documentElement.classList.add('embed');
+const post=(u,b)=>fetch(u,{method:'POST',headers:{'X-MooseNet':'desk','Content-Type':'application/json'},body:b?JSON.stringify(b):''}).then(r=>r.json()).catch(e=>({ok:false,error:String(e)}));
+function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.opacity=0,1600)}
+const act=(uuid,settings)=>post('/constellation/act',{uuid,settings});
+function controlsFeedAvailable(v){return v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length>0;}
+function draw(){if(!controlsFeedAvailable(C)){drag=null;const html='<div class=card style="grid-column:1/-1"><h3>DESKTOP</h3><div class=tiny>Desktop controls source unavailable</div></div>';if(html!==lastHtml){Smooth.morph($('stage'),html);lastHtml=html;}return;}if(drag)return;if(COMPACT)return drawCompact();
+ const t=C.tray||{},on=k=>t[k]==='1',li=C.light||{},sc=C.scenes||[],au=C.audio||{},ch=au.channels||[],hue=C.hue||{},m=(L?.music||{});
+ const cats=['all',...new Set(sc.map(s=>s.cat))];const shown=sc.filter(s=>cat==='all'||s.cat===cat);
+ const master=String(au.master||'1|0').split('|');
+ const mode=on('game')?'Game':on('overnight')?'Night':on('full_power')?'Full':'Normal';
+ const html=`
+ <div class=card style="grid-column:1/3"><h3>TERMINUS DESKTOP<small>${esc(mode)} mode · ${esc(li.scene||'')} · out ${esc(au.out||'')}</small></h3>
+  <div class=grid style="grid-template-columns:repeat(8,1fr)">
+   <button class="btn ${on('builder')?'on':''}" data-op=build>⚙ Builds</button><button class="btn ${on('tdarr')?'on':''}" data-op=tdarr>▶ Tdarr</button>
+   <button class="btn ${on('full_power')?'on':''}" data-op="${on('full_power')?'normal':'full'}">⚡ Full</button><button class="btn ${on('game')?'on':''}" data-op=game>🎮 Game</button>
+   <button class="btn ${on('overnight')?'on':''}" data-op=overnight>☾ Night</button><button class="btn ${on('fan_max')?'on':''}" data-op="${on('fan_max')?'fanauto':'fanmax'}">❄ Fans</button>
+   <button class="btn ${li.enabled==='0'?'':'on'}" data-light="enabled" data-v="${li.enabled==='0'?1:0}">💡 RGB</button><button class="btn ${li.anim==='0'?'':'on'}" data-light="anim" data-v="${li.anim==='0'?1:0}">〰 Motion</button></div></div>
+ <div class=card style="grid-column:1/2;grid-row:2/4"><h3><span><img src="kit/emblems/64/emblem-lighting.png" alt="" style="width:16px;height:16px;vertical-align:-3px;margin-right:6px">PC LIGHTING</span><small>${esc(li.scene||'')}</small></h3>
+  <div class=row><span class=tiny style="width:52px">brightness</span><input type=range min=5 max=100 value="${+li.brightness||60}" data-lightrange=brightness><span class=tiny style="width:26px;text-align:right">${esc(li.brightness||'')}%</span></div>
+  <div class=row style="flex-wrap:wrap;gap:3px">${cats.map(c=>`<button class="btn ${c===cat?'on':''}" data-cat="${esc(c)}" style="padding:3px 6px;font-size:8.5px">${esc(c)}</button>`).join('')}</div>
+  <div class="grid scroll" style="grid-template-columns:repeat(3,1fr);align-content:start;flex:1 1 0;min-height:0;padding-right:3px">${shown.map(s=>`<div class="scene ${s.id===li.scene?'on':''}" data-scene="${esc(s.id)}"><div class=sw>${(s.pal||[]).map(c=>`<i style="background:${esc(c)}"></i>`).join('')}</div><span class=nm>${esc(s.name)}</span></div>`).join('')}</div></div>
+ <div class=card style="grid-column:2/3"><h3><span><img src="kit/emblems/64/emblem-mixer.png" alt="" style="width:16px;height:16px;vertical-align:-3px;margin-right:6px">MIXER</span><small>MooseNet Audio</small></h3>
+  <div class=row style="justify-content:space-between;align-items:flex-end">${[{name:'Master',vol:master[0],mute:master[1]==='1',color:'#f5f3ff',peak:Math.max(0,...ch.map(c=>+c.peak||0))},...ch].map(c=>{const v=+c.vol||0,pk=Math.min(1,+c.peak||0);
+   return`<div class=fader><span class=tiny style="color:${esc(c.color)}">${Math.round(v*100)}</span><div class=track data-fader="${esc(c.name)}"><div class=lvl style="height:${v*100}%;background:${esc(c.color)}"></div><div class=pk style="height:${pk*100}%;background:${esc(c.color)}"></div><div class=knob style="bottom:calc(${v*100}% - 3px)"></div></div>
+    <button class="btn ${c.mute?'warn':''}" data-mute="${esc(c.name==='Master'?'master':c.name)}" style="padding:3px 6px;width:100%">${c.mute?'🔇':'🔊'}</button><span class="tiny nm" style="width:52px;text-align:center;color:#d9d4f0">${esc(c.name)}</span></div>`}).join('')}</div>
+  <div class=row><span class=tiny style="width:34px">game</span><input type=range min=-100 max=100 value="${Math.round((+au.mix||0)*100)}" data-mix><span class=tiny style="width:28px">chat</span></div>
+  <div class=grid style="grid-template-columns:repeat(3,1fr)"><button class="btn ${au.out==='headset'?'on':''}" data-audio="out headset">🎧 Headset</button><button class="btn ${au.out==='speakers'?'on':''}" data-audio="out speakers">🔈 Speakers</button><button class="btn ${au.micmute==='1'?'warn':''}" data-audio="micmute">🎙 ${au.micmute==='1'?'Mic off':'Mic on'}</button></div></div>
+ <div class=card style="grid-column:2/3"><h3><span><img src="kit/emblems/64/emblem-room-lamp.png" alt="" style="width:16px;height:16px;vertical-align:-3px;margin-right:6px">ROOM · HUE</span><small>${hue.paired?(hue.routine?'routine: '+esc(hue.routine):hue.sync?'sync on':'ready'):'not paired'}</small></h3>
+  ${(hue.groups||[]).slice(0,7).map(g=>`<div class=room><span class=dot style="background:${g.on?'#f6c75f':'#3a3650'};box-shadow:${g.on?'0 0 8px #f6c75f':'none'}"></span><span class=nm>${esc(g.name)} <span class=tiny>${g.n}</span></span><input type=range min=1 max=100 value="${Math.round((g.bri||0)/2.54)}" data-huebri="${esc(g.id)}"><button class="btn ${g.on?'on':''}" data-huetoggle="${esc(g.id)}" style="padding:3px 4px">${g.on?'On':'Off'}</button></div>`).join('')||'<div class=tiny>no rooms yet</div>'}
+  <div class=grid style="grid-template-columns:repeat(4,1fr)">${[['allon','All on'],['alloff','All off'],['movie','Movie'],['candle','Candle'],['sunset','Sunset'],['focus','Focus'],['winddown','Wind down'],['goodnight','Goodnight']].map(([op,l])=>`<button class="btn ${hue.routine===op?'on':''}" data-hueop="${op}" style="font-size:8.5px">${l}</button>`).join('')}</div>
+  <div class="row scroll" style="flex-wrap:wrap;gap:3px;flex:1 1 0;min-height:30px;align-content:flex-start">${(hue.scenes||[]).map(x=>`<button class=btn data-huescene="${esc(x.id)}" style="padding:3px 6px;font-size:8.5px">${esc(x.name)}</button>`).join('')}</div></div>
+ <div class=card style="grid-column:1/3"><div class=row style="gap:10px;align-items:stretch">
+  <div class=col style="flex:1.2;gap:4px"><h4>factory <b>moosenet</b></h4>${factory()}</div>
+  <div class=col style="flex:1;gap:4px"><h4>shows <b>${C.show_running?'running: '+esc(C.show_running):'tap twice to start'}</b></h4><div class=grid style="grid-template-columns:repeat(2,1fr)">${(C.shows||[]).map(s=>`<button class="btn ${C.show_running===s.id?'on pulse':s.armed?'arm':''}" data-show="${esc(s.id)}">${esc(s.title||s.id)}</button>`).join('')}</div></div></div></div>`;
+ if(html!==lastHtml){const sc=[...document.querySelectorAll('.scroll')].map(e=>e.scrollTop);Smooth.morph($('stage'),html);lastHtml=html;document.querySelectorAll('.scroll').forEach((e,i)=>e.scrollTop=sc[i]||0)}}
+function drawCompact(){
+ const t=C.tray||{},on=k=>t[k]==='1',li=C.light||{},sc=C.scenes||[],au=C.audio||{},ch=au.channels||[],hue=C.hue||{},m=(L?.music||{});
+ const cats=['all',...new Set(sc.map(s=>s.cat))];const shown=sc.filter(s=>cat==='all'||s.cat===cat);
+ const master=String(au.master||'1|0').split('|');
+ const mode=on('game')?'Game':on('overnight')?'Night':on('full_power')?'Full':'Normal';
+ const B=(cls,attrs,label)=>`<button class="btn ${cls}" ${attrs} style="padding:3px 5px;font-size:8.5px">${label}</button>`;
+ const html=`
+ <div class=card style="grid-column:1/4;flex-direction:row;align-items:center;gap:8px"><h3 style="margin:0;white-space:nowrap">DESKTOP<small style="margin-left:6px">${esc(mode)} · ${esc(li.scene||'')} · ${esc(au.out||'')}</small></h3>
+  <div class=grid style="grid-template-columns:repeat(8,1fr);flex:1;gap:3px">
+   ${B(on('builder')?'on':'','data-op=build','⚙ Builds')}${B(on('tdarr')?'on':'','data-op=tdarr','▶ Tdarr')}${B(on('full_power')?'on':'',`data-op="${on('full_power')?'normal':'full'}"`,'⚡ Full')}${B(on('game')?'on':'','data-op=game','🎮 Game')}
+   ${B(on('overnight')?'on':'','data-op=overnight','☾ Night')}${B(on('fan_max')?'on':'',`data-op="${on('fan_max')?'fanauto':'fanmax'}"`,'❄ Fans')}${B(li.enabled==='0'?'':'on',`data-light="enabled" data-v="${li.enabled==='0'?1:0}"`,'💡 RGB')}${B(li.anim==='0'?'':'on',`data-light="anim" data-v="${li.anim==='0'?1:0}"`,'〰 Motion')}</div></div>
+ <div class=card><h4>lighting <b>${esc(li.scene||'')}</b></h4>
+  <div class=row><input type=range min=5 max=100 value="${+li.brightness||60}" data-lightrange=brightness style="flex:1"><span class=tiny style="width:26px;text-align:right">${esc(li.brightness||'')}%</span></div>
+  <div class=hs>${cats.map(c=>B(c===cat?'on':'',`data-cat="${esc(c)}"`,esc(c))).join('')}</div>
+  <div class="grid scroll" style="grid-template-columns:1fr 1fr;gap:3px;grid-auto-rows:18px;align-content:start;flex:1 1 0;min-height:0">${shown.map(s=>`<div class="scene ${s.id===li.scene?'on':''}" data-scene="${esc(s.id)}"><div class=sw>${(s.pal||[]).map(c=>`<i style="background:${esc(c)}"></i>`).join('')}</div><span class=nm>${esc(s.name)}</span></div>`).join('')}</div></div>
+ <div class=card><h4>mixer <b>${au.micmute==='1'?'mic off':'mic on'}</b></h4>
+  <div class=row style="align-items:flex-end;gap:2px">${[{name:'Master',vol:master[0],mute:master[1]==='1',color:'#f5f3ff',peak:Math.max(0,...ch.map(c=>+c.peak||0))},...ch].map(c=>{const v=+c.vol||0,pk=Math.min(1,+c.peak||0);
+   return`<div class=fader title="${esc(c.name)} ${Math.round(v*100)}"><span class=tiny style="color:${esc(c.color)}">${Math.round(v*100)}</span><div class=track data-fader="${esc(c.name)}"><div class=lvl style="height:${v*100}%;background:${esc(c.color)}"></div><div class=pk style="height:${pk*100}%;background:${esc(c.color)}"></div><div class=knob style="bottom:calc(${v*100}% - 3px)"></div></div>
+    <button class="btn ${c.mute?'warn':''}" data-mute="${esc(c.name==='Master'?'master':c.name)}" style="padding:1px 0;width:100%;font-size:8px">${c.mute?'🔇':'🔊'}</button><span class="tiny nm" style="width:100%;text-align:center;color:#d9d4f0">${esc(c.name.slice(0,7))}</span></div>`}).join('')}</div>
+  <div class=row><span class=tiny>game</span><input type=range min=-100 max=100 value="${Math.round((+au.mix||0)*100)}" data-mix style="flex:1"><span class=tiny>chat</span></div>
+  <div class=grid style="grid-template-columns:repeat(3,1fr);gap:3px">${B(au.out==='headset'?'on':'','data-audio="out headset"','🎧 Head')}${B(au.out==='speakers'?'on':'','data-audio="out speakers"','🔈 Spkr')}${B(au.micmute==='1'?'warn':'','data-audio="micmute"','🎙 Mic')}</div></div>
+ <div class=card><h4>room <b>${hue.paired?(hue.routine?esc(hue.routine):'ready'):'not paired'}</b></h4>
+  ${(hue.groups||[]).slice(0,3).map(g=>`<div class=room><span class=dot style="background:${g.on?'#f6c75f':'#3a3650'}"></span><span class=nm>${esc(g.name)}</span><input type=range min=1 max=100 value="${Math.round((g.bri||0)/2.54)}" data-huebri="${esc(g.id)}"><button class="btn ${g.on?'on':''}" data-huetoggle="${esc(g.id)}" style="padding:2px 3px;font-size:8.5px">${g.on?'On':'Off'}</button></div>`).join('')}
+  <div class=grid style="grid-template-columns:repeat(4,1fr);gap:3px">${[['allon','All on'],['alloff','All off'],['movie','Movie'],['winddown','Wind'],['goodnight','Night'],['focus','Focus'],['sunset','Sunset'],['candle','Candle']].map(([op,l])=>B(hue.routine===op?'on':'',`data-hueop="${op}"`,l)).join('')}</div>
+  <h4>factory <b>moosenet</b></h4>${factory()}
+  <div class=hs>${(C.shows||[]).map(x=>B(C.show_running===x.id?'on pulse':x.armed?'arm':'',`data-show="${esc(x.id)}"`,esc(x.title||x.id))).join('')}</div></div>`;
+ if(html!==lastHtml){const sc=[...document.querySelectorAll('.scroll,.hs')].map(e=>[e.scrollTop,e.scrollLeft]);Smooth.morph($('stage'),html);lastHtml=html;document.querySelectorAll('.scroll,.hs').forEach((e,i)=>{if(sc[i]){e.scrollTop=sc[i][0];e.scrollLeft=sc[i][1]}})}}
+function fit(){const s=innerHeight/HH,st=$('stage');st.style.transform=`scale(${s})`;st.style.width=Math.max(W,innerWidth/s)+'px';st.style.left='0px'}
+addEventListener('resize',fit);
+async function poll(){if(Date.now()-fAt>5000){fAt=Date.now();try{const r=await (await fetch(SAMPLE?'sample/constellation.json':'/constellation.json',{cache:'no-store'})).json();if(r&&r.sections)F=r}catch(e){}}try{C=await (await fetch(SAMPLE?'sample/controls.json':'/constellation/controls.json',{cache:'no-store'})).json()}catch(e){}
+ try{L=await (await fetch(SAMPLE?'sample/live.json':'/live.json',{cache:'no-store'})).json()}catch(e){}draw()}
+const again=()=>setTimeout(poll,500);
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-op],[data-light],[data-cat],[data-scene],[data-mute],[data-audio],[data-huetoggle],[data-hueop],[data-huescene],[data-sp],[data-show]');if(!b)return;const d=b.dataset;let r={ok:true};
+ if(d.op)r=await post('/constellation/action?op='+encodeURIComponent(d.op));
+ else if(d.light)r=await post('/constellation/light?k='+d.light+'&v='+d.v);
+ else if(d.cat){cat=d.cat;lastHtml='';draw();return}
+ else if(d.scene)r=await post('/constellation/light?k=scene&v='+encodeURIComponent(d.scene));
+ else if(d.mute)r=await post('/constellation/audio?cmd='+encodeURIComponent('mute '+d.mute));
+ else if(d.audio)r=await post('/constellation/audio?cmd='+encodeURIComponent(d.audio));
+ else if(d.huetoggle)r=await act('net.moosenet.hue',{op:'toggle',target:d.huetoggle});
+ else if(d.hueop)r=await act('net.moosenet.hue',{op:d.hueop,target:'all'});
+ else if(d.huescene)r=await act('net.moosenet.hue',{op:'scene',value:d.huescene});
+ else if(d.sp)r=await act('net.moosenet.spotify',{op:d.sp});
+ else if(d.show){r=await post('/constellation/show?id='+encodeURIComponent(d.show));if(r.ok)toast(r.running?'show running':r.armed?'armed: tap again to start':'')}
+ if(!r.ok)toast(r.error||'failed');again()});
+document.addEventListener('change',async e=>{const i=e.target;let r={ok:true};
+ if(i.dataset.lightrange)r=await post('/constellation/light?k=brightness&v='+i.value);
+ else if(i.dataset.huebri)r=await act('net.moosenet.hue',{op:'briset',target:i.dataset.huebri,value:i.value});
+ else if('mix' in i.dataset)r=await post('/constellation/audio?cmd='+encodeURIComponent('mix '+(i.value/100).toFixed(2)));
+ if(!r.ok)toast(r.error||'failed');again()});
+// faders: drag on the track sets volume (one write on release)
+document.addEventListener('pointerdown',e=>{const t=e.target.closest('[data-fader]');if(!t)return;drag={t,name:t.dataset.fader};t.classList.add('dragging');t.setPointerCapture(e.pointerId);move(e)});
+function move(e){if(!drag)return;const r=drag.t.getBoundingClientRect(),v=Math.max(0,Math.min(1,1-(e.clientY-r.top)/r.height));drag.v=v;drag.t.querySelector('.knob').style.bottom=`calc(${v*100}% - 3px)`;drag.t.querySelector('.lvl').style.height=v*100+'%'}
+document.addEventListener('pointermove',move);
+document.addEventListener('pointerup',async()=>{if(!drag)return;const d=drag;drag=null;const n=d.name==='Master'?'master':d.name;const r=await post('/constellation/audio?cmd='+encodeURIComponent('vol '+n+' '+(d.v||0).toFixed(2)));if(!r.ok)toast(r.error);lastHtml='';again()});
+fit();poll();ApertureIdle.poll(poll,2000);
+</script>
+<script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script>
+
+<script defer src="widget-host-frame.js"></script>

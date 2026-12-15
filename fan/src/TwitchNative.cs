@@ -1,5 +1,5 @@
 // Twitch channel info (title + category) per game, via the Twitch API with a public client + device-code login
-// (no client secret anywhere). Peter registers a "Public" app at dev.twitch.tv and pastes its Client ID at
+// (no client secret anywhere). operator registers a "Public" app at dev.twitch.tv and pastes its Client ID at
 // http://127.0.0.1:4220/twitch ; the deck shows the login code. Tokens live in fan\state\twitch.txt (never logged).
 // Titles: fan\config\stream-titles.txt  key|title|category
 using System; using System.IO; using System.Linq; using System.Net; using System.Text; using System.Threading; using System.Collections.Generic; using System.Web.Script.Serialization;
@@ -47,6 +47,21 @@ static class TwitchNative {
         var to = J(t); if (Code(t) != 200 || to == null) { Status = "re-link needed"; return null; }
         d["access"] = Convert.ToString(to["access_token"]); if (to.ContainsKey("refresh_token")) d["refresh"] = Convert.ToString(to["refresh_token"]); Save(d); return d["access"];
     }
+    // operator 18:57 PT: game-zone stream monitor. Read-only: viewer count, live title and category while live, at most once a minute.
+    public static int Viewers = -1; public static string LiveTitle = "", LiveGame = ""; static DateTime viewAt = DateTime.MinValue; static bool viewBusy;
+    public static void PollViewers() {
+        if (viewBusy || (DateTime.Now - viewAt).TotalSeconds < 60 || !Linked) return; viewAt = DateTime.Now; viewBusy = true;
+        ThreadPool.QueueUserWorkItem(delegate { try {
+            string at = Access(false); if (at == null) return; var d = Load(); string cid = d["client_id"], uid;
+            if (!d.TryGetValue("user_id", out uid) || !d.ContainsKey("login")) { var u = J(Http("GET", "https://api.twitch.tv/helix/users", null, null, at, cid)); System.Collections.ArrayList ul = u == null ? null : u["data"] as System.Collections.ArrayList; if (ul == null || ul.Count == 0) return; var u0 = (Dictionary<string, object>)ul[0]; uid = Convert.ToString(u0["id"]); d["user_id"] = uid; d["login"] = Convert.ToString(u0["login"]); Save(d); }
+            var r = J(Http("GET", "https://api.twitch.tv/helix/streams?user_id=" + uid, null, null, at, cid)); System.Collections.ArrayList sl = r == null ? null : r["data"] as System.Collections.ArrayList;
+            if (sl == null) return; if (sl.Count == 0) { Viewers = 0; return; }
+            var st = (Dictionary<string, object>)sl[0]; int v; int.TryParse(Convert.ToString(st["viewer_count"]), out v); Viewers = v; LiveTitle = Convert.ToString(st["title"]); LiveGame = Convert.ToString(st["game_name"]);
+        } catch (Exception) { } finally { viewBusy = false; } });
+    }
+    // channel login for the read-only chat view: from the linked account, else fan\config\twitch-channel.txt (one word, the operator's channel)
+    public static string Channel { get { string l; if (Load().TryGetValue("login", out l) && l != "") return l.ToLowerInvariant(); try { string f = Path.Combine(FanRoot, "config", "twitch-channel.txt"); if (File.Exists(f)) { string c = File.ReadAllText(f).Trim().ToLowerInvariant(); if (System.Text.RegularExpressions.Regex.IsMatch(c, "^[a-z0-9_]{3,25}$")) return c; } } catch (Exception) { } return ""; } }
+    public static void ClearViewers() { Viewers = -1; LiveTitle = ""; LiveGame = ""; viewAt = DateTime.MinValue; }
     public static string[] TitleFor(string key) {
         try { foreach (string l in File.ReadAllLines(Path.Combine(FanRoot, "config", "stream-titles.txt"))) { if (l.StartsWith("#") || l.Trim() == "") continue; string[] p = l.Split('|'); if (p.Length >= 3 && p[0].Trim() == key) return new[] { p[1].Trim(), p[2].Trim() }; } } catch (Exception) { }
         return null;

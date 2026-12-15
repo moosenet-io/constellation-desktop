@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en"><head><script src="aperture-idle.js"></script><meta charset="utf-8"><title>MooseNet plotter</title>
+<!-- MooseNet route plotter (operator 2026-12-10 23:58 PT: our own plotter; SID/STAR from the game via the SDK; no Little Navmap, no licensed data).
+     Basemap: Natural Earth (public domain). Airports/navaids: OurAirports (public domain). Procedures: the sim's own navdata via SimConnect
+     facility API, cached in fan\data\nav\proc (FlightLink "facility ICAO"). Route: the SimBrief OFP via /constellation/msfs.json. -->
+<style>
+:root{--bg:#07060f;--ink:#f5f3ff;--mute:#a7a2c4;--dim:#7a7598;--teal:#2be7df;--vio:#934bff;--pink:#f06acf;--amber:#f6c75f;--red:#ff5a6a;--green:#37e08a;--edge:#302a49;--card:rgba(22,19,48,.93)}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Arial Narrow","Arial Narrow",system-ui,sans-serif;overflow:hidden}
+#wrap{display:flex;height:100%}
+#mapbox{flex:1;position:relative;min-width:0}
+canvas{display:block;width:100%;height:100%;cursor:grab}
+canvas.drag{cursor:grabbing}
+#side{width:360px;flex:none;border-left:1px solid var(--edge);background:var(--card);overflow:auto;padding:12px 14px;box-sizing:border-box}
+h1{font-size:13px;letter-spacing:.18em;margin:0 0 10px;font-weight:800}
+h2{font-size:11px;letter-spacing:.14em;color:var(--dim);margin:14px 0 6px;font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{font:700 10.5px "Arial Narrow",Arial,sans-serif;letter-spacing:.08em;color:var(--mute);background:#140f2c;border:1px solid var(--edge);border-radius:999px;padding:4px 9px;cursor:pointer;user-select:none}
+.chip[aria-pressed=true]{color:var(--ink);border-color:var(--vio);background:rgba(147,75,255,.25)}
+.chip.sid[aria-pressed=true]{border-color:var(--teal);background:rgba(43,231,223,.16)}
+.chip.star[aria-pressed=true]{border-color:var(--pink);background:rgba(240,106,207,.18)}
+.chip.app[aria-pressed=true]{border-color:var(--amber);background:rgba(246,199,95,.16)}
+.calm{color:var(--dim);font-size:11.5px;line-height:1.45}
+input[type=text]{background:#140f2c;color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:5px 8px;font:600 12px "Arial Narrow",Arial,sans-serif;width:90px;text-transform:uppercase}
+#hud{position:absolute;left:12px;bottom:10px;font:600 11px "Arial Narrow",Arial,sans-serif;color:var(--dim);letter-spacing:.06em;pointer-events:none}
+#tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--edge);border-radius:8px;padding:6px 9px;font:600 11.5px "Arial Narrow",Arial,sans-serif;display:none;white-space:nowrap}
+a.back{color:var(--teal);font:700 11px "Arial Narrow",Arial,sans-serif;letter-spacing:.1em;text-decoration:none}
+</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-msfs.css"><script src="aperture-ui.js"></script><script src="aperture-msfs.js"></script><script defer src="widget-host-frame.js"></script></head><body>
+<div id="wrap"><div id="mapbox"><canvas id="cv" aria-label="Route plotter map"></canvas><div id="hud"></div><div id="tip"></div></div>
+<aside id="side" aria-label="Plotter controls">
+ <div class="row" style="justify-content:space-between"><h1>PLOTTER</h1><a class="back" href="msfs.html">◂ PANELS</a></div>
+ <div class="row" id="layers"></div>
+ <h2>AIRPORT</h2><div class="row"><input type="text" id="q" placeholder="ICAO" aria-label="Airport ICAO"><span class="chip" id="go">SHOW</span><span class="chip" id="fit">FIT ROUTE</span></div>
+ <div id="apinfo" class="calm" style="margin-top:6px"></div>
+ <div id="procs"></div>
+ <h2>SOURCES</h2><div class="calm">Basemap Natural Earth · airports & navaids OurAirports · procedures from the sim's navdata via SimConnect (cached) · route from SimBrief.</div>
+</aside></div>
+<script>
+const $=s=>document.querySelector(s),cv=$("#cv"),X=cv.getContext("2d");
+const H=(t,a,...k)=>{const e=document.createElement(t);for(const n in a||{}){if(n==="on")for(const v in a.on)e.addEventListener(v,a.on[v]);else if(n in e&&n!=="style")e[n]=a[n];else e.setAttribute(n,a[n])}for(const c of k)if(c!=null)e.append(c);return e};
+const J=u=>fetch(u,{cache:"no-store"}).then(r=>r.json()).catch(()=>null);
+let view={lat:40,lon:-40,s:4};   // s = px per degree of latitude
+const L={land:true,borders:true,airports:true,navaids:false,route:true,track:true,procs:true};
+let GEO={},AP=[],NV=[],S=null,PROC={},sel={},cur=null,W=0,Hh=0,dpr=1;
+function cosk(){return Math.cos(view.lat*Math.PI/180)||1}
+function P(la,lo){let d=lo-view.lon;while(d>180)d-=360;while(d<-180)d+=360;return[W/2+d*view.s*cosk(),Hh/2-(la-view.lat)*view.s]}
+function U(x,y){return[view.lat-(y-Hh/2)/view.s,view.lon+(x-W/2)/(view.s*cosk())]}
+function size(){dpr=devicePixelRatio||1;W=cv.clientWidth;Hh=cv.clientHeight;cv.width=W*dpr;cv.height=Hh*dpr;draw()}
+async function load(n){if(GEO[n]!==undefined)return;GEO[n]=null;GEO[n]=await J("geo/"+n+".json")||[];draw()}
+function rings(n,fill,stroke,lw){const d=GEO[n];if(!d)return;X.beginPath();for(const r of d){let px=null;for(let i=0;i<r.length;i+=2){const[x,y]=P(r[i+1],r[i]);if(i===0||px===null||Math.abs(x-px)>W*.6)X.moveTo(x,y);else X.lineTo(x,y);px=x}}if(fill){X.fillStyle=fill;X.fill("evenodd")}if(stroke){X.strokeStyle=stroke;X.lineWidth=ApertureUI.strokeWidth(X,lw||1);X.stroke()}}
+function line(pts,col,lw,dash){if(pts.length<2)return;X.strokeStyle=col;X.lineWidth=ApertureUI.strokeWidth(X,lw);X.setLineDash(dash||[]);X.beginPath();let px=null;pts.forEach((q,i)=>{const[x,y]=P(q[0],q[1]);if(!i||Math.abs(x-px)>W*.6)X.moveTo(x,y);else X.lineTo(x,y);px=x});X.stroke();X.setLineDash([])}
+function dot(la,lo,r,col){const[x,y]=P(la,lo);X.fillStyle=col;X.beginPath();X.arc(x,y,r,0,7);X.fill();return[x,y]}
+function lbl(t,x,y,col,f){X.font=f||"700 10px Arial Narrow, Arial, sans-serif";X.fillStyle=col;X.fillText(t,x,y)}
+// procedure legs -> polyline (RF legs drawn as arcs around their centre; legs without a fix position are skipped)
+function legPts(legs,start){const out=[];let prev=start;for(const g of legs||[]){if(g.lat==null)continue;
+  if(g.t==="RF"&&g.clat!=null&&prev){const c=[g.clat,g.clon],a0=Math.atan2(prev[0]-c[0],(prev[1]-c[1])*Math.cos(c[0]*Math.PI/180)),a1=Math.atan2(g.lat-c[0],(g.lon-c[1])*Math.cos(c[0]*Math.PI/180)),r=Math.hypot(g.lat-c[0],(g.lon-c[1])*Math.cos(c[0]*Math.PI/180));
+    let da=a1-a0;if(g.turn===1&&da>0)da-=2*Math.PI;if(g.turn===2&&da<0)da+=2*Math.PI;for(let k=1;k<=16;k++){const a=a0+da*k/16;out.push([c[0]+Math.sin(a)*r,c[1]+Math.cos(a)*r/Math.cos(c[0]*Math.PI/180)])}}
+  else out.push([g.lat,g.lon]);prev=[g.lat,g.lon]}return out}
+const ALT=g=>g.a1?((g.ad===2?"A":g.ad===3?"B":"")+Math.round(g.a1/100)*100+(g.a2&&g.a2!==g.a1?"–"+Math.round(g.a2/100)*100:"")):"";
+function procLabels(legs,col){if(view.s<60)return;for(const g of legs||[]){if(g.lat==null||!g.fix)continue;const[x,y]=dot(g.lat,g.lon,2.6,col);lbl(g.fix,x+5,y-4,col,"700 9.5px Arial Narrow, Arial, sans-serif");const a=ALT(g);if(a)lbl(a,x+5,y+8,"#a7a2c4","600 8.5px Arial Narrow, Arial, sans-serif")}}
+function routePts(){const p=S&&S.plan;if(!p)return[];const pts=(p.fixes||[]).map(q=>[q.lat,q.lon]);pts.unshift([p.orig.lat,p.orig.lon]);pts.push([p.dest.lat,p.dest.lon]);return pts}
+const draw=apertureRenderQueue(paintPlotter);
+function paintPlotter(){if(!W)return;X.setTransform(dpr,0,0,dpr,0,0);X.fillStyle="#0a0d1f";X.fillRect(0,0,W,Hh);
+  // graticule
+  const st=view.s>200?1:view.s>40?5:view.s>12?10:30;X.strokeStyle="rgba(255,255,255,.045)";X.lineWidth=1;const[la1,lo0]=U(0,0),[la0,lo1]=U(W,Hh);
+  for(let a=Math.ceil(la0/st)*st;a<=la1;a+=st){const[,y]=P(a,view.lon);X.beginPath();X.moveTo(0,y);X.lineTo(W,y);X.stroke()}
+  for(let o=Math.ceil(lo0/st)*st;o<=lo1;o+=st){const[x]=P(view.lat,o);X.beginPath();X.moveTo(x,0);X.lineTo(x,Hh);X.stroke()}
+  if(L.land){const n=view.s>400?"land10":view.s>2.5?"land50":"land110";if(GEO[n]===undefined)load(n);rings(GEO[n]&&GEO[n].length?n:"land50","#1a1638","rgba(147,75,255,.35)",1);if(view.s>2.5){if(GEO.lakes50===undefined)load("lakes50");rings("lakes50","#0a0d1f",null)}}
+  if(L.borders&&view.s>2){if(GEO.borders50===undefined)load("borders50");rings("borders50",null,"rgba(167,162,196,.22)",.8)}
+  if(L.navaids&&view.s>50)for(const n of NV){const[x,y]=P(n[1],n[2]);if(x<-20||y<-20||x>W+20||y>Hh+20)continue;X.strokeStyle="#5b7bd6";X.lineWidth=1.2;X.strokeRect(x-3,y-3,6,6);if(view.s>110)lbl(n[0],x+5,y+3,"#7f97d8","600 9px Arial Narrow, Arial, sans-serif")}
+  if(L.airports){const minT=view.s>120?1:view.s>12?2:3;for(const a of AP){if(a[3]<minT)continue;const[x,y]=P(a[1],a[2]);if(x<-20||y<-20||x>W+20||y>Hh+20)continue;const ok=a[6]>=8000;
+    X.fillStyle=ok?"#37e08a":"#7a7598";X.beginPath();X.arc(x,y,a[3]===3?3:2.2,0,7);X.fill();if(view.s>(a[3]===3?6:a[3]===2?70:260))lbl(a[0],x+5,y+3,ok?"#b9f5d4":"#8f8ab0","700 9.5px Arial Narrow, Arial, sans-serif")}}
+  // procedures
+  if(L.procs)for(const k in sel){const it=sel[k];if(!it)continue;const col=it.kind==="sid"?"#2be7df":it.kind==="star"?"#f06acf":"#f6c75f";
+    for(const part of it.parts){const pts=legPts(part.legs);line(pts,col,2.2,part.missed?[6,5]:null);procLabels(part.legs,col)}}
+  if(cur&&cur.runways)for(const r of cur.runways){const L2=(r.len_ft||0)/6076/60/2,h=(r.hdg||0)*Math.PI/180,c=Math.cos(r.lat*Math.PI/180)||1;line([[r.lat-Math.cos(h)*L2,r.lon-Math.sin(h)*L2/c],[r.lat+Math.cos(h)*L2,r.lon+Math.sin(h)*L2/c]],"#f5f3ff",view.s>800?4:2)}
+  // route + track + aircraft
+  const p=S&&S.plan,f=S&&S.flight||{},d=S&&S.data||{};
+  if(L.route&&p){const pts=routePts();line(pts,"#934bff",2.2);(p.fixes||[]).forEach(q=>{const[x,y]=dot(q.lat,q.lon,2.4,"#c4b5ff");if(view.s>14)lbl(q.ident,x+5,y-4,"#c4b5ff","700 9.5px Arial Narrow, Arial, sans-serif")});
+    for(const a of[p.orig,p.dest]){const[x,y]=dot(a.lat,a.lon,4.5,"#f06acf");lbl(a.icao,x+7,y+4,"#f06acf","800 11px Arial Narrow, Arial, sans-serif")}}
+  if(L.track&&(f.track||[]).length>1)line(f.track.map(t=>[t[0],t[1]]),"#2be7df",2.5);
+  const la=d.lat!=null?+d.lat:f.lat,lo=d.lon!=null?+d.lon:f.lon;if(la!=null&&(la||lo)){const[x,y]=P(la,lo),hd=((d.hdg_deg!=null?+d.hdg_deg:f.hdg)||0)*Math.PI/180;X.save();X.translate(x,y);X.rotate(hd);X.fillStyle="#f6c75f";X.beginPath();X.moveTo(0,-10);X.lineTo(6,8);X.lineTo(0,4);X.lineTo(-6,8);X.closePath();X.fill();X.restore()}
+  $("#hud").textContent=view.lat.toFixed(2)+"°, "+view.lon.toFixed(2)+"° · "+(view.s<1?"world":Math.round(60/view.s*100)/100+" nm/px")}
+// pan / zoom
+let drag=null;cv.addEventListener("mousedown",e=>{drag=[e.clientX,e.clientY,view.lat,view.lon];cv.classList.add("drag")});
+addEventListener("mouseup",()=>{drag=null;cv.classList.remove("drag")});
+addEventListener("mousemove",e=>{const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+  if(drag){view.lat=Math.max(-85,Math.min(85,drag[2]+(e.clientY-drag[1])/view.s));view.lon=drag[3]-(e.clientX-drag[0])/(view.s*cosk());draw();return}
+  const t=$("#tip");let hit=null;if(mx>=0&&my>=0&&mx<W&&my<Hh&&L.airports)for(const a of AP){const[x,y]=P(a[1],a[2]);if(Math.abs(x-mx)<6&&Math.abs(y-my)<6&&(a[3]>=(view.s>120?1:view.s>12?2:3))){hit=a;break}}
+  if(hit){t.style.display="block";t.style.left=(mx+14)+"px";t.style.top=(my+10)+"px";t.textContent=hit[0]+(hit[7]?" / "+hit[7]:"")+" · "+hit[4]+" · "+hit[5]+" ft · longest "+hit[6]+" ft"}else t.style.display="none"});
+cv.addEventListener("wheel",e=>{e.preventDefault();const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,[la,lo]=U(mx,my),k=e.deltaY<0?1.25:0.8;view.s=Math.max(.6,Math.min(20000,view.s*k));const[la2,lo2]=U(mx,my);view.lat+=la-la2;view.lon+=lo-lo2;draw()},{passive:false});
+cv.addEventListener("click",e=>{const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;for(const a of AP){const[x,y]=P(a[1],a[2]);if(Math.abs(x-mx)<6&&Math.abs(y-my)<6&&a[3]>=(view.s>120?1:view.s>12?2:3)){showAirport(a[0]);return}}});
+addEventListener("resize",size);
+function fitRoute(){const pts=routePts();if(!pts.length)return;let a0=90,a1=-90,o0=180,o1=-180;for(const[a,o]of pts){a0=Math.min(a0,a);a1=Math.max(a1,a);o0=Math.min(o0,o);o1=Math.max(o1,o)}
+  if(o1-o0>180){const sh=pts.map(([a,o])=>o<0?o+360:o);o0=Math.min(...sh);o1=Math.max(...sh)}view.lat=(a0+a1)/2;view.lon=((o0+o1)/2+540)%360-180;view.s=Math.max(.6,Math.min((Hh-80)/Math.max(1,a1-a0),(W-80)/Math.max(1,(o1-o0)*cosk())));draw()}
+// layers
+for(const[k,l]of[["land","LAND"],["borders","BORDERS"],["airports","AIRPORTS"],["navaids","NAVAIDS"],["route","ROUTE"],["track","TRACK"],["procs","PROCEDURES"]]){const c=H("span",{className:"chip",role:"switch","aria-pressed":String(L[k]),on:{click:()=>{L[k]=!L[k];c.setAttribute("aria-pressed",String(L[k]));draw()}}},l);$("#layers").append(c)}
+$("#go").onclick=()=>showAirport($("#q").value.trim().toUpperCase());$("#q").addEventListener("keydown",e=>{if(e.key==="Enter")$("#go").click()});$("#fit").onclick=fitRoute;
+async function getProc(icao){for(let i=0;i<12;i++){const r=await J("/constellation/msfs/proc?icao="+icao);if(!r)return{error:"plotter could not reach the deck host"};if(!r.pending)return r;$("#apinfo").textContent=icao+": fetching procedures from the sim…";await new Promise(z=>setTimeout(z,1500))}return{error:"the sim did not answer for "+icao}}
+async function showAirport(icao){if(!/^[A-Z0-9]{3,5}$/.test(icao))return;const a=AP.find(x=>x[0]===icao);if(a){view.lat=a[1];view.lon=a[2];view.s=Math.max(view.s,180);draw()}
+  $("#apinfo").textContent=a?(icao+" · "+a[4]+" · elev "+a[5]+" ft · longest runway "+a[6]+" ft"+(a[6]>=11000?" · full-fuel Concorde OK":a[6]>=8000?" · half-fuel Concorde only":" · too short for Concorde")):icao;
+  const r=PROC[icao]||await getProc(icao);if(r&&!r.error)PROC[icao]=r;cur=r&&!r.error?r:null;renderProcs(icao,r);draw()}
+function chip(kind,key,label,parts){const c=H("span",{className:"chip "+kind,role:"switch","aria-pressed":String(!!sel[key]),title:label,on:{click:()=>{sel[key]=sel[key]?null:{kind,parts};c.setAttribute("aria-pressed",String(!!sel[key]));draw()}}},label);return c}
+function renderProcs(icao,r){const box=$("#procs");box.textContent="";if(!r||r.error){box.append(H("div",{className:"calm",style:"margin-top:8px"},r&&r.error||"no procedures"));return}
+  box.append(H("h2",null,"RUNWAYS · "+icao),H("div",{className:"calm"},(r.runways||[]).map(x=>x.id+" "+x.len_ft+" ft").join(" · ")||"—"));
+  const sec=(title,list,kind)=>{if(!list||!list.length)return;box.append(H("h2",null,title+" ("+list.length+")"));const row=H("div",{className:"row"});
+    for(const p of list){if(kind==="app"){row.append(chip("app",icao+"|A|"+p.name,p.name,[...(p.transitions||[]).slice(0,1).map(t=>({legs:t.legs})),{legs:p.final},{legs:p.missed,missed:true}]))}
+      else{const base=[{legs:p.legs}];row.append(chip(kind,icao+"|"+kind+"|"+p.name,p.name,[...(p.runways||[]).map(t=>({legs:t.legs})),...base,...(p.transitions||[]).map(t=>({legs:t.legs}))]));}}
+    box.append(row)};
+  sec("SID",r.sids,"sid");sec("STAR",r.stars,"star");sec("APPROACH",r.approaches,"app");
+  box.append(H("div",{className:"calm",style:"margin-top:6px"},"From the sim's navdata, fetched "+(r.fetched||"").replace("T"," ").slice(0,16)+"Z. Click a procedure to draw it (all its runway and enroute transitions)."))}
+async function poll(){const s=await J("/constellation/msfs.json");if(s){const first=!S;S=s;if(first){fitRoute();const p=S.plan;if(p&&p.dest&&p.dest.icao)showAirport(p.dest.icao)}draw()}}
+(async()=>{size();[AP,NV]=await Promise.all([J("geo/airports.json"),J("geo/navaids.json")]).then(v=>v.map(x=>x||[]));load("land50");draw();await poll();ApertureIdle.poll(poll,3000)})();
+</script></body></html>

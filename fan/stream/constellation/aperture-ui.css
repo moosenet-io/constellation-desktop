@@ -1,0 +1,17 @@
+/* Shared Aperture spacing/material/state tokens. No geometry or endpoint ownership. */
+:root{--ap-space-2:2px;--ap-space-4:4px;--ap-space-6:6px;--ap-space-8:8px;--ap-space-12:12px;--ap-space-16:16px;--ap-space-24:24px;--ap-space-32:32px;--ap-safe:48px;--ap-r-small:4px;--ap-r-icon:6px;--ap-r-well:8px;--ap-r-control:12px;--ap-r-card:16px;--ap-r-panel:20px;--ap-r-bar:22px;--ap-r-pill:999px;--ap-hover:80ms;--ap-fast:120ms;--ap-open:180ms;--ap-close:160ms;--ap-out:cubic-bezier(.2,.8,.2,1);--ap-card:cubic-bezier(.22,1,.36,1);--ap-close-ease:cubic-bezier(.4,0,.2,1);--ap-glass:#161330f2;--ap-well:#1d1832;--ap-edge:#302a49;--ap-highlight:#ffffff12;--ap-teal:#2be7df;--ap-violet:#934bff;--ap-amber:#f6c75f;--ap-red:#ff5a6a}
+html body{font-family:'Segoe UI Variable','Segoe UI',system-ui,sans-serif}
+#lnch .ap2{border-radius:var(--ap-r-card);gap:var(--ap-space-4);box-shadow:inset 0 0 0 1px var(--ap-highlight),inset 0 1px 0 #ffffff0a}
+#aptm,.aptf,#peek{border-radius:var(--ap-r-control)}
+.ap2 .tl,.ap2 .rw,.ap2 .it,#lnch .ap,.wsp .wb{border-radius:var(--ap-r-well);transition:background-color var(--ap-hover) var(--ap-out),box-shadow var(--ap-hover) var(--ap-out),color var(--ap-hover) var(--ap-out)}
+.ap2 .tl:focus-visible,.ap2 .rw:focus-visible,.ap2 .it:focus-visible,#lnch .ap:focus-visible,.wsp .wb:focus-visible,#aptm button:focus-visible,.aptf button:focus-visible{outline:2px solid var(--ap-teal);outline-offset:-2px}
+.ap2 button:active,.wsp .wb:active,#aptm button:active{background-color:#352c55;box-shadow:inset 0 1px 3px #0008}
+button[disabled],button[aria-disabled=true],.it.dis{opacity:.55;cursor:default}
+[data-pending=true],.it.busy{box-shadow:inset 0 0 0 1px var(--ap-amber)}
+[data-failed=true]{box-shadow:inset 0 0 0 1px var(--ap-red)}
+.ap2 .rw .nm,.ap2 .rw .sb,.ap2 .tl b,.wsp .wh span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-quality=balanced] .ap2,html[data-quality=low] .ap2{backdrop-filter:none;filter:none}
+html[data-quality=low] .ap2,html[data-quality=low] #aptm,html[data-quality=low] .aptf,html[data-quality=low] #peek,html[data-quality=low] #tip{background:#161330f7;background-image:none;box-shadow:inset 0 0 0 1px #39334e;filter:none;backdrop-filter:none}
+html[data-quality=low] *{text-shadow:none}
+@media(prefers-reduced-motion:reduce){.ap2,.wsp,.aptf,#aptm,#peek,#tip{transition:none!important;animation:none!important}}
+@media(pointer:coarse){.ap2 button,.wsp .wb,#aptm button{min-height:40px}}

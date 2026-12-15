@@ -1,0 +1,23 @@
+/* aperture-gh-locked-2026-12-12. Passive finish; existing data palette/layout owns content. */
+:root{--ap-metal-light:#e1e2e6;--ap-metal-mid:#8c8e99;--ap-metal-dark:#42414e;--ap-glass:#19112f;--ap-lumina:#B77CFF;--ap-claude:#E58D57;--ap-chatgpt:#BFC5CF;--ap-frame-width:2px}
+.ap-material{position:relative;isolation:isolate;background:radial-gradient(ellipse at 20% 0%,#302047 0%,#19132f 52%,#110e22 100%);box-shadow:inset 0 0 0 1px #95939f,inset 0 0 0 3px #302a3f,inset 0 5px 12px #ffffff06;border-radius:12px}
+.ap-material::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:4;padding:var(--ap-frame-width);background:repeating-linear-gradient(125deg,#ffffff10 0 1px,#ffffff00 1px 4px),linear-gradient(140deg,var(--ap-metal-light),var(--ap-metal-mid) 28%,var(--ap-metal-dark) 63%,#c2c1cc);mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
+.ap-material::after{animation:none!important;background:none!important;pointer-events:none}
+.ap-widget-frame>h3{padding-inline-end:108px;flex-wrap:wrap;white-space:normal;min-height:24px}
+.ap-widget-frame>h3 small{white-space:normal}
+.ap-frame-signal{position:absolute;right:7px;top:5px;width:100px;height:26px;pointer-events:none;z-index:5;overflow:hidden}
+.ap-frame-signal svg{display:block;width:100%;height:100%;overflow:hidden}
+.ap-frame-summary{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(forced-colors:active){.ap-material{background:Canvas;color:CanvasText;outline:1px solid CanvasText}.ap-material::before{display:none}}
+@media(prefers-reduced-motion:reduce){.ap-material,.ap-frame-signal{animation:none;transition:none}}
+
+/* ce 2026-12-15 polish pass (operator 02:06: one glass finish everywhere, smooth clean edges, no floating controls).
+   Widgets now match the central console glass: translucent plum, 1px hairline with a soft top highlight, 16px radius.
+   The metal gradient frame and bevel are retired (they read as steel and differed from every other widget). */
+.ap-material{background:radial-gradient(ellipse at 30% 0%,rgba(42,28,85,.86) 0%,rgba(22,19,48,.84) 62%,rgba(14,12,32,.86) 100%);box-shadow:inset 0 0 0 1px rgba(155,130,159,.34),inset 0 1px 0 rgba(219,204,223,.18),0 1px 2px rgba(0,0,0,.25);border-radius:16px;overflow:hidden}
+.ap-material::before{padding:1px;background:linear-gradient(180deg,rgba(232,220,240,.30),rgba(155,130,159,.14) 38%,rgba(155,130,159,.06) 100%)}
+/* Agent pod: quiet until an agent works. Shown only for live states, tucked into the header row. */
+.ap-widget-frame .ap-frame-signal{right:12px;top:8px;width:92px;height:22px;opacity:0;transition:opacity .25s ease}
+.ap-widget-frame:is([data-ap-signal-state="working"],[data-ap-signal-state="verifying"],[data-ap-signal-state="waiting"],[data-ap-signal-state="queued"],[data-ap-signal-state="paused"],[data-ap-signal-state="failed"]) .ap-frame-signal{opacity:1}
+.ap-widget-frame>h3{padding-inline-end:12px}
+.ap-widget-frame:is([data-ap-signal-state="working"],[data-ap-signal-state="verifying"],[data-ap-signal-state="waiting"],[data-ap-signal-state="queued"],[data-ap-signal-state="paused"],[data-ap-signal-state="failed"])>h3{padding-inline-end:108px}

@@ -98,6 +98,7 @@ static class DeckNative {
                 else if (op == "mixer") Open(Path.Combine(AudioDir, "bin", "MooseNetAudio.exe"), "--show");
                 break; }
             case "net.moosenet.status": { string f = Set(a, "field", "water"); if (f == "tdarr") TrayCmd("tdarr"); else if (f == "build") TrayCmd("build"); else if (f == "battery") Open(Path.Combine(AudioDir, "bin", "MooseNetAudio.exe"), "--show"); break; }
+            case "net.moosenet.pad": PadDeck.Run(a); break;
             case "net.moosenet.open": Open(Set(a, "path", ""), Set(a, "args", "")); break;
         }
         dataAt = DateTime.MinValue;
@@ -170,6 +171,7 @@ static class DeckNative {
         if (SpotifyNative.Handles(a)) return DeckMedia.PaintSpotify(g, a, live, acc, theme);
         if (a.Uuid == "net.moosenet.hue") return DeckMedia.PaintHue(g, a, live, acc);
         if (a.Uuid == "net.moosenet.stream") return DeckMedia.PaintStream(g, a, live, acc);
+        if (a.Uuid == "net.moosenet.pad") return PadDeck.Paint(g, a, live, acc);
         switch (a.Uuid) {
             case "net.moosenet.label": {
                 Text(g, Set(a, "text", ""), 15, white, new RectangleF(4, 26, 88, 28), StringAlignment.Center, StringAlignment.Center, true);
@@ -302,6 +304,7 @@ static class DeckNative {
         }
         return "";
     }
+    static double MeterDb(double p) { if (p <= 0.0001) return 0; return Math.Max(0, Math.Min(1, (20 * Math.Log10(p) + 42) / 36)); }
     static int PaintAudio(Graphics g, DAction a, bool live, string theme, Color acc) {
         string op = Set(a, "op", "channel"), name = Set(a, "ch", "Game"); Color white = Color.FromArgb(245, 243, 255), muted = Color.FromArgb(190, 186, 210);
         if (op == "mic") { bool m = G(au, "micmute", "0") == "1"; Color red = Color.FromArgb(255, 90, 106);
@@ -345,7 +348,7 @@ static class DeckNative {
         if (ic != null) { using (GraphicsPath p = Round(new RectangleF(10, 10, 28, 28), 7)) using (SolidBrush b = new SolidBrush(Color.FromArgb(110, col))) g.FillPath(b, p); IconAt(g, ic, new RectangleF(12, 12, 24, 24), false); }
         Text(g, name, 11.5f, Color.FromArgb(255, col), new RectangleF(ic != null ? 40 : 8, 12, ic != null ? 50 : 80, 24), ic != null ? StringAlignment.Near : StringAlignment.Center, StringAlignment.Center, true);
         Text(g, mute ? "MUTED" : ((int)Math.Round(vol * 100)).ToString(), mute ? 15 : 24, mute ? Color.FromArgb(255, 90, 106) : white, new RectangleF(4, 38, 72, 34), StringAlignment.Center, StringAlignment.Center, true);
-        Bar(g, new RectangleF(78, 14, 8, 68), mute ? 0 : peak * vol, col, true);
+        Bar(g, new RectangleF(78, 14, 8, 68), mute ? 0 : MeterDb(peak), col, true);   // peak is already post-volume (Windows session meter); same -42..-6 dBFS scale as the mixer app
         Bar(g, new RectangleF(12, 76, 60, 5), vol, Color.FromArgb(200, col), false);
         return 80;
     }
@@ -371,5 +374,131 @@ static class DeckNative {
         Text(g, big, big.Length > 6 ? 13 : 24, white, new RectangleF(4, 34, 88, 36), StringAlignment.Center, StringAlignment.Center, true);
         if (meter >= 0) Bar(g, new RectangleF(12, 76, 72, 6), meter, mc, false);
         return f == "clock" ? 5000 : 1000;
+    }
+}
+
+// ---------------- Tartarus pad keys (net.moosenet.pad) ----------------
+// Talks to MooseNetInput (PadEngine.cs) only through files: reads state\pad-status.txt + config\pad\*.txt,
+// writes state\pad-profile.txt (a profile name pins it; "auto" follows the foreground game).
+//   {op: status}            active profile, AUTO/PINNED, foreground exe; tap = back to auto
+//   {op: auto}              tap = follow the game; lit when nothing is pinned
+//   {op: pick, index: n}    n-th profile (default first, then A-Z); tap = pin, tap again = auto
+//   {op: key, k: 01..20|thumb|wheel_up|wheel_click|wheel_down}   live key map of the active profile
+//   {op: layer}             key map shows base or Hypershift layer
+static class PadDeck {
+    class Prof { public string Name, Games = ""; public Dictionary<string, string> Map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); public bool IsDefault; }
+    static List<Prof> profs = new List<Prof>(); static DateTime cfgStamp = DateTime.MinValue, readAt = DateTime.MinValue;
+    static Dictionary<string, string> status = new Dictionary<string, string>(); static string pin = "";
+    public static bool ShowHyper;
+    static string Root { get { return DeckNative.FanRoot; } }
+    static string St(string f) { return Path.Combine(Root, "state", f); }
+    static void Load() {
+        if ((DateTime.Now - readAt).TotalMilliseconds < 700) return; readAt = DateTime.Now;
+        try { status = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); foreach (string l in File.ReadAllLines(St("pad-status.txt"))) { int i = l.IndexOf('='); if (i > 0) status[l.Substring(0, i).Trim()] = l.Substring(i + 1).Trim(); } } catch (Exception) { }
+        try { pin = File.Exists(St("pad-profile.txt")) ? File.ReadAllText(St("pad-profile.txt")).Trim() : ""; if (pin.Equals("auto", StringComparison.OrdinalIgnoreCase)) pin = ""; } catch (Exception) { }
+        try {
+            string dir = Path.Combine(Root, "config", "pad"); DateTime st = Directory.GetLastWriteTimeUtc(dir);
+            foreach (string f in Directory.GetFiles(dir, "*.txt")) { DateTime t = File.GetLastWriteTimeUtc(f); if (t > st) st = t; }
+            if (st == cfgStamp) return; cfgStamp = st;
+            List<Prof> l2 = new List<Prof>();
+            foreach (string f in Directory.GetFiles(dir, "*.txt")) {
+                Prof p = new Prof { Name = Path.GetFileNameWithoutExtension(f) };
+                foreach (string raw in File.ReadAllLines(f)) {
+                    string line = raw; int h = line.IndexOf('#'); if (h >= 0) line = line.Substring(0, h); int e = line.IndexOf('='); if (e <= 0) continue;
+                    string k = line.Substring(0, e).Trim(), v = line.Substring(e + 1).Trim();
+                    if (k == "name") p.Name = v; else if (k == "games") p.Games = v; else p.Map[k] = v;
+                }
+                p.IsDefault = p.Games.Trim() == ""; l2.Add(p);
+            }
+            profs = l2.OrderBy(x => x.IsDefault ? 0 : 1).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        } catch (Exception) { }
+    }
+    static string G(string k, string d) { string v; return status.TryGetValue(k, out v) ? v : d; }
+    static Prof Active() { string n = G("profile", ""); return profs.FirstOrDefault(p => p.Name.Equals(n, StringComparison.OrdinalIgnoreCase)) ?? profs.FirstOrDefault(); }
+    static Prof Default() { return profs.FirstOrDefault(p => p.IsDefault); }
+    static void Pin(string name) { try { File.WriteAllText(St("pad-profile.txt"), string.IsNullOrEmpty(name) ? "auto" : name); readAt = DateTime.MinValue; } catch (Exception) { } }
+    static string S(DAction a, string k, string d) { object v; return a.Settings != null && a.Settings.TryGetValue(k, out v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : d; }
+    public static void Run(DAction a) {
+        Load(); string op = S(a, "op", "status");
+        if (op == "status" || op == "auto") Pin("");
+        else if (op == "layer") ShowHyper = !ShowHyper;
+        else if (op == "pick") { int i; int.TryParse(S(a, "index", "0"), out i); if (i < profs.Count) { string n = profs[i].Name; Pin(pin.Equals(n, StringComparison.OrdinalIgnoreCase) ? "" : n); } }
+    }
+    // ---- paint ----
+    static GraphicsPath Round(RectangleF r, float rad) { GraphicsPath p = new GraphicsPath(); float d = rad * 2;
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p; }
+    static void Text(Graphics g, string s, float size, Color c, RectangleF r, bool bold) {
+        if (string.IsNullOrEmpty(s)) return;
+        using (GraphicsPath gp = new GraphicsPath()) using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter }) {
+            gp.AddString(s, new FontFamily("Segoe UI"), (int)(bold ? FontStyle.Bold : FontStyle.Regular), size, r, sf);
+            using (Pen o = new Pen(Color.FromArgb(200, 0, 0, 0), 3.2f) { LineJoin = LineJoin.Round }) g.DrawPath(o, gp);
+            using (SolidBrush b = new SolidBrush(c)) g.FillPath(b, gp);
+        }
+    }
+    static void Tile(Graphics g, bool live, Color edge, bool on) {
+        using (GraphicsPath p = Round(new RectangleF(5, 5, 86, 86), 14)) {
+            using (SolidBrush b = new SolidBrush(live ? Color.FromArgb(on ? 120 : 150, 8, 6, 20) : Color.FromArgb(255, 22, 19, 44))) g.FillPath(b, p);
+            if (on) { using (Pen glow = new Pen(Color.FromArgb(90, edge), 7f)) g.DrawPath(glow, p); using (Pen pen = new Pen(edge, 2.2f)) g.DrawPath(pen, p); }
+            else using (Pen pen = new Pen(Color.FromArgb(live ? 90 : 120, 255, 255, 255), 1f)) g.DrawPath(pen, p);
+        }
+    }
+    static string Nice(string v) {
+        if (string.IsNullOrEmpty(v) || v == "none") return "—";
+        switch (v.ToUpperInvariant()) { case "WHEELUP": return "Scroll ▲"; case "WHEELDOWN": return "Scroll ▼"; case "MMB": return "Mid click"; case "LMB": return "Left click"; case "RMB": return "Right click"; case "SPACE": return "Space"; case "SHIFT": return "Shift"; case "CTRL": return "Ctrl"; case "ALT": return "Alt"; case "TAB": return "Tab"; case "CAPS": return "Caps"; case "ESC": return "Esc"; case "ENTER": return "Enter"; }
+        return v.Length > 10 ? v.Substring(0, 10) : v;
+    }
+    static string KeyField(string k, bool hyper) {
+        if (k == "thumb") return hyper ? "hthumb" : "thumb";
+        if (k.StartsWith("wheel")) return hyper ? "h" + k : k;
+        return (hyper ? "h" : "k") + k;
+    }
+    static string KeyLabel(string k) { return k == "thumb" ? "Thumb" : k == "wheel_up" ? "Wheel ▲" : k == "wheel_down" ? "Wheel ▼" : k == "wheel_click" ? "Wheel" : "Key " + k; }
+    public static int Paint(Graphics g, DAction a, bool live, Color acc) {
+        Load(); Color white = Color.FromArgb(245, 243, 255), muted = Color.FromArgb(190, 186, 210), pinC = Color.FromArgb(255, 196, 64);
+        string op = S(a, "op", "status"); bool engine = G("mode", "") == "active";
+        switch (op) {
+            case "status": {
+                Prof cur = Active(); bool pinned = pin != "";
+                int xp; int.TryParse(G("xpad", "0"), out xp);
+                if (xp > 0) { Color red = Color.FromArgb(255, 70, 90); Tile(g, live, red, true);
+                    Text(g, "CONTROLLER ON", 9.5f, red, new RectangleF(4, 8, 88, 16), true); Text(g, "game may ignore", 10f, white, new RectangleF(4, 30, 88, 18), false);
+                    Text(g, "mouse aim", 10f, white, new RectangleF(4, 48, 88, 18), false); Text(g, "from the Tartarus", 9f, muted, new RectangleF(4, 68, 88, 16), false); return 700; }
+                Tile(g, live, pinned ? pinC : acc, engine);
+                Text(g, engine ? (pinned ? "PINNED" : "AUTO") : G("mode", "off").ToUpperInvariant(), 9.5f, pinned ? pinC : acc, new RectangleF(4, 8, 88, 16), true);
+                Text(g, cur != null ? cur.Name.Replace("DORK-SLAYER-", "") : "—", 12.5f, white, new RectangleF(6, 26, 84, 40), true);
+                string fg = G("foreground", ""); if (fg.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) fg = fg.Substring(0, fg.Length - 4);
+                Text(g, G("hypershift", "0") == "1" ? "HYPERSHIFT" : fg, 9f, muted, new RectangleF(4, 68, 88, 16), false);
+                return 700; }
+            case "auto": {
+                bool on = pin == ""; Tile(g, live, acc, on);
+                Text(g, "Auto", 16, on ? white : muted, new RectangleF(4, 18, 88, 30), true);
+                Text(g, "follow the game", 9.5f, muted, new RectangleF(4, 52, 88, 18), false);
+                return 1000; }
+            case "layer": {
+                Tile(g, live, pinC, ShowHyper);
+                Text(g, ShowHyper ? "Hypershift" : "Base", 13, white, new RectangleF(4, 20, 88, 30), true);
+                Text(g, "layer shown", 9.5f, muted, new RectangleF(4, 54, 88, 18), false);
+                return 0; }
+            case "pick": {
+                int i; int.TryParse(S(a, "index", "0"), out i); if (i >= profs.Count) return 2000;
+                Prof p = profs[i]; Prof cur = Active(); bool act = cur != null && cur.Name == p.Name; bool pinned = pin.Equals(p.Name, StringComparison.OrdinalIgnoreCase);
+                Tile(g, live, pinned ? pinC : acc, act);
+                Text(g, p.Name.Replace("DORK-SLAYER-", ""), 12f, act ? white : muted, new RectangleF(6, 14, 84, 46), true);
+                string sub = p.IsDefault ? (p == Default() ? "default" : "manual") : (p.Games.Split(',')[0].Trim().Replace(".exe", "").Replace(".EXE", ""));
+                Text(g, pinned ? "PINNED" : sub, 9f, pinned ? pinC : muted, new RectangleF(4, 64, 88, 18), pinned);
+                return 1000; }
+            case "key": {
+                string k = S(a, "k", "01"); Prof cur = Active(), def = Default();
+                string v = cur == null ? "" : (cur.Map.ContainsKey(KeyField(k, ShowHyper)) ? cur.Map[KeyField(k, ShowHyper)] : "");
+                string other = cur == null ? "" : (cur.Map.ContainsKey(KeyField(k, !ShowHyper)) ? cur.Map[KeyField(k, !ShowHyper)] : "");
+                string dv = def == null ? v : (def.Map.ContainsKey(KeyField(k, ShowHyper)) ? def.Map[KeyField(k, ShowHyper)] : "");
+                bool changed = cur != null && def != null && cur != def && !string.Equals(v, dv, StringComparison.OrdinalIgnoreCase);
+                Tile(g, live, changed ? pinC : acc, changed);
+                Text(g, KeyLabel(k), 9f, muted, new RectangleF(4, 8, 88, 14), false);
+                string n = Nice(v); Text(g, n, n.Length > 6 ? 13 : 20, white, new RectangleF(4, 24, 88, 38), true);
+                Text(g, (ShowHyper ? "base " : "hyper ") + Nice(other), 8.5f, muted, new RectangleF(4, 66, 88, 16), false);
+                return 700; }
+        }
+        return 0;
     }
 }

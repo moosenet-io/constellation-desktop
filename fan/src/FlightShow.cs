@@ -1,4 +1,4 @@
-// Concorde flight show: data feeds for the overlay pages (/flight.json, /simbrief.json, /board.json, /history.json),
+﻿// Concorde flight show: data feeds for the overlay pages (/flight.json, /simbrief.json, /board.json, /history.json),
 // the phase-driven scene director, and the Concorde scene builder. Part of StreamNative (same server + Streamlabs link).
 using System; using System.IO; using System.Linq; using System.Net; using System.Text; using System.Threading; using System.Globalization;
 using System.Collections.Generic; using System.Net.Sockets;
@@ -18,7 +18,7 @@ static partial class StreamNative {
     static void DirLog(string m) { try { File.AppendAllText(Path.Combine(FanRoot, "logs", "flight-director.log"), DateTime.Now.ToString("s") + " " + m + "\r\n"); } catch (Exception) { } }
     static string Get(string url) {
         ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
-        HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url); r.Timeout = 15000; r.UserAgent = "MooseNet-FlightShow/1.0"; r.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+        HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url); r.Timeout = 15000; r.ReadWriteTimeout = 15000; if (url.StartsWith("http://192.168.") || url.StartsWith("http://127.")) r.Proxy = null; r.UserAgent = "MooseNet-FlightShow/1.0"; r.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
         try { using (WebResponse w = r.GetResponse()) using (StreamReader sr = new StreamReader(w.GetResponseStream())) return sr.ReadToEnd(); }
         catch (WebException e) { HttpWebResponse w = e.Response as HttpWebResponse; if (w == null) throw; using (StreamReader sr = new StreamReader(w.GetResponseStream())) return sr.ReadToEnd(); }
     }
@@ -147,7 +147,7 @@ static partial class StreamNative {
         if (ph == "parked") { if (parkedSince == DateTime.MinValue) parkedSince = DateTime.Now; } else { parkedSince = DateTime.MinValue; signedOff = false; }
         bool first = lastPhase == null; bool changed = !first && ph != lastPhase; if (changed) DirLog("phase " + lastPhase + " -> " + ph); lastPhase = ph;
         if (!Connected || !DirectorOn || Collection != "MooseNet Live" || first) return;
-        if (!ShowScene(ActiveScene)) return;   // Peter is on a non-flight scene (other game, BRB, chatting): hands off
+        if (!ShowScene(ActiveScene)) return;   // operator is on a non-flight scene (other game, BRB, chatting): hands off
         if (ActiveScene == "Concorde Cabin" && cabinUntil != DateTime.MinValue && DateTime.Now >= cabinUntil) { cabinUntil = DateTime.MinValue; lastCabin = DateTime.Now; Go(SceneFor(ph) ?? "Concorde Cruise", "cabin interlude over"); return; }
         if (changed) { string s = SceneFor(ph); if (s != null) { cabinUntil = DateTime.MinValue; Go(s, "phase " + ph); } return; }
         if (ph == "parked" && !signedOff && (DateTime.Now - parkedSince).TotalSeconds >= CfgD("signoff_after_s", 45)) { signedOff = true; Go("Concorde Sign-off", "parked"); return; }
