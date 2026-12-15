@@ -33,8 +33,8 @@ partial class ConstellationApp : Form {
         bool mine; using (Mutex mx = new Mutex(true, @"Local\MooseNetConstellation", out mine)) { if (!mine) return;
             SetProcessDPIAware();
             for (DirectoryInfo d = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory); d != null; d = d.Parent) if (Directory.Exists(Path.Combine(d.FullName, "state")) && Directory.Exists(Path.Combine(d.FullName, "src"))) { Root = d.FullName; break; }
-            Application.EnableVisualStyles(); ConstellationApp strip = new ConstellationApp(0), dev = new ConstellationApp(1), clu = new ConstellationApp(2), plx = new ConstellationApp(3), ctl = new ConstellationApp(4), core = new ConstellationApp(5), lan = new ConstellationApp(6), cen = new ConstellationApp(7), gb = new ConstellationApp(8), msfs = new ConstellationApp(9), sbd = new ConstellationApp(10), whl = new ConstellationApp(11);
-            strip.FormClosed += delegate { Application.Exit(); }; dev.Show(); clu.Show(); plx.Show(); ctl.Show(); core.Show(); lan.Show(); cen.Show(); gb.Show(); msfs.Show(); sbd.Show(); whl.Show();
+            Application.EnableVisualStyles(); ConstellationApp strip = new ConstellationApp(0), dev = new ConstellationApp(1), clu = new ConstellationApp(2), plx = new ConstellationApp(3), ctl = new ConstellationApp(4), core = new ConstellationApp(5), lan = new ConstellationApp(6), cen = new ConstellationApp(7), gb = new ConstellationApp(8), msfs = new ConstellationApp(9), sbd = new ConstellationApp(10), whl = new ConstellationApp(11), col = new ConstellationApp(12);
+            strip.FormClosed += delegate { Application.Exit(); }; dev.Show(); clu.Show(); plx.Show(); ctl.Show(); core.Show(); lan.Show(); cen.Show(); gb.Show(); msfs.Show(); sbd.Show(); whl.Show(); col.Show();
             var master = new System.Windows.Forms.Timer { Interval = 33 }; Master = master;   // ~30 fps; one clock for all six windows (operator 00:45 PT: fade was uneven)
             master.Tick += delegate { try { QuietScan(); } catch (Exception e) { Log("quiet: " + e.Message); } foreach (var f in All.ToArray()) { try { f.Step(); } catch (Exception e) { Log("tick: " + e.Message); } } foreach (var f in All.ToArray()) f.Apply(); UpdateIdleCadence(); };
             master.Start(); Application.Run(strip); }
@@ -83,11 +83,11 @@ partial class ConstellationApp : Form {
         All.Add(this);   // stepped by the one master clock in Main, so every window fades on the same frame
         SetClickThrough(true);
     }
-    void Navigate() { if (wv.CoreWebView2 != null) wv.CoreWebView2.Navigate(PrepareFrameNavigation("http://127.0.0.1:4220/stream/constellation/" + (Role == 11 ? "wheel" : Role == 9 ? "msfs" : Role == 8 ? "gamebar" : Role == 7 ? "central" : Role == 6 ? Slot6 : Role == 5 ? "core" : Role == 4 ? (Slot4 == "off" ? "forge" : Slot4) : Role == 3 ? "plex" : Role == 2 ? "cluster" : Role == 1 ? "devices" : "strip") + ".html?w=" + Width + "&h=" + Height + (Role == 5 && ArmPx > 0 ? "&arm=" + ArmPx + "&port=" + PortPx + (CoreCol ? "&col=1" : "") : "") + (Role == 1 && NotchW > 0 ? "&notch=" + NotchW + "x" + NotchH : "") + (Role == 8 ? "&py=" + GbPy : ""))); }
+    void Navigate() { if (wv.CoreWebView2 != null) wv.CoreWebView2.Navigate(PrepareFrameNavigation("http://127.0.0.1:4220/stream/constellation/" + (Role == 12 ? "column" : Role == 11 ? "wheel" : Role == 9 ? "msfs" : Role == 8 ? "gamebar" : Role == 7 ? "central" : Role == 6 ? Slot6 : Role == 5 ? "core" : Role == 4 ? (Slot4 == "off" ? "forge" : Slot4) : Role == 3 ? "plex" : Role == 2 ? "cluster" : Role == 1 ? "devices" : "strip") + ".html?w=" + Width + "&h=" + Height + (Role == 5 && ArmPx > 0 ? "&arm=" + ArmPx + "&port=" + PortPx + (CoreCol ? "&col=1" : "") : "") + (Role == 1 && NotchW > 0 ? "&notch=" + NotchW + "x" + NotchH : "") + (Role == 8 ? "&py=" + GbPy : ""))); }
     void ReadCfg() {
         cfgAt = DateTime.Now; string f = Path.Combine(Root, "state", "constellation.ini"); if (!File.Exists(f)) File.WriteAllText(f, "height=0\r\ngap=8\r\nhold_s=4\r\nsemi_s=180\r\ntopmost=1\r\n");
         foreach (string l in File.ReadAllLines(f)) { int i = l.IndexOf('='); if (i < 0) continue; string k = l.Substring(0, i).Trim(), v = l.Substring(i + 1).Trim(); if (k == "slot6") { if (System.Text.RegularExpressions.Regex.IsMatch(v, "^[a-z0-9-]{1,32}$")) Slot6 = v; continue; } if (k == "slot4") { if (System.Text.RegularExpressions.Regex.IsMatch(v, "^[a-z0-9-]{1,32}$")) Slot4 = v; continue; } double d; if (!double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d)) continue;
-            if (k == "gamebar") GbOn = d > 0; else if (k == "central") CenOn = d > 0; else if (k == "central_idle") CenIdle = d; else if (k == "gamebar_idle") GbIdle = d; else if (k == "central_hold_s") CenHold = d; else if (k == "left_invert") Invert = d > 0; else if (k == "core_column") CoreCol = d > 0; else if (k == "arm_lift") ArmLift = (int)d; else if (k == "lanes") LanesOn = d > 0; else if (k == "lanes_pct") LanesPct = (int)d; else if (k == "lower") LowOn = d > 0; else if (k == "core") CoreOn = d > 0; else if (k == "controls_pct") CtlPct = (int)d; else if (k == "core_w") CoreW = (int)d; else if (k == "core_h") CoreH = (int)d; else if (k == "core_idle") CoreIdle = d; else if (k == "cluster_height") CluH = (int)d; else if (k == "cluster") CluOn = d > 0; else if (k == "dev_height") DevH = (int)d; else if (k == "dev_width") DevW = (int)d; else if (k == "devices") DevOn = d > 0; else if (k == "height") H = (int)d; else if (k == "gap") Gap = (int)d; else if (k == "semi_opacity") SemiSet = d; else if (k == "hold_s") HoldS = d; else if (k == "semi_s") SemiS = d; else if (k == "topmost") Topmost = d > 0; }
+            if (k == "gamebar") GbOn = d > 0; else if (k == "central") CenOn = d > 0; else if (k == "central_idle") CenIdle = d; else if (k == "gamebar_idle") GbIdle = d; else if (k == "central_hold_s") CenHold = d; else if (k == "left_invert") Invert = d > 0; else if (k == "core_column") CoreCol = d > 0; else if (k == "arm_lift") ArmLift = (int)d; else if (k == "lanes") LanesOn = d > 0; else if (k == "lanes_pct") LanesPct = (int)d; else if (k == "lower") LowOn = d > 0; else if (k == "core") CoreOn = d > 0; else if (k == "controls_pct") CtlPct = (int)d; else if (k == "core_w") CoreW = (int)d; else if (k == "core_h") CoreH = (int)d; else if (k == "core_idle") CoreIdle = d; else if (k == "cluster_height") CluH = (int)d; else if (k == "cluster") CluOn = d > 0; else if (k == "dev_height") DevH = (int)d; else if (k == "dev_width") DevW = (int)d; else if (k == "devices") DevOn = d > 0; else if (k == "stack") StackOff = d <= 0; else if (k == "height") H = (int)d; else if (k == "gap") Gap = (int)d; else if (k == "semi_opacity") SemiSet = d; else if (k == "hold_s") HoldS = d; else if (k == "semi_s") SemiS = d; else if (k == "topmost") Topmost = d > 0; }
         if (File.Exists(Path.Combine(Root, "state", "constellation-quit"))) { try { File.Delete(Path.Combine(Root, "state", "constellation-quit")); } catch (Exception) { } Log("quit"); Application.Exit(); }
     }
     // the system widget = FanApp's layered window sitting at the position saved in widget.ini (its pop-up menus are
@@ -175,7 +175,7 @@ partial class ConstellationApp : Form {
         if (LanesOn && Slot4 == "off") { lanR = new Rectangle(ctlR.X, ly, cw, lh); ctlR = Rectangle.Empty; }   // 15:38 PT: Lanes + Forge are one multi-page widget (slot6)
         else if (LanesOn) { int lnh = Math.Max(240, (lh - Gap) * LanesPct / 100); lanR = new Rectangle(ctlR.X, ly, cw, lnh); ctlR = new Rectangle(ctlR.X, lanR.Bottom + Gap, cw, Math.Max(160, ly + lh - lanR.Bottom - Gap)); }
         if (Role == 3) want = plxR; if (Role == 4) want = ctlR.IsEmpty ? new Rectangle(-1200, -740, 400, 300) : ctlR; if (Role == 6) want = lanR.IsEmpty ? new Rectangle(-1200, -740, 400, 300) : lanR; if (Role == 5) want = w.IsEmpty ? new Rectangle(scr.Left + Gap, scr.Top + Gap, CoreW, CoreH) : w;
-        if (Invert) { Rectangle S = scr; Func<Rectangle, Rectangle> F = r => r.IsEmpty ? r : new Rectangle(S.Left + S.Right - r.Right, S.Top + S.Bottom - r.Bottom, r.Width, r.Height);
+        if (Invert) { Rectangle S = scr; Func<Rectangle, Rectangle> F = r => r.IsEmpty || (r.X == -1200 && r.Y == -740) ? r : new Rectangle(S.Left + S.Right - r.Right, S.Top + S.Bottom - r.Bottom, r.Width, r.Height);
             stripR = F(stripR); devR = F(devR); cluR = F(cluR); ctlR = F(ctlR); plxR = F(plxR); lanR = F(lanR); w = F(w); want = F(want);
             if (CoreOn && !w.IsEmpty) {   // the Core hugs the bezel; its arm climbs to the dock's top edge on the main monitor
                 Rectangle pri = Screen.PrimaryScreen.Bounds; int armTop = Math.Max(scr.Top, pri.Bottom - 48 - ArmLift), cardX = scr.Right - CoreW;
@@ -185,8 +185,10 @@ partial class ConstellationApp : Form {
                 NotchW = CoreCol && arm && top < devR.Bottom ? CoreW + Gap : 0; NotchH = NotchW > 0 ? devR.Bottom - (top - Gap) : 0;
                 Rectangle coreArm = arm ? new Rectangle(cardX, top, CoreW, core.Bottom - top) : core;
                 if (Role == 5) { ArmPx = arm ? core.Y - top : 0; PortPx = arm ? armTop - top : 0; want = coreArm; }
+                stripR = new Rectangle(stripR.X, stripR.Y, Math.Max(400, cardX - Gap - stripR.X), stripR.Height); if (Role == 0) want = stripR;   // ce 2026-12-15 operator 15:00 PT: one 8 px gap to the Core (was 16)
                 w = coreArm; } }
-        if (want != lastBounds) { lastBounds = want; SetWindowPos(Handle, Topmost ? HWND_TOPMOST : HWND_BOTTOM, want.X, want.Y, want.Width, want.Height, 0x0010); Region = Region.FromHrgn(CreateRoundRectRgn(0, 0, want.Width + 1, want.Height + 1, 28, 28));
+        if (Role == 12) { want = scr; ColumnNecks(scr, stripR, devR, cluR, ctlR, plxR, lanR, w); }
+        if (want != lastBounds) { lastBounds = want; SetWindowPos(Handle, Topmost ? HWND_TOPMOST : HWND_BOTTOM, want.X, want.Y, want.Width, want.Height, 0x0010); Region = Region.FromHrgn(CreateRoundRectRgn(0, 0, want.Width + 1, want.Height + 1, 28, 28)); if (Role == 12) { neckKey = null; Region = new Region(Rectangle.Empty); }
             if (Role == 1 && NotchW > 0 && NotchH > 0) { var rg = Region.FromHrgn(CreateRoundRectRgn(0, 0, want.Width + 1, want.Height + 1, 28, 28)); rg.Exclude(new Rectangle(want.Width - NotchW, want.Height - NotchH, NotchW + 1, NotchH + 1)); Region = rg; }
             if (Role == 5 && ArmPx > 0 && !CoreCol) { var rg = Region.FromHrgn(CreateRoundRectRgn(0, ArmPx, want.Width + 1, want.Height + 1, 28, 28)); rg.Union(Region.FromHrgn(CreateRoundRectRgn(want.Width - 44, 0, want.Width + 28, ArmPx + 30, 28, 28))); Region = rg; }
             Navigate(); }
@@ -207,25 +209,56 @@ partial class ConstellationApp : Form {
             SharedTgt = st;
             SharedOp = Ramp(SharedOp, st, sdt, 4.0, FULL / STACK_OUT_S); }
         double dt = Math.Min(0.25, myAt == DateTime.MinValue ? 0.04 : (now - myAt).TotalSeconds); myAt = now;
-        bool off = (MsfsLeft && Role != 5) || (Role == 4 && Slot4 == "off") || (Role == 1 && !DevOn) || (Role == 2 && !CluOn) || ((Role == 3 || Role == 4 || Role == 6) && !LowOn) || (Role == 6 && !LanesOn) || (Role == 5 && !CoreOn);
+        bool off = (MsfsLeft && Role != 5) || (StackOff && Role != 5) || (Role == 4 && Slot4 == "off") || (Role == 1 && !DevOn) || (Role == 2 && !CluOn) || ((Role == 3 || Role == 4 || Role == 6) && !LowOn) || (Role == 6 && !LanesOn) || (Role == 5 && !CoreOn);
         if (Role == 5 && BumpAt > bumpSeen) { bumpSeen = BumpAt; SharedHot = now; try { if (wv.CoreWebView2 != null) wv.CoreWebView2.PostWebMessageAsString("bump"); } catch (Exception) { } }
         if (Role == 5) { bool stackUp = SharedOp > 0.005 || (SharedHot != DateTime.MinValue && (now - SharedHot).TotalSeconds < Math.Max(1, HoldS + SemiS - STACK_OUT_S));
             target = CoreOn ? (((onMe || onWidget) && op > 0.5) || stackUp ? FULL : CoreIdle) : 0;   // last out: holds full until the whole stack has gone
             op = Ramp(op, target, dt, CORE_IN, CORE_OUT); CoreOp = op; }
         else if (off) op = 0;
         else if (SharedTgt > 0 && SharedWakeAt != DateTime.MinValue) {   // Codex portrait choreography: sections open in order, 40 ms stagger, 350 ms ease-out
-            int idx = Role == 0 ? 0 : Role == 1 ? 1 : Role == 2 ? 2 : Role == 6 ? 4 : Role == 3 ? 5 : 6;
+            int idx = Role == 0 ? 0 : Role == 1 ? 1 : Role == 2 ? 2 : Role == 6 ? 4 : Role == 3 ? 5 : Role == 12 ? 8 : 6;
             // 15:50 PT: the sections deploy out of the Core's corner (70 ms stagger, 420 ms ease-out, sliding 48 px) instead of just appearing
             double k = Math.Max(0, Math.Min(1, ((now - SharedWakeAt).TotalMilliseconds - idx * 70) / 420.0)); wakeE = 1 - Math.Pow(1 - k, 3); op = FULL * wakeE; }
         else { op = SharedOp; wakeE = 1; }
         // operator 17:45 PT: a visible link between the Core and its stack. Core and Devices (the section it rises through) draw the seam.
+        if (Role == 5 && wv != null && wv.CoreWebView2 != null) { string cm = ColumnMode(); if (cm != colSent || (now - colSentAt).TotalSeconds > 5) { colSent = cm; colSentAt = now; try { wv.CoreWebView2.PostWebMessageAsString("colmode:" + cm); } catch (Exception) { } } }
         if ((Role == 1 || Role == 5) && wv != null && wv.CoreWebView2 != null) { int sk = SharedOp > 0.5 ? 1 : 0; if (sk != stackSent || (now - stackSentAt).TotalSeconds > 5) { stackSent = sk; stackSentAt = now; try { wv.CoreWebView2.PostWebMessageAsString("stack:" + sk); } catch (Exception) { } } }
         wantOp = op;
-        if (Role != 5 && !lastBounds.IsEmpty) { int slide = (int)Math.Round((1 - wakeE) * 48); if (slide != slideOff) { slideOff = slide; int sg = Invert ? 1 : -1;
+        if (Role != 5 && Role != 12 && !lastBounds.IsEmpty) { int slide = (int)Math.Round((1 - wakeE) * 48); if (slide != slideOff) { slideOff = slide; int sg = Invert ? 1 : -1;
             SetWindowPos(Handle, IntPtr.Zero, lastBounds.X + sg * slide, lastBounds.Y + sg * slide, 0, 0, 0x0001 | 0x0004 | 0x0010); } }
         if (Role == 5 && CoreOn && op > 0.5 && Bounds.Contains(c) && (DateTime.Now - peekW).TotalMilliseconds > 1000) { peekW = DateTime.Now; try { File.WriteAllText(Path.Combine(Root, "state", "constellation-peek"), "core"); } catch (Exception) { } }   // hovering the Core opens the stack
     }
     double wantOp; int stackSent = -1; DateTime stackSentAt = DateTime.MinValue;
+    // ---- ce 2026-12-15 operator 15:00 PT: the services column as one connected piece, with modes like the game bar ----
+    // DEPLOYED = every section; COMPACT = strip + Core (devices, cluster and the top band tucked away); HIDDEN = the Core alone.
+    // The choice lives in constellation.ini (devices / cluster / lower / stack) so it survives restarts.
+    static bool StackOff = false; string colSent = null; DateTime colSentAt = DateTime.MinValue; string neckKey = null;
+    string ColumnMode() { if (StackOff) return "hide"; if (DevOn && CluOn && LowOn) return "deploy"; if (!DevOn && !CluOn && !LowOn) return "compact"; return "custom"; }
+    void SetColumnMode(string m) {
+        string[] keys = { "devices", "cluster", "lower", "stack" }; string[] vals;
+        if (m == "deploy") vals = new[] { "1", "1", "1", "1" }; else if (m == "compact") vals = new[] { "0", "0", "0", "1" }; else if (m == "hide") vals = new[] { "0", "0", "0", "0" }; else return;
+        try { string f = Path.Combine(Root, "state", "constellation.ini"); var lines = File.Exists(f) ? File.ReadAllLines(f).ToList() : new System.Collections.Generic.List<string>();
+            if (File.Exists(f)) File.Copy(f, f + ".prev-colmode", true);
+            for (int i = 0; i < keys.Length; i++) { int at = lines.FindIndex(l => l.Trim().StartsWith(keys[i] + "=")); if (at >= 0) lines[at] = keys[i] + "=" + vals[i]; else lines.Add(keys[i] + "=" + vals[i]); }
+            File.WriteAllLines(f, lines.ToArray()); } catch (Exception e) { Log("colmode: " + e.Message); return; }
+        foreach (var w in All) w.cfgAt = DateTime.MinValue; SharedHot = DateTime.Now; Log("column mode " + m); }
+    // Glass necks across the 8 px gaps between neighbouring sections (the game zone's bridge language). The frame window sits beneath
+    // the sections and its region is exactly the necks, so nothing else on the screen is covered and clicks pass through.
+    void ColumnNecks(Rectangle scr, Rectangle stripR, Rectangle devR, Rectangle cluR, Rectangle ctlR, Rectangle plxR, Rectangle lanR, Rectangle core) {
+        var parts = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, Rectangle>>();
+        Action<string, Rectangle, bool> add = (id, r, on) => { if (on && !r.IsEmpty && r.Width > 0 && r.Height > 0 && scr.Contains(r.Location)) parts.Add(new System.Collections.Generic.KeyValuePair<string, Rectangle>(id, r)); };
+        add("strip", stripR, true);
+        if (DevOn) { if (NotchW > 0 && NotchH > 0) { add("dev", new Rectangle(devR.X, devR.Y, devR.Width - NotchW, devR.Height), true); add("dev", new Rectangle(devR.X, devR.Y, devR.Width, devR.Height - NotchH), true); } else add("dev", devR, true); }
+        add("clu", cluR, CluOn); add("ctl", ctlR, LowOn && Slot4 != "off"); add("plx", plxR, LowOn); add("lan", lanR, LowOn && LanesOn); add("core", core, CoreOn);
+        var necks = new System.Collections.Generic.List<Rectangle>(); const int T = 26;
+        for (int i = 0; i < parts.Count; i++) for (int j = 0; j < parts.Count; j++) { if (i == j || parts[i].Key == parts[j].Key) continue; Rectangle a = parts[i].Value, b = parts[j].Value;
+            int gy = b.Top - a.Bottom, gx = b.Left - a.Right;
+            if (gy > 0 && gy <= Gap + 2) { int l = Math.Max(a.Left, b.Left), r = Math.Min(a.Right, b.Right); if (r - l >= 60) { foreach (double f in (r - l >= 900 ? new[] { .25, .75 } : new[] { .5 })) { int cx = l + (int)((r - l) * f); necks.Add(new Rectangle(cx - T / 2, a.Bottom - 1, T, gy + 2)); } } }
+            if (gx > 0 && gx <= Gap + 2) { int t = Math.Max(a.Top, b.Top), bt = Math.Min(a.Bottom, b.Bottom); if (bt - t >= 60) { int cy = t + (bt - t) / 2; necks.Add(new Rectangle(a.Right - 1, cy - T / 2, gx + 2, T)); } } }
+        var dedup = necks.Distinct().ToList(); string key = string.Join(";", dedup.Select(n => (n.X - scr.X) + "," + (n.Y - scr.Y) + "," + n.Width + "," + n.Height)) + "|" + (Opacity > 0 ? 1 : 0);
+        if (key == neckKey || !IsHandleCreated) return; neckKey = key;
+        var rg = new Region(Rectangle.Empty); foreach (var n in dedup) rg.Union(new Rectangle(n.X - scr.X, n.Y - scr.Y, n.Width, n.Height)); Region = rg;
+        try { if (wv != null && wv.CoreWebView2 != null) wv.CoreWebView2.PostWebMessageAsString("necks:[" + string.Join(",", dedup.Select(n => "[" + (n.X - scr.X) + "," + (n.Y - scr.Y) + "," + n.Width + "," + n.Height + "]")) + "]"); } catch (Exception) { } }
     // ---- Role 7: central monitor (Sunburst clock + wedges + cards). Own primary: the clock rests at CenIdle, wakes on hover.
     // The page tells us exactly what it draws ("R:" polygons in 3440x1440 logical px); the window region follows it, so the
     // desktop shows through everywhere else (gutters included). "H:1" = hide (Game Space / overnight).
@@ -236,6 +269,8 @@ partial class ConstellationApp : Form {
     void OnPageMsg(string m) {
         if (m == null) return;
         if (Role == 8 && (m == "GQ" || m == "GF" || m.StartsWith("GP:") || m.StartsWith("GR:"))) { GamePinMsg(m); return; }   // ce 2026-12-15 operator 13:17 PT: game shelf pins
+        if (Role == 12 && m == "NQ") { neckKey = null; return; }   // the column page asks for its necks after it loads
+        if (Role == 5 && m.StartsWith("SM:")) { SetColumnMode(m.Substring(3)); return; }   // ce 2026-12-15 operator 15:00 PT: services column modes
         if (m == "Q:0" && Role == 11) { WheelShow(false); return; }
         if (m.StartsWith("H:")) { cenHide = m == "H:1"; return; }
         if (m == "W:1" || m == "W:0") { cenPin = m == "W:1"; return; }
@@ -510,7 +545,7 @@ partial class ConstellationApp : Form {
             sbdDone = true; SbdStatus("generated", u.Length > 120 ? u.Substring(0, 120) : u); await System.Threading.Tasks.Task.Delay(1500); SbdOffscreen();
         }
     }
-    void Apply() { double visibleOp=FrameOpacity(wantOp); PublishIdleSurface(visibleOp>0 || wantOp>0 || frameGate.Closing); bool appearing = Opacity < 0.01 && visibleOp >= 0.01; if (Math.Abs(Opacity - visibleOp) > 0.004 || (visibleOp == 0 && Opacity != 0)) Opacity = visibleOp; SetClickThrough(Role >= 7 ? visibleOp < 0.3 : visibleOp < 0.05 && Role != 5);
+    void Apply() { double visibleOp=FrameOpacity(wantOp); PublishIdleSurface(visibleOp>0 || wantOp>0 || frameGate.Closing); bool appearing = Opacity < 0.01 && visibleOp >= 0.01; if (Math.Abs(Opacity - visibleOp) > 0.004 || (visibleOp == 0 && Opacity != 0)) Opacity = visibleOp; SetClickThrough(Role == 12 ? true : Role >= 7 ? visibleOp < 0.3 : visibleOp < 0.05 && Role != 5);
         if (appearing && !Topmost) SetWindowPos(Handle, HWND_BOTTOM, 0, 0, 0, 0, 0x0013); }   // reappear beneath normal windows (NOSIZE|NOMOVE|NOACTIVATE)
     bool? idleSurfaceVisible; string idleSurfaceToken;
     void PublishIdleSurface(bool visible) { if(wv==null||wv.CoreWebView2==null||frameGate.Token==null)return;
@@ -523,7 +558,7 @@ partial class ConstellationApp : Form {
         bool moving=All.Any(f=>Math.Abs(f.wantOp-f.Opacity)>.004||f.frameGate.Closing);
         if(input||moving)idleFastUntil=now.AddSeconds(1);
         if(read)foreach(var f in All)f.TrackPointerLeave(p);
-        Master.Interval=Quiet?250:now<idleFastUntil?33:100;
+        Master.Interval=Quiet?250:moving?16:now<idleFastUntil?33:100;   // ce 2026-12-15 operator 15:00 PT: 60 fps while a fade/slide runs
     }
     // ce 2026-12-15 (operator: lingering dark panel after the clock/central closes): Windows does not reliably deliver a
     // mouse-leave to the page when the clipped region changes under the cursor, so the page stayed "awake" (tooltip frozen,

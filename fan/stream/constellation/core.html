@@ -36,8 +36,10 @@ h4 b{color:var(--mute);letter-spacing:.04em;text-transform:none}
 .tip{position:absolute;right:6px;top:26px;width:206px;max-height:300px;overflow:hidden;z-index:9;padding:6px 8px;border-radius:9px;background:rgba(18,14,40,.97);box-shadow:inset 0 0 0 1px rgba(255,90,106,.55),0 6px 18px rgba(0,0,0,.5);font:600 8.5px 'Segoe UI';color:#e9e5ff;display:none}.tip b{color:#ff8a96}.tip div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:1px 0}.alert:hover+.tip,.tip:hover{display:block}
 .alert{cursor:default;position:absolute;right:10px;top:8px;font:800 9px "Segoe UI";padding:2px 6px;border-radius:8px;background:rgba(255,90,106,.2);color:#ffb3bc;box-shadow:inset 0 0 0 1px rgba(255,90,106,.7);display:none}
 .label{position:absolute;left:0;right:0;top:196px;text-align:center;font:800 9px "Segoe UI";letter-spacing:.3em}
+#colm{position:absolute;left:8px;top:8px;width:44px;height:16px;padding:0;border:1px solid rgba(155,130,159,.42);border-radius:8px;background:#221b29;box-shadow:inset 0 1px 0 rgba(255,255,255,.06);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;z-index:5;opacity:.85;transition:opacity .2s}
+#colm:hover{opacity:1}#colm i{display:block;width:5px;height:5px;border-radius:50%;background:rgba(155,150,184,.45);transition:all .18s}#colm i.on{width:7px;height:7px;background:#2be7df}
 #lnk{position:fixed;pointer-events:none;opacity:0;transition:opacity .45s ease .15s;box-sizing:border-box;border-color:#2be7df;border-style:solid;filter:drop-shadow(0 0 6px rgba(43,231,223,.75))}#lnk.on{opacity:1}</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-portrait.css">
-<div id=stage class=sm><img id=kglow class=kl alt=""><img id=ktrack class="kl spinslow" alt=""><canvas id=cv width=464 height=464 style="width:232px;height:232px"></canvas><img id=kspark class="kl spinrev" alt=""><svg id=rings width=232 height=232></svg><div id=alert class=alert></div><div id=alerttip class=tip></div><div id=label class=label></div><div class=now id=now></div></div>
+<div id=stage class=sm><img id=kglow class=kl alt=""><img id=ktrack class="kl spinslow" alt=""><canvas id=cv width=464 height=464 style="width:232px;height:232px"></canvas><img id=kspark class="kl spinrev" alt=""><svg id=rings width=232 height=232></svg><div id=alert class=alert></div><div id=alerttip class=tip></div><div id=label class=label></div><div class=now id=now></div><button id=colm type=button aria-label="Services column mode"><i></i><i></i><i></i></button></div>
 <link rel="stylesheet" href="axis-panels.css"><script src="axis-panels.js" data-panel="core"></script>
 <script src="aperture-ui.js"></script><script src="aperture-portrait.js"></script><script src="smooth.js"></script>
 <script>
@@ -113,4 +115,11 @@ fit();pCH();ApertureIdle.poll(pCH,10000);pD().then(pPC);pLV();ApertureIdle.poll(
 </script>
 <script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script>
 
-<script defer src="widget-host-frame.js"></script>
+<script defer src="widget-host-frame.js">
+// ce 2026-12-15 operator 15:00 PT: services column modes (DEPLOYED / COMPACT / HIDDEN), same three-dot tab as the game bar grip.
+// Click cycles; the host owns the state (constellation.ini) and reports it back as "colmode:<m>".
+(()=>{const b=$('colm');if(!b)return;const M=['deploy','compact','hide'],N={deploy:'DEPLOYED: every section',compact:'COMPACT: strip + Core',hide:'HIDDEN: Core only',custom:'CUSTOM'};let cur='deploy';
+ const paint=()=>{const i=M.indexOf(cur);[...b.children].forEach((d,k)=>d.classList.toggle('on',k===i));b.title='Services column · '+N[cur]+' · click to change'};
+ b.addEventListener('click',e=>{e.stopPropagation();const i=M.indexOf(cur);cur=M[(i<0?0:i+1)%3];paint();try{window.chrome.webview.postMessage('SM:'+cur)}catch(_){}});
+ try{window.chrome.webview.addEventListener('message',e=>{if(typeof e.data==='string'&&e.data.startsWith('colmode:')){cur=e.data.slice(8);paint()}})}catch(_){}paint()})();
+</script>

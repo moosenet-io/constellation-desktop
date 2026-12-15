@@ -1,0 +1,21 @@
+<!doctype html><meta charset=utf-8><title>MooseNet services column frame</title>
+<!-- ce 2026-12-15 operator 15:00 PT: the connective tissue of the portrait (services) column. The widget host lays out the sections and
+     sends the neck rectangles (screen-local px) that bridge each 8 px gap between neighbours; this page paints them in the panels'
+     material. The host clips the window to exactly these rectangles and keeps it under the sections and click-through. -->
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}canvas{position:fixed;inset:0;width:100%;height:100%}</style>
+<script defer src="widget-host-frame.js"></script>
+<canvas id=cv></canvas>
+<script>
+'use strict';
+const cv=document.getElementById('cv'),X=cv.getContext('2d');let NECKS=[];
+function draw(){const dpr=devicePixelRatio||1,w=Math.round(innerWidth*dpr),h=Math.round(innerHeight*dpr);if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+ X.setTransform(dpr,0,0,dpr,0,0);X.clearRect(0,0,innerWidth,innerHeight);
+ for(const[x,y,nw,nh]of NECKS){const vert=nh<nw;   // short and wide = it crosses a gap between sections above and below: exposed edges are its left and right sides
+  const g=vert?X.createLinearGradient(x,0,x+nw,0):X.createLinearGradient(0,y,0,y+nh);g.addColorStop(0,'#120e20');g.addColorStop(.5,'#1d1630');g.addColorStop(1,'#120e20');
+  X.fillStyle=g;X.fillRect(x,y,nw,nh);X.strokeStyle='rgba(190,170,214,.42)';X.lineWidth=1;X.beginPath();
+  if(vert){X.moveTo(x+.5,y);X.lineTo(x+.5,y+nh);X.moveTo(x+nw-.5,y);X.lineTo(x+nw-.5,y+nh)}else{X.moveTo(x,y+.5);X.lineTo(x+nw,y+.5);X.moveTo(x,y+nh-.5);X.lineTo(x+nw,y+nh-.5)}X.stroke();
+  X.fillStyle='rgba(43,231,223,.55)';if(vert)X.fillRect(x+nw/2-.5,y+1,1,nh-2);else X.fillRect(x+1,y+nh/2-.5,nw-2,1)}}
+try{window.chrome.webview.addEventListener('message',e=>{if(typeof e.data!=='string'||!e.data.startsWith('necks:'))return;try{NECKS=JSON.parse(e.data.slice(6))}catch(_){NECKS=[]}draw()});window.chrome.webview.postMessage('NQ')}catch(_){}
+addEventListener('resize',draw);
+if(new URLSearchParams(location.search).get('sample')==='1'){NECKS=[[712,632,20,16],[350,632,26,12],[1060,632,26,12],[360,1700,26,12],[1080,1700,26,12],[1190,2240,12,26]];draw()}
+</script>
