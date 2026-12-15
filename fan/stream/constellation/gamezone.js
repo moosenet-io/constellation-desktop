@@ -256,7 +256,7 @@ function gzWeek(c,y){const m=WK_MODES[WKM];y=wkTop(c,y);if(!GB||!GB.week)return 
 function gzMat2(P,x,y,w,h){const g0=ApertureUI.material(()=>{const g0=X.createLinearGradient(0,y,0,y+Math.min(h,140));g0.addColorStop(0,'rgba(31,23,39,.97)');g0.addColorStop(1,'rgba(27,20,34,.97)');return g0},T.glass);X.fillStyle=g0;X.fill(P);X.strokeStyle='rgba(255,255,255,.08)';X.lineWidth=1;X.stroke(P)}
 function gzIco(id,glyph,x,y,sz,c){const im=id?iconImg(id):null;X.save();X.beginPath();X.roundRect(x,y,sz,sz,sz*.26);X.fillStyle='rgba(255,255,255,.06)';X.fill();X.clip();if(im)X.drawImage(im,x,y,sz,sz);else txt(glyph?String(glyph).slice(0,2):'•',x+sz/2,y+sz*.66,c||T.mute,F_(700,Math.round(sz*.42)),'center');X.restore()}
 // one frame path: bar (bottom) + spine (right) + arm (top), rounded at every joint like the rest of the desk
-function gzFrame(k){const fx=fxE(),RAIL_Y=BAR_Y-RAIL_H+(1440-12-(BAR_Y-RAIL_H))*GE(CV.b),sw=SP_W0*(1-.45*CV.s)+(SP_W1-SP_W0)*fx*(1-CV.s),ah=ARM_H0*(1-.45*CV.a)+(ARM_H1-ARM_H0)*fx*(1-CV.a),ax=2560-(2560-armX0())*k.arm,spTop=ah+(RAIL_Y-ah)*(1-k.sp),bx=GZR-30-(GZR-GZH)*GE(CV.w),bx1=bx+(2560-bx)*k.bar,bxs=bx-(GZH+2)*GE(CV.w),pts=[];
+function gzFrame(k){const fx=fxE(),RAIL_Y=BAR_Y-RAIL_H+(1440-12-(BAR_Y-RAIL_H))*GE(CV.b),sw=SP_W0*(1-.45*CV.s)+(SP_W1-SP_W0)*fx*(1-CV.s),ah=ARM_H0*(1-.45*CV.a)+(ARM_H1-ARM_H0)*fx*(1-CV.a),ax=2560-(2560-armX0())*k.arm,spTop=ah+(RAIL_Y-ah)*(1-k.sp),bx=GZR-30-(GZR-GZH)*GE(CV.w),bx1=bx+(2560-bx)*k.bar,bxs=bx-34*(1-GE(CV.w))-(GZH+2)*GE(CV.w),pts=[];
  if(k.bar<=0.001)return null;if(k.sp>0.001&&k.bar>0.999){if(k.arm>0.001)pts.push([ax,0],[2600,0]);else pts.push([2560-sw,spTop],[2600,spTop]);pts.push([2600,1480],[bxs,1480],[bxs,RAIL_Y],[2560-sw,RAIL_Y]);if(k.arm>0.001)pts.push([2560-sw,ah],[ax,ah]);}
  else pts.push([bxs,RAIL_Y],[bx1,RAIL_Y],[bx1,1480],[bxs,1480]);const P=arPath(pts,Math.min(22,(1440-RAIL_Y)/2,sw/2+2));gzMat2(P,bxs,0,2560-bxs,1440);return{sw,ah,ax,spTop,bx,bx1,pts,railY:RAIL_Y}}
 // ce 2026-12-15 operator 13:36 PT: the island waits for a deliberate hover (420 ms) before opening, grows over 300 ms, fades its list in
@@ -288,7 +288,7 @@ function gzSpineContent(fr){const fx=fxE();if(fx<0.7)return;X.save();X.globalAlp
  const p=PCX;if(p){spaced('DESK',x0,y0+48,T.dim,F_(700,7),1);txt(num(p.load_w)+' W',x0,y0+63,T.ink,F_(600,10.5));txt(num(p.water_est_c,1)+'° loop',x0,y0+77,T.mute,F_(500,9))}X.restore()}
 // ---------- game discs: a corner peeks past the edge at rest; hover pushes them out with the spine ----------
 const gzGy=G=>({factorio:150,rimworld:270,starwright:390,msfs:510,racer:630,add:750})[G.id]||G.y;
-function gzGadgets(fr){const fx=fxE()*(1-CV.s),cx0=2560+38-DISC_PEEK*(1-CV.s)+CV.s*14,cx=cx0-(cx0-(2560-SP_W1/2+2))*fx;for(const G of GAMES.concat([{id:'add',name:'Add game',c:'#9b96b8'}])){const n=$('n-'+G.id);if(!n)continue;n.style.left=cx+'px';n.style.top=gzGy(G)+'px';G.y=gzGy(G);
+function gzGadgets(fr){const fx=fxE()*(1-CV.s),cx0=2560+38-DISC_PEEK*(1-CV.s)+CV.s*14,cx=cx0-(cx0-(2560-SP_W1/2+2))*fx;gzSockets(fr,cx);for(const G of GAMES.concat([{id:'add',name:'Add game',c:'#9b96b8'}])){const n=$('n-'+G.id);if(!n)continue;n.style.left=cx+'px';n.style.top=gzGy(G)+'px';G.y=gzGy(G);
   n.style.clipPath='none';if(G.id==='add')continue;const sa=steamFor(G),img=n.querySelector('img.gi');if(sa&&img&&img.dataset.a!==sa.appid){img.dataset.a=sa.appid;img.src='/constellation/steam/icon?appid='+sa.appid;img.onload=()=>{img.style.display='block';const gl=n.querySelector('svg .glyph');if(gl)gl.style.display='none'}}}
  for(const G of GAMES.concat([{id:'add'}]))GZREG.push(Array.from({length:16},(_,i)=>[cx+40*Math.cos(i/16*2*Math.PI),gzGy(G)+40*Math.sin(i/16*2*Math.PI)]))}
 // ---------- cards in the wedge ----------
@@ -339,12 +339,12 @@ function gzDraw(){const now=performance.now();if((FXON||gzConnectedHold())!==(FX
  X.setTransform(1,0,0,1,0,0);X.clearRect(0,0,w,h);if(Q.get('sample')&&Q.get('bg')!=='0'){X.fillStyle=T.bg;X.fillRect(0,0,w,h)}const s0=SC*dpr;X.setTransform(s0,0,0,s0,0,0);AHIT=[];GZREG=[];ISLR=null;GPAD=null;lowerGrip.style.display='none';
  const gd=$('gads');if(full){gd.style.opacity=0;gd.style.pointerEvents='none';sendRegion();return}gd.style.opacity=k.sp>.999?'1':'0';gd.style.pointerEvents=k.sp>.999?'auto':'none';gd.inert=k.sp<=.999;
  /* operator 2026-12-11 17:07 PT: no structural link bars over the game wedge */const fr=gzFrame(k);if(fr){GZREG.push(fr.pts.map(q=>[Math.min(2560,q[0]),Math.min(1440,q[1])]));if(k.bar>0.98){if(CV.b<0.35){X.save();X.globalAlpha=1-CV.b/0.35;gzRail(fr);gzIsland(fr);gzRow(fr);X.restore()}}if(k.arm>0.9){if(CV.a<0.35){gzArmContent(fr);gzStreamArm(fr)}gzPanel(fr);gzLaunchers(fr);gzStreamStub(fr)}if(k.sp>.999){if(CV.s<0.35)gzSpineContent(fr);gzGadgets(fr)}if(k.bar>0.98){gzCorner(fr);gzMenu(fr);gzLowerGrip(fr,k)}}
- const M=gzCards();for(const c of GZ_CELLS){const kk=k.c[c.k]*(c.id==='hub'?1-GE(CV.b):1-GE(CV.w))*(c.id==='week'?1-GE(CV.k):1);if(kk<=0.001)continue;X.save();X.globalAlpha=kk;const sc=(RMO?1:0.9+0.1*kk)*zk;X.translate(GZO.x*(1-sc),GZO.y*(1-sc));X.scale(sc,sc);
+ const M=gzCards();gzBridges(k,zk);for(const c of GZ_CELLS){const kk=gzCellK(c,k);if(kk<=0.001)continue;X.save();X.globalAlpha=kk;const sc=(RMO?1:0.9+0.1*kk)*zk;X.translate(GZO.x*(1-sc),GZO.y*(1-sc));X.scale(sc,sc);
   const bb=c.bb,gr=ApertureUI.material(()=>{const gr=X.createRadialGradient(bb.x0,bb.y1,0,bb.x0,bb.y1,Math.max(bb.x1-bb.x0,bb.y1-bb.y0)*1.1);gr.addColorStop(0,'rgba(31,23,39,.97)');gr.addColorStop(.6,'rgba(27,20,34,.96)');gr.addColorStop(1,'rgba(27,20,34,.96)');return gr},T.glass);
   const card=M[c.id]||{label:'',c:T.amber};X.fillStyle=gr;X.fill(c.path);X.globalAlpha=kk;X.strokeStyle='rgba(155,130,159,.36)';X.lineWidth=1.25;X.stroke(c.path);/* ce 2026-12-15 operator 09:45: services-cluster hairline; accent stays on the title */
   if(kk>0.85){X.save();X.clip(c.path);if(c.id==='hub')gzHub(c);else{let y=arHead(c,card,bb.y0+10);for(let dy=14;y==null&&dy<200;dy+=14)y=arHead(c,card,bb.y0+10+dy);try{if(y!=null)card.f(c,y+4)}catch(e){if(!window.__gzErr){window.__gzErr=1;console.error(c.id,e)}}}X.restore()}
   X.restore();GZREG.push(c.pts.map(q=>[Math.round(q[0]*sc),Math.round(GZO.y-(GZO.y-q[1])*sc)]))}
- flyTrack();gzPublishHold();sendRegion();return !!(moving||FX>0&&FX<1)}
+ if(fr)gzDockFillet(fr,k,zk);flyTrack();gzPublishHold();sendRegion();return !!(moving||FX>0&&FX<1)}
 // hover: the spine/arm/discs open together; the island opens on its own
 addEventListener('mousemove',e=>{const x=e.clientX/SC,y=e.clientY/SC,fr={sw:SP_W0+(SP_W1-SP_W0)*fxE(),ah:ARM_H0+(ARM_H1-ARM_H0)*fxE()};
  const onSide=CV.s<0.5&&x>=2560-fr.sw-8-(fxE()<0.5?40:0)&&y<BAR_Y||CV.a<0.5&&y<=fr.ah+6&&x>=armX0()||!!(e.target.closest&&e.target.closest('.gad'))||gzConnectedHold();if(onSide){FXON=true;fxLeave=0}else if(FXON&&!fxLeave){fxLeave=performance.now();setTimeout(()=>{if(fxLeave&&performance.now()-fxLeave>=600){FXON=false;fxLeave=0;gzDirty()}},620)}
@@ -457,8 +457,8 @@ let WKM=0,WKAT=performance.now(),WKHOV=false;
 setInterval(()=>{if(!WKHOV&&!document.hidden&&CV.k<.5&&performance.now()-WKAT>9000){WKM=(WKM+1)%WK_MODES.length;WKAT=performance.now();gzDirty()}},1000);
 const gzPip=(pts,x,y)=>{let o=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])o=!o}return o};
 function gzWeekHover(x,y){const c=GZ_CELLS.find(q=>q.id==='week'),h=!!c&&gzPip(c.pts,x,y);if(h!==WKHOV){WKHOV=h;if(!h)WKAT=performance.now()}}
-function wkTop(c,y){const sp=arSpan(c.pts,y,y+12,10);if(!sp)return y;for(let i=0;i<WK_MODES.length;i++){X.beginPath();X.arc(sp[1]-6-(WK_MODES.length-1-i)*9,y+6,i===WKM?3:2.2,0,7);X.fillStyle=i===WKM?T.teal:'rgba(255,255,255,.2)';X.fill()}
- arHit(sp[1]-12-(WK_MODES.length-1)*9,y-2,16+(WK_MODES.length-1)*9,16,{k:'wkm'},['Week card · '+WK_LAB[WK_MODES[WKM]][0].toLowerCase(),'click for the next view · views change on their own when idle']);return y}
+function wkTop(c,y){const sp=arSpan(c.pts,y,y+12,10);if(!sp)return y;for(let i=0;i<WK_MODES.length;i++){X.beginPath();X.arc(sp[1]-4-(WK_MODES.length-1-i)*8,y+6,i===WKM?3:2.2,0,7);X.fillStyle=i===WKM?T.teal:'rgba(255,255,255,.2)';X.fill()}
+ arHit(sp[1]-10-(WK_MODES.length-1)*8,y-2,16+(WK_MODES.length-1)*9,16,{k:'wkm'},['Week card · '+WK_LAB[WK_MODES[WKM]][0].toLowerCase(),'click for the next view · views change on their own when idle']);return y}
 const wkDays=()=>Object.keys((GB&&GB.week)||{}).sort(),wkTot=d=>Object.values(GB.week[d]||{}).reduce((a,b)=>a+b,0);
 function wkSess(){const now=Date.now()/1e3;return ((GB&&GB.wsess)||[]).concat((GB&&GB.sessions)||[]).map(q=>({id:q[0],a:q[1],b:q[2]||now})).filter(q=>q.b>q.a)}
 function wkFriends(){const F=GB&&GB.friends;return F&&F.ok&&Array.isArray(F.friends)?F.friends:null}
@@ -467,8 +467,8 @@ function wkFriendDay(d){const fr=wkFriends();if(!fr)return null;const v=fr.filte
 function wkFriend2w(){const fr=wkFriends();if(!fr)return null;const pub=fr.filter(f=>f.public);if(!pub.length)return null;return pub.reduce((a,f)=>a+(f.recent||[]).reduce((x,g)=>x+(g.m2w||0),0),0)/pub.length*60/14}
 function wkBars(c,y){const days=wkDays(),tots=days.map(wkTot),fd=days.map(wkFriendDay),f2=fd.every(v=>v==null)?wkFriend2w():null,fr=wkFriends();
  const mx=Math.max(3600,...tots,...fd.filter(v=>v!=null),f2||0);
- {const s0=arSpan(c.pts,y,y+14,10);if(s0){txt(dur(tots.reduce((a,b)=>a+b,0))||'0 min',s0[0],y+12,T.ink,F_(600,11),'left',(s0[1]-s0[0])*.45);
-  txt(fr?(fd.some(v=>v!=null)?'┊ friends avg':f2!=null?'┄ friends avg/day':'friends: no public play'):(GB.friends&&GB.friends.ok===false?'friends: unavailable':'friends: not connected'),s0[1]-48,y+12,fr?'#9bd6ff':T.dim,F_(600,8.5),'right',(s0[1]-s0[0])*.5)}}
+ {const s0=arSpan(c.pts,y,y+14,10);if(s0){txt(dur(tots.reduce((a,b)=>a+b,0))||'0 min',s0[0],y+12,T.ink,F_(600,11),'left',s0[1]-s0[0]-(fr&&s0[1]-s0[0]>170?130:36));
+  if(fr&&s0[1]-s0[0]>170)txt(fd.some(v=>v!=null)?'┊ friends':f2!=null?'┄ friends/day':'',s0[1]-48,y+12,'#9bd6ff',F_(600,8.5),'right',(s0[1]-s0[0])*.4)}}
  const sp=arSpan(c.pts,y+22,c.bb.y1-22,10);if(!sp)return y;const x0=sp[0]+4,bw=Math.min(22,(sp[1]-sp[0]-8)/7-6),yb=c.bb.y1-22,hMax=yb-(y+26);
  days.forEach((d,i)=>{let yy=yb;const x=x0+i*(bw+6);for(const[id,v]of Object.entries(GB.week[d])){const h=hMax*v/mx;X.fillStyle=gcol(id);X.fillRect(x,yy-h,bw,h);yy-=h}
   const fv=fd[i];if(fv!=null){const h=Math.max(1,hMax*fv/mx);X.setLineDash([2,2]);X.strokeStyle='rgba(155,214,255,.85)';X.lineWidth=1.2;X.strokeRect(x-1.5,yb-h,bw+3,h);X.setLineDash([])}
@@ -520,3 +520,22 @@ addEventListener('mousedown',e=>{if(e.button!==0)return;const ah=arPick(e.client
 addEventListener('mouseup',hubCancel,true);addEventListener('blur',hubCancel);
 addEventListener('mousemove',e=>{const h=HUBH;if(h&&Math.hypot(e.clientX/SC-h.x,e.clientY/SC-h.y)>h.r*1.15)hubCancel()});
 try{window.chrome.webview.addEventListener('message',e=>{if(e.data==='APLEAVE1')hubCancel()})}catch(_){}
+
+
+// ---------- ce 2026-12-15 operator 14:39 PT: bridges and docks. Every piece of the game zone connects to its neighbours in the
+// same language as the central cluster: glass necks with a hairline edge across each gap, drawn UNDER the cells so only the neck
+// shows; the week card docks onto the bottom bar with a concave fillet; the game discs sit in recessed sockets on the spine.
+function gzCellK(c,k){return k.c[c.k]*(c.id==='hub'?1-GE(CV.b):1-GE(CV.w))*(c.id==='week'?1-GE(CV.k):1)}
+function gzNeck(a,b,w,al){const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1,nx=-dy/L*w/2,ny=dx/L*w/2;X.save();X.globalAlpha*=al;X.beginPath();X.moveTo(a[0]+nx,a[1]+ny);X.lineTo(b[0]+nx,b[1]+ny);X.lineTo(b[0]-nx,b[1]-ny);X.lineTo(a[0]-nx,a[1]-ny);X.closePath();
+ X.fillStyle='rgba(38,30,47,.98)';X.fill();X.strokeStyle='rgba(155,130,159,.5)';X.lineWidth=1.25;X.beginPath();X.moveTo(a[0]+nx,a[1]+ny);X.lineTo(b[0]+nx,b[1]+ny);X.moveTo(a[0]-nx,a[1]-ny);X.lineTo(b[0]-nx,b[1]-ny);X.stroke();X.restore();
+ GZREG.push([[a[0]+nx,a[1]+ny],[b[0]+nx,b[1]+ny],[b[0]-nx,b[1]-ny],[a[0]-nx,a[1]-ny]].map(([x,y])=>[Math.max(0,Math.min(2560,x)),Math.max(0,Math.min(1440,y))]))}
+function gzBridges(k,zk){const C=id=>GZ_CELLS.find(c=>c.id===id),hub=C('hub'),sh=C('shelf'),wk=C('week'),kh=gzCellK(hub,k),ks=gzCellK(sh,k),kw=gzCellK(wk,k),P=(deg,r)=>[GZO.x+r*Math.cos(deg*Math.PI/180),GZO.y+r*Math.sin(deg*Math.PI/180)];
+ const pairs=[[kh,ks,P(-67,GZH-16),P(-67,GZH+16)],[kh,kw,P(-22,GZH-16),P(-22,GZH+16)]],rm=(GZH+GZR)/2;pairs.push([ks,kw,P(-50,rm),P(-38,rm)]);
+ for(const[a,b,p0,p1]of pairs){const al=Math.min(a,b);if(al<=.6)continue;const sc=(RMO?1:0.9+0.1*al)*zk;X.save();X.translate(GZO.x*(1-sc),GZO.y*(1-sc));X.scale(sc,sc);gzNeck(p0,p1,26,(al-.6)/.4);X.restore()}}
+function gzDockFillet(fr,k,zk){const wk=GZ_CELLS.find(c=>c.id==='week'),kw=gzCellK(wk,k);if(kw<=.6||k.bar<.98||zk!==1)return;gzFillet(fr.railY,GZR-GZG/2,RMO?1:0.9+0.1*kw,(kw-.6)/.4)}
+function gzFillet(y,R,sc,al){const r=16;
+ const xAt=yy=>Math.sqrt(Math.max(0,R*R-(GZO.y-yy)*(GZO.y-yy)))*sc,xa=xAt(y),xb=xAt(y-r);if(!(xa>0))return;
+ X.save();X.globalAlpha*=al;X.beginPath();X.moveTo(xb-3,y-r);X.quadraticCurveTo(xa+1,y,xa+r+2,y);X.lineTo(xa+r+2,y+3);X.lineTo(xb-6,y+3);X.closePath();X.fillStyle='rgba(31,23,39,.98)';X.fill();
+ X.beginPath();X.moveTo(xb-1,y-r+1);X.quadraticCurveTo(xa+1,y,xa+r+2,y);X.strokeStyle='rgba(155,130,159,.36)';X.lineWidth=1.25;X.stroke();X.restore();GZREG.push([[xb-6,y-r-2],[xa+r+4,y-2],[xa+r+4,y+4],[xb-6,y+4]])}
+function gzSockets(fr,cx){if(CV.s>.5)return;const fx=fxE();for(const G of GAMES.concat([{id:'add'}])){const y=gzGy(G);X.save();X.globalAlpha*=.55+.45*fx;X.beginPath();X.arc(cx,y,41,0,7);X.fillStyle='rgba(14,10,20,.92)';X.fill();
+ X.strokeStyle='rgba(155,130,159,.36)';X.lineWidth=1.25;X.stroke();X.beginPath();X.arc(cx,y,44,Math.PI*.55,Math.PI*1.45);X.strokeStyle='rgba(255,255,255,.06)';X.lineWidth=2;X.stroke();X.restore()}}
