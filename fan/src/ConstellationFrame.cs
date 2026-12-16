@@ -1,9 +1,9 @@
 using System;using System.Drawing;using System.Drawing.Drawing2D;using System.Globalization;using System.Collections.Generic;using System.Web.Script.Serialization;using MooseNet.WidgetFrames;
 partial class ConstellationApp {
  readonly FrameGate frameGate=new FrameGate();string frameUrl;readonly System.Diagnostics.Stopwatch frameClock=System.Diagnostics.Stopwatch.StartNew();
- void InitFrame(){AllowTransparency=true;BackColor=Color.FromArgb(1,2,3);TransparencyKey=BackColor;wv.DefaultBackgroundColor=Color.Transparent;}
+ void InitFrame(){if(Satin)return;AllowTransparency=true;BackColor=Color.FromArgb(1,2,3);TransparencyKey=BackColor;wv.DefaultBackgroundColor=Color.Transparent;}
  string PrepareFrameNavigation(string url){frameGate.Navigate(Guid.NewGuid().ToString("N"));Opacity=0;frameUrl=url+(url.Contains("?")?"&":"?")+"apw="+frameGate.Token;return frameUrl;}
- void FrameCommand(string command){if(wv==null||wv.CoreWebView2==null||frameGate.Token==null)return;wv.CoreWebView2.PostWebMessageAsString("APW1:"+new JavaScriptSerializer().Serialize(new {kind=command,token=frameGate.Token,epoch=frameGate.Epoch}));}
+ void FrameCommand(string command){if(CW==null||frameGate.Token==null)return;CW.PostWebMessageAsString("APW1:"+new JavaScriptSerializer().Serialize(new {kind=command,token=frameGate.Token,epoch=frameGate.Epoch}));}
  static long FrameInteger(object value){if(!(value is int||value is long))throw new FormatException();long result=Convert.ToInt64(value,CultureInfo.InvariantCulture);if(result<0||result>9007199254740991L)throw new FormatException();return result;}
  bool OnFrameMessage(string message,string source){if(message==null||!message.StartsWith("APW1:",StringComparison.Ordinal))return false;
   try{if(frameUrl==null||source!=frameUrl||message.Length>262144)return true;var j=new JavaScriptSerializer{MaxJsonLength=262144,RecursionLimit=16}.Deserialize<Dictionary<string,object>>(message.Substring(5));

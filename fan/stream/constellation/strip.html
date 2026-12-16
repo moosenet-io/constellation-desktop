@@ -41,6 +41,17 @@ h4 b{color:var(--mute);letter-spacing:.04em}
 svg text{font-family:"Segoe UI"}
 .gframe{padding:4px 6px;border-radius:8px;background:rgba(0,0,0,.2);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);min-width:0;overflow:hidden}
 .orbit.grab{cursor:grabbing}
+/* ce 2026-12-15 operator 15:17 PT: one 4 px spacing grid for every strip card (Myelin through Relay):
+   card inset 12/10, 8 between blocks, 4 inside a block, 8 between controls; headings sit on the same baseline in every card */
+.card{padding:10px 12px;gap:8px}
+.card>h3{min-height:16px;margin:0}
+h4{margin:4px 0 0}
+.row{gap:8px}.col{gap:4px}
+.kv{gap:8px}
+.lane{gap:4px 8px}
+.ctl{gap:8px}
+.btn{padding:5px 8px}
+.gframe{padding:4px 8px}
 </style><style id="ce-polish">/* ce 2026-12-15 polish pass (operator 02:09): no cut-off text, no overlaps, clean spacing */.card{gap:4px}svg.inst{max-width:100%;height:auto}svg.inst[viewBox="0 0 128 80"]{width:100px;height:auto;flex:none}h4>b,h4>span,h4>small{min-width:0;flex:0 1 auto!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kv>span{flex:1 1 auto}</style><link rel="stylesheet" href="aperture-ui.css"><link rel="stylesheet" href="aperture-portrait.css">
 <div id=stage class=sm></div>
 <div id=confirm><div id=cmsg></div><div><button class=btn id=cyes>Send signed request</button><button class=btn id=cno>Cancel</button></div><div id=cres class=tiny></div></div>

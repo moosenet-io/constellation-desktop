@@ -116,10 +116,12 @@ fit();pCH();ApertureIdle.poll(pCH,10000);pD().then(pPC);pLV();ApertureIdle.poll(
 <script>document.addEventListener('DOMContentLoaded',function(){AxisPanels.setProvider(function(){return typeof TW!=='undefined'?TW.F:typeof D!=='undefined'?D:typeof V!=='undefined'?V:null})},{once:true});</script>
 
 <script defer src="widget-host-frame.js">
+</script>
+<script>
 // ce 2026-12-15 operator 15:00 PT: services column modes (DEPLOYED / COMPACT / HIDDEN), same three-dot tab as the game bar grip.
 // Click cycles; the host owns the state (constellation.ini) and reports it back as "colmode:<m>".
-(()=>{const b=$('colm');if(!b)return;const M=['deploy','compact','hide'],N={deploy:'DEPLOYED: every section',compact:'COMPACT: strip + Core',hide:'HIDDEN: Core only',custom:'CUSTOM'};let cur='deploy';
+(()=>{const b=document.getElementById('colm');if(!b)return;const M=['deploy','compact','hide'],N={deploy:'DEPLOYED: every section',compact:'COMPACT: strip + Core',hide:'HIDDEN: Core only',custom:'CUSTOM'};let cur='deploy';
  const paint=()=>{const i=M.indexOf(cur);[...b.children].forEach((d,k)=>d.classList.toggle('on',k===i));b.title='Services column · '+N[cur]+' · click to change'};
  b.addEventListener('click',e=>{e.stopPropagation();const i=M.indexOf(cur);cur=M[(i<0?0:i+1)%3];paint();try{window.chrome.webview.postMessage('SM:'+cur)}catch(_){}});
- try{window.chrome.webview.addEventListener('message',e=>{if(typeof e.data==='string'&&e.data.startsWith('colmode:')){cur=e.data.slice(8);paint()}})}catch(_){}paint()})();
+ try{window.chrome.webview.addEventListener('message',e=>{if(typeof e.data==='string'&&e.data.startsWith('colmode:')){cur=e.data.slice(8);paint()}})}catch(_){}paint();window.__colmReady=1})();
 </script>

@@ -52,7 +52,7 @@ partial class ConstellationApp : Form {
     // port so the PC UI self-test can read page state (dock pads, central, gamebar). Absent/invalid file = no port.
     static string DebugPortArgs() { try { int n; string t = File.ReadAllText(@"B:\MooseNet\node\ops\control\WIDGET_DEBUG_PORT").Trim(); if (int.TryParse(t, out n) && n > 1024 && n < 65536) return " --remote-debugging-port=" + n + " --remote-debugging-address=127.0.0.1"; } catch (Exception) { } return ""; }
     static void Log(string m) { try { File.AppendAllText(Path.Combine(Root, "logs", "constellation.log"), DateTime.Now.ToString("s") + " " + m + "\r\n"); } catch (Exception) { } }
-    protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED; return cp; } }
+    protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | (Satin ? 0x00200000 : WS_EX_LAYERED); return cp; } }
     protected override bool ShowWithoutActivation { get { return true; } }
 
     // second window (operator 2026-12-09 22:49): devices widget (Stream Deck + Tartarus) docked under the strip, same show/hide
@@ -61,29 +61,29 @@ partial class ConstellationApp : Form {
     // 23:10-23:11: plex set (role 3) + controls (role 4) share the lower band; role 5 = the Core (+ Now card) that replaces the system widget
     bool LowOn = true, CoreOn = false, LanesOn = true; int CtlPct = 50, LanesPct = 62, CoreW = 232, CoreH = 392; double CoreIdle = 0.05;
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd); IntPtr hiddenH = IntPtr.Zero; DateTime peekW = DateTime.MinValue;
-    ConstellationApp(int role) { Role = role; /* operator 15:59 PT: the legacy widget stays disabled; no longer re-shown on exit
+    ConstellationApp(int role) { Role = role; Satin = SatinWanted(role); /* operator 15:59 PT: the legacy widget stays disabled; no longer re-shown on exit
         if (role == 5) Application.ApplicationExit += delegate { if (hiddenH != IntPtr.Zero) ShowWindow(hiddenH, 8); };   // never leave the old widget hidden */
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; BackColor = Color.FromArgb(8, 10, 24); Opacity = 0; TopMost = false; Text = "MooseNet Constellation";
         Bounds = new Rectangle(-1200, -740, 1200, 260);
         if (role == 10) FormClosing += (o, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; SbdOffscreen(); if (!sbdDone) { sbdDone = true; SbdStatus("dismissed", "closed by the operator"); } } };
-        wv = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Transparent }; Controls.Add(wv); InitFrame();
+        if (!Satin) { wv = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Transparent }; Controls.Add(wv); } InitFrame(); if (Satin) SizeChanged += delegate { SatinBounds(); };
         Load += async delegate {
             try {
-                CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Root, "state", "webview2-constellation"), new CoreWebView2EnvironmentOptions(WvArgs));
-                await wv.EnsureCoreWebView2Async(env);
-                wv.CoreWebView2.NavigationCompleted += (o, e) => { if(e.IsSuccess)idleSurfaceVisible=null; if (!e.IsSuccess) { Log("load failed (" + e.WebErrorStatus + "), retrying"); var t = new System.Windows.Forms.Timer { Interval = 5000 }; t.Tick += delegate { t.Stop(); t.Dispose(); Navigate(); }; t.Start(); } };   // the deck host may still be starting
-                wv.DefaultBackgroundColor = Color.Transparent;
-                wv.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false; wv.CoreWebView2.Settings.AreDevToolsEnabled = false; wv.CoreWebView2.Settings.IsZoomControlEnabled = false; wv.CoreWebView2.Settings.IsStatusBarEnabled = false;
-                wv.CoreWebView2.WebMessageReceived += (o, e) => { try { string message=e.TryGetWebMessageAsString(); if(!OnFrameMessage(message,e.Source))OnPageMsg(message); } catch (Exception ex) { Log("msg: " + ex.Message); } };
+                CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Root, "state", Satin ? "webview2-constellation-satin" : "webview2-constellation"), new CoreWebView2EnvironmentOptions(WvArgs));
+                if (Satin) await SatinInit(env); else await wv.EnsureCoreWebView2Async(env);
+                CW.NavigationCompleted += (o, e) => { if(e.IsSuccess)idleSurfaceVisible=null; if (!e.IsSuccess) { Log("load failed (" + e.WebErrorStatus + "), retrying"); var t = new System.Windows.Forms.Timer { Interval = 5000 }; t.Tick += delegate { t.Stop(); t.Dispose(); Navigate(); }; t.Start(); } };   // the deck host may still be starting
+                if (wv != null) wv.DefaultBackgroundColor = Color.Transparent;
+                CW.Settings.AreDefaultContextMenusEnabled = false; CW.Settings.AreDevToolsEnabled = false; CW.Settings.IsZoomControlEnabled = false; CW.Settings.IsStatusBarEnabled = false;
+                CW.WebMessageReceived += (o, e) => { try { string message=e.TryGetWebMessageAsString(); if(!OnFrameMessage(message,e.Source))OnPageMsg(message); } catch (Exception ex) { Log("msg: " + ex.Message); } };
                 if (Role == 11 && WheelOn()) { try { RegisterHotKey(Handle, 0x4D57, 0x0002 | 0x0004 | 0x4000, 0x20); } catch (Exception ex) { Log("wheel hotkey: " + ex.Message); } }   // Ctrl+Shift+Space, no repeat
-                if (Role == 10) { wv.CoreWebView2.NavigationCompleted += (o, e) => { try { SbdNavigated(); } catch (Exception ex) { Log("sbd: " + ex.Message); } }; wv.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true; Log("ready (simbrief dispatcher)"); return; }
+                if (Role == 10) { CW.NavigationCompleted += (o, e) => { try { SbdNavigated(); } catch (Exception ex) { Log("sbd: " + ex.Message); } }; CW.Settings.AreDefaultContextMenusEnabled = true; Log("ready (simbrief dispatcher)"); return; }
                 Navigate(); Log("ready");
             } catch (Exception e) { Log("webview2: " + e.Message); }
         };
         All.Add(this);   // stepped by the one master clock in Main, so every window fades on the same frame
         SetClickThrough(true);
     }
-    void Navigate() { if (wv.CoreWebView2 != null) wv.CoreWebView2.Navigate(PrepareFrameNavigation("http://127.0.0.1:4220/stream/constellation/" + (Role == 12 ? "column" : Role == 11 ? "wheel" : Role == 9 ? "msfs" : Role == 8 ? "gamebar" : Role == 7 ? "central" : Role == 6 ? Slot6 : Role == 5 ? "core" : Role == 4 ? (Slot4 == "off" ? "forge" : Slot4) : Role == 3 ? "plex" : Role == 2 ? "cluster" : Role == 1 ? "devices" : "strip") + ".html?w=" + Width + "&h=" + Height + (Role == 5 && ArmPx > 0 ? "&arm=" + ArmPx + "&port=" + PortPx + (CoreCol ? "&col=1" : "") : "") + (Role == 1 && NotchW > 0 ? "&notch=" + NotchW + "x" + NotchH : "") + (Role == 8 ? "&py=" + GbPy : ""))); }
+    void Navigate() { if (CW != null) CW.Navigate(PrepareFrameNavigation("http://127.0.0.1:4220/stream/constellation/" + (Role == 12 ? "column" : Role == 11 ? "wheel" : Role == 9 ? "msfs" : Role == 8 ? "gamebar" : Role == 7 ? "central" : Role == 6 ? Slot6 : Role == 5 ? "core" : Role == 4 ? (Slot4 == "off" ? "forge" : Slot4) : Role == 3 ? "plex" : Role == 2 ? "cluster" : Role == 1 ? "devices" : "strip") + ".html?w=" + Width + "&h=" + Height + (Role == 5 && ArmPx > 0 ? "&arm=" + ArmPx + "&port=" + PortPx + (CoreCol ? "&col=1" : "") : "") + (Role == 1 && NotchW > 0 ? "&notch=" + NotchW + "x" + NotchH : "") + (Role == 8 ? "&py=" + GbPy : ""))); }
     void ReadCfg() {
         cfgAt = DateTime.Now; string f = Path.Combine(Root, "state", "constellation.ini"); if (!File.Exists(f)) File.WriteAllText(f, "height=0\r\ngap=8\r\nhold_s=4\r\nsemi_s=180\r\ntopmost=1\r\n");
         foreach (string l in File.ReadAllLines(f)) { int i = l.IndexOf('='); if (i < 0) continue; string k = l.Substring(0, i).Trim(), v = l.Substring(i + 1).Trim(); if (k == "slot6") { if (System.Text.RegularExpressions.Regex.IsMatch(v, "^[a-z0-9-]{1,32}$")) Slot6 = v; continue; } if (k == "slot4") { if (System.Text.RegularExpressions.Regex.IsMatch(v, "^[a-z0-9-]{1,32}$")) Slot4 = v; continue; } double d; if (!double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d)) continue;
@@ -144,9 +144,9 @@ partial class ConstellationApp : Form {
         foreach (var f in All.ToArray()) { try { f.SetQuiet(q && f.Role != 9 && f.Role != 10 && f.Role != 11); } catch (Exception e) { Log("quiet " + f.Role + ": " + e.Message); } }
     }
     void SetQuiet(bool q) {
-        if (wv == null || wv.CoreWebView2 == null || q == suspended) return; suspended = q;
-        if (q) { wantOp = 0; Opacity = 0; wv.Visible = false; var t = wv.CoreWebView2.TrySuspendAsync(); }
-        else { wv.Visible = true; try { wv.CoreWebView2.Resume(); } catch (Exception) { } }
+        if (CW == null || q == suspended) return; suspended = q;
+        if (q) { wantOp = 0; Opacity = 0; if (wv != null) wv.Visible = false; if (satinBase != null) satinBase.IsVisible = false; var t = CW.TrySuspendAsync(); }
+        else { if (wv != null) wv.Visible = true; if (satinBase != null) satinBase.IsVisible = true; try { CW.Resume(); } catch (Exception) { } }
     }
     void Step() {
         if ((DateTime.Now - cfgAt).TotalSeconds > 10) ReadCfg();
@@ -188,8 +188,8 @@ partial class ConstellationApp : Form {
                 stripR = new Rectangle(stripR.X, stripR.Y, Math.Max(400, cardX - Gap - stripR.X), stripR.Height); if (Role == 0) want = stripR;   // ce 2026-12-15 operator 15:00 PT: one 8 px gap to the Core (was 16)
                 w = coreArm; } }
         if (Role == 12) { want = scr; ColumnNecks(scr, stripR, devR, cluR, ctlR, plxR, lanR, w); }
-        if (want != lastBounds) { lastBounds = want; SetWindowPos(Handle, Topmost ? HWND_TOPMOST : HWND_BOTTOM, want.X, want.Y, want.Width, want.Height, 0x0010); Region = Region.FromHrgn(CreateRoundRectRgn(0, 0, want.Width + 1, want.Height + 1, 28, 28)); if (Role == 12) { neckKey = null; Region = new Region(Rectangle.Empty); }
-            if (Role == 1 && NotchW > 0 && NotchH > 0) { var rg = Region.FromHrgn(CreateRoundRectRgn(0, 0, want.Width + 1, want.Height + 1, 28, 28)); rg.Exclude(new Rectangle(want.Width - NotchW, want.Height - NotchH, NotchW + 1, NotchH + 1)); Region = rg; }
+        if (want != lastBounds) { lastBounds = want; SetWindowPos(Handle, Topmost ? HWND_TOPMOST : HWND_BOTTOM, want.X, want.Y, want.Width, want.Height, 0x0010); Region = Satin ? SatinRect(want) : Region.FromHrgn(CreateRoundRectRgn(0, 0, want.Width + 1, want.Height + 1, 28, 28)); if (Role == 12) { neckKey = null; Region = new Region(Rectangle.Empty); }
+            if (Role == 1 && NotchW > 0 && NotchH > 0) { var rg = Satin ? new Region(new Rectangle(0, 0, want.Width, want.Height)) : Region.FromHrgn(CreateRoundRectRgn(0, 0, want.Width + 1, want.Height + 1, 28, 28)); rg.Exclude(new Rectangle(want.Width - NotchW, want.Height - NotchH, NotchW + 1, NotchH + 1)); Region = rg; }
             if (Role == 5 && ArmPx > 0 && !CoreCol) { var rg = Region.FromHrgn(CreateRoundRectRgn(0, ArmPx, want.Width + 1, want.Height + 1, 28, 28)); rg.Union(Region.FromHrgn(CreateRoundRectRgn(want.Width - 44, 0, want.Width + 28, ArmPx + 30, 28, 28))); Region = rg; }
             Navigate(); }
         POINT p; GetCursorPos(out p); Point c = new Point(p.X, p.Y);
@@ -210,7 +210,7 @@ partial class ConstellationApp : Form {
             SharedOp = Ramp(SharedOp, st, sdt, 4.0, FULL / STACK_OUT_S); }
         double dt = Math.Min(0.25, myAt == DateTime.MinValue ? 0.04 : (now - myAt).TotalSeconds); myAt = now;
         bool off = (MsfsLeft && Role != 5) || (StackOff && Role != 5) || (Role == 4 && Slot4 == "off") || (Role == 1 && !DevOn) || (Role == 2 && !CluOn) || ((Role == 3 || Role == 4 || Role == 6) && !LowOn) || (Role == 6 && !LanesOn) || (Role == 5 && !CoreOn);
-        if (Role == 5 && BumpAt > bumpSeen) { bumpSeen = BumpAt; SharedHot = now; try { if (wv.CoreWebView2 != null) wv.CoreWebView2.PostWebMessageAsString("bump"); } catch (Exception) { } }
+        if (Role == 5 && BumpAt > bumpSeen) { bumpSeen = BumpAt; SharedHot = now; try { if (CW != null) CW.PostWebMessageAsString("bump"); } catch (Exception) { } }
         if (Role == 5) { bool stackUp = SharedOp > 0.005 || (SharedHot != DateTime.MinValue && (now - SharedHot).TotalSeconds < Math.Max(1, HoldS + SemiS - STACK_OUT_S));
             target = CoreOn ? (((onMe || onWidget) && op > 0.5) || stackUp ? FULL : CoreIdle) : 0;   // last out: holds full until the whole stack has gone
             op = Ramp(op, target, dt, CORE_IN, CORE_OUT); CoreOp = op; }
@@ -218,17 +218,59 @@ partial class ConstellationApp : Form {
         else if (SharedTgt > 0 && SharedWakeAt != DateTime.MinValue) {   // Codex portrait choreography: sections open in order, 40 ms stagger, 350 ms ease-out
             int idx = Role == 0 ? 0 : Role == 1 ? 1 : Role == 2 ? 2 : Role == 6 ? 4 : Role == 3 ? 5 : Role == 12 ? 8 : 6;
             // 15:50 PT: the sections deploy out of the Core's corner (70 ms stagger, 420 ms ease-out, sliding 48 px) instead of just appearing
-            double k = Math.Max(0, Math.Min(1, ((now - SharedWakeAt).TotalMilliseconds - idx * 70) / 420.0)); wakeE = 1 - Math.Pow(1 - k, 3); op = FULL * wakeE; }
+            double k = Math.Max(0, Math.Min(1, ((now - SharedWakeAt).TotalMilliseconds - idx * 60) / 480.0)); wakeE = 1 - Math.Pow(1 - k, 4); double kf = Math.Min(1, k * 1.5); op = FULL * (1 - (1 - kf) * (1 - kf)); }   // ce 2026-12-15 operator 15:17 PT: 60 ms stagger, 480 ms quartic landing; fade done in the first two thirds
         else { op = SharedOp; wakeE = 1; }
         // operator 17:45 PT: a visible link between the Core and its stack. Core and Devices (the section it rises through) draw the seam.
-        if (Role == 5 && wv != null && wv.CoreWebView2 != null) { string cm = ColumnMode(); if (cm != colSent || (now - colSentAt).TotalSeconds > 5) { colSent = cm; colSentAt = now; try { wv.CoreWebView2.PostWebMessageAsString("colmode:" + cm); } catch (Exception) { } } }
-        if ((Role == 1 || Role == 5) && wv != null && wv.CoreWebView2 != null) { int sk = SharedOp > 0.5 ? 1 : 0; if (sk != stackSent || (now - stackSentAt).TotalSeconds > 5) { stackSent = sk; stackSentAt = now; try { wv.CoreWebView2.PostWebMessageAsString("stack:" + sk); } catch (Exception) { } } }
+        if (Role == 5 && CW != null) { string cm = ColumnMode(); if (cm != colSent || (now - colSentAt).TotalSeconds > 5) { colSent = cm; colSentAt = now; try { CW.PostWebMessageAsString("colmode:" + cm); } catch (Exception) { } } }
+        if ((Role == 1 || Role == 5) && CW != null) { int sk = SharedOp > 0.5 ? 1 : 0; if (sk != stackSent || (now - stackSentAt).TotalSeconds > 5) { stackSent = sk; stackSentAt = now; try { CW.PostWebMessageAsString("stack:" + sk); } catch (Exception) { } } }
         wantOp = op;
-        if (Role != 5 && Role != 12 && !lastBounds.IsEmpty) { int slide = (int)Math.Round((1 - wakeE) * 48); if (slide != slideOff) { slideOff = slide; int sg = Invert ? 1 : -1;
+        if (Role != 5 && Role != 12 && !lastBounds.IsEmpty) { int slide = (int)Math.Round((1 - wakeE) * (Role == 2 || Role == 3 || Role == 6 ? 28 : 40)); if (slide != slideOff) { slideOff = slide; int sg = Invert ? 1 : -1;
             SetWindowPos(Handle, IntPtr.Zero, lastBounds.X + sg * slide, lastBounds.Y + sg * slide, 0, 0, 0x0001 | 0x0004 | 0x0010); } }
         if (Role == 5 && CoreOn && op > 0.5 && Bounds.Contains(c) && (DateTime.Now - peekW).TotalMilliseconds > 1000) { peekW = DateTime.Now; try { File.WriteAllText(Path.Combine(Root, "state", "constellation-peek"), "core"); } catch (Exception) { } }   // hovering the Core opens the stack
     }
     double wantOp; int stackSent = -1; DateTime stackSentAt = DateTime.MinValue;
+    // ---- ce 2026-12-15 operator 15:17 PT: satin hosting. The portrait (services) windows host WebView2 through a DirectComposition
+    // visual (CoreWebView2CompositionController) in a WS_EX_NOREDIRECTIONBITMAP window, so the page's own antialiased satin edge
+    // reaches the desktop with real per-pixel alpha. The window region becomes a plain rectangle (no stair-stepped corners), the
+    // fade travels to the page as "APOP:<opacity>", input is forwarded with SendMouseInput. Off switch: satin=0 in constellation.ini.
+    // (SDK 1.0.2210: the composition wrapper does not derive from CoreWebView2Controller; both wrap the same native object.)
+    readonly bool Satin; CoreWebView2CompositionController satinCtl; CoreWebView2Controller satinBase; object satinDev, satinTarget, satinVisual; IntPtr satinCursor = IntPtr.Zero; bool satinTracking; double satinOp = 0; Region satinKeep;
+    CoreWebView2 CW { get { return satinBase != null ? satinBase.CoreWebView2 : (wv != null ? wv.CoreWebView2 : null); } }
+    static bool SatinWanted(int role) { if (!(role <= 6 || role == 12)) return false; try { string f = Path.Combine(Root, "state", "constellation.ini"); if (File.Exists(f)) foreach (string l in File.ReadAllLines(f)) if (l.Trim() == "satin=0") return false; } catch (Exception) { } return true; }
+    public new double Opacity { get { return Satin ? satinOp : base.Opacity; } set { if (!Satin) { base.Opacity = value; return; } double v = Math.Max(0, Math.Min(1, value)); if (Math.Abs(v - satinOp) < 0.002 && v != 0 && v != 1) return; satinOp = v; try { if (CW != null) CW.PostWebMessageAsString("APOP:" + v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)); } catch (Exception) { } } }
+    Region SatinRect(Rectangle want) { return new Region(new Rectangle(0, 0, want.Width, want.Height)); }
+    [ComImport, Guid("C37EA93A-E7AA-450D-B16F-9746CB0407F3"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDCompDevice { void Commit(); void WaitForCommitCompletion(); void GetFrameStatistics(IntPtr s); void CreateTargetForHwnd(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool topmost, [MarshalAs(UnmanagedType.IUnknown)] out object target); void CreateVisual([MarshalAs(UnmanagedType.IUnknown)] out object visual); }
+    [ComImport, Guid("eacdd04c-117e-4e17-88f4-d1b12b0e3d89"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDCompTarget { void SetRoot([MarshalAs(UnmanagedType.IUnknown)] object visual); }
+    [DllImport("dcomp.dll")] static extern int DCompositionCreateDevice2(IntPtr renderingDevice, [In] ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object device);
+    [DllImport("user32.dll")] static extern IntPtr SetCursor(IntPtr h); [DllImport("user32.dll")] static extern IntPtr SetCapture(IntPtr h); [DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [StructLayout(LayoutKind.Sequential)] struct TRACKME { public int cbSize; public int dwFlags; public IntPtr hwnd; public int hover; } [DllImport("user32.dll")] static extern bool TrackMouseEvent(ref TRACKME t);
+    async Task SatinInit(CoreWebView2Environment env) {
+        Guid iid = typeof(IDCompDevice).GUID; object dev; int hr = DCompositionCreateDevice2(IntPtr.Zero, ref iid, out dev); if (hr != 0) throw new Exception("DCompositionCreateDevice2 0x" + hr.ToString("X"));
+        satinDev = dev; var d = (IDCompDevice)dev; object target, visual; d.CreateTargetForHwnd(Handle, true, out target); d.CreateVisual(out visual); ((IDCompTarget)target).SetRoot(visual); satinTarget = target; satinVisual = visual;
+        var cc = await env.CreateCoreWebView2CompositionControllerAsync(Handle);
+        var bf = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        object raw = typeof(CoreWebView2CompositionController).GetField("_rawNative", bf).GetValue(cc);
+        satinBase = (CoreWebView2Controller)Activator.CreateInstance(typeof(CoreWebView2Controller), bf | System.Reflection.BindingFlags.Public, null, new object[] { raw }, null);
+        cc.RootVisualTarget = visual; satinBase.DefaultBackgroundColor = Color.FromArgb(0, 0, 0, 0); satinBase.ShouldDetectMonitorScaleChanges = false; satinBase.RasterizationScale = DeviceDpi / 96.0;
+        satinCtl = cc; SatinBounds(); satinBase.IsVisible = true; d.Commit();
+        cc.CursorChanged += delegate { try { satinCursor = cc.Cursor; } catch (Exception) { } };
+        string css = Role == 12 ? "" : "html:not(#__satin_x),html:not(#__satin_x) body:not(#__satin_x){background:transparent!important}#__satinbg{position:fixed;inset:1px;border-radius:21px;z-index:-2147483647;pointer-events:none}.axis-widget-material{background:transparent!important}";
+        await CW.AddScriptToExecuteOnDocumentCreatedAsync("(()=>{if(window!==window.top)return;let v='0';const ap=()=>{const r=document.documentElement;if(r)r.style.opacity=v};ap();try{chrome.webview.addEventListener('message',e=>{if(typeof e.data==='string'&&e.data.startsWith('APOP:')){v=e.data.slice(5);ap()}})}catch(_){}" +
+            (css == "" ? "" : "const go=()=>{if(document.getElementById('__satin'))return;const b=document.body,h=document.documentElement;if(!b)return;const pick=el=>{const c=getComputedStyle(el);return(c.backgroundImage&&c.backgroundImage!=='none')||(c.backgroundColor&&c.backgroundColor!=='rgba(0, 0, 0, 0)'&&c.backgroundColor!=='transparent')?c:null};const c=pick(b)||pick(h);const bg=document.createElement('div');bg.id='__satinbg';bg.style.backgroundColor='rgba(18, 14, 34, 0.96)';if(c){if(c.backgroundColor!=='rgba(0, 0, 0, 0)')bg.style.backgroundColor=c.backgroundColor;bg.style.backgroundImage=c.backgroundImage;bg.style.backgroundSize=c.backgroundSize;bg.style.backgroundPosition=c.backgroundPosition;bg.style.backgroundRepeat=c.backgroundRepeat}b.prepend(bg);const st=document.createElement('style');st.id='__satin';st.textContent=" + Js(css) + ";(document.head||h).appendChild(st)};if(document.readyState!=='loading')go();else document.addEventListener('DOMContentLoaded',go);") +
+            "document.addEventListener('DOMContentLoaded',ap)})();");
+        Log("satin hosting on"); }
+    void SatinBounds() { if (satinBase == null) return; try { satinBase.Bounds = new Rectangle(0, 0, ClientSize.Width, ClientSize.Height); } catch (Exception) { } }
+    bool SatinMouse(ref Message m) { int msg = m.Msg;
+        if (msg == 0x20 && ((int)(long)m.LParam & 0xFFFF) == 1 && satinCursor != IntPtr.Zero) { SetCursor(satinCursor); m.Result = (IntPtr)1; return true; }
+        if (!((msg >= 0x200 && msg <= 0x20E) || msg == 0x2A3)) return false;
+        long wp = (long)m.WParam, lp = (long)m.LParam; uint data = 0; Point pt = new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF));
+        if (msg == 0x20A || msg == 0x20E) { data = unchecked((uint)(int)(short)((wp >> 16) & 0xFFFF)); pt = PointToClient(pt); } else if (msg >= 0x20B && msg <= 0x20D) data = (uint)((wp >> 16) & 0xFFFF);
+        var vk = (CoreWebView2MouseEventVirtualKeys)(int)(wp & 0xFFFF);
+        if (msg == 0x2A3) { satinTracking = false; pt = Point.Empty; vk = CoreWebView2MouseEventVirtualKeys.None; }
+        else if (msg == 0x200 && !satinTracking) { var t = new TRACKME { cbSize = Marshal.SizeOf(typeof(TRACKME)), dwFlags = 0x2, hwnd = Handle }; TrackMouseEvent(ref t); satinTracking = true; }
+        if (msg == 0x201 || msg == 0x204 || msg == 0x207 || msg == 0x20B) SetCapture(Handle); else if (msg == 0x202 || msg == 0x205 || msg == 0x208 || msg == 0x20C) ReleaseCapture();
+        try { satinCtl.SendMouseInput((CoreWebView2MouseEventKind)msg, vk, data, pt); } catch (Exception e) { Log("satin input: " + e.Message); }
+        m.Result = IntPtr.Zero; return true; }
     // ---- ce 2026-12-15 operator 15:00 PT: the services column as one connected piece, with modes like the game bar ----
     // DEPLOYED = every section; COMPACT = strip + Core (devices, cluster and the top band tucked away); HIDDEN = the Core alone.
     // The choice lives in constellation.ini (devices / cluster / lower / stack) so it survives restarts.
@@ -258,7 +300,7 @@ partial class ConstellationApp : Form {
         var dedup = necks.Distinct().ToList(); string key = string.Join(";", dedup.Select(n => (n.X - scr.X) + "," + (n.Y - scr.Y) + "," + n.Width + "," + n.Height)) + "|" + (Opacity > 0 ? 1 : 0);
         if (key == neckKey || !IsHandleCreated) return; neckKey = key;
         var rg = new Region(Rectangle.Empty); foreach (var n in dedup) rg.Union(new Rectangle(n.X - scr.X, n.Y - scr.Y, n.Width, n.Height)); Region = rg;
-        try { if (wv != null && wv.CoreWebView2 != null) wv.CoreWebView2.PostWebMessageAsString("necks:[" + string.Join(",", dedup.Select(n => "[" + (n.X - scr.X) + "," + (n.Y - scr.Y) + "," + n.Width + "," + n.Height + "]")) + "]"); } catch (Exception) { } }
+        try { if (CW != null) CW.PostWebMessageAsString("necks:[" + string.Join(",", dedup.Select(n => "[" + (n.X - scr.X) + "," + (n.Y - scr.Y) + "," + n.Width + "," + n.Height + "]")) + "]"); } catch (Exception) { } }
     // ---- Role 7: central monitor (Sunburst clock + wedges + cards). Own primary: the clock rests at CenIdle, wakes on hover.
     // The page tells us exactly what it draws ("R:" polygons in 3440x1440 logical px); the window region follows it, so the
     // desktop shows through everywhere else (gutters included). "H:1" = hide (Game Space / overnight).
@@ -311,11 +353,11 @@ partial class ConstellationApp : Form {
             else if (m == "GF") Process.Start(new ProcessStartInfo("steam://open/friends") { UseShellExecute = true });   // ce 2026-12-15 operator 13:36 PT: party up opens the Steam friends list to invite
         } catch (Exception ex) { err = ex.Message; }
         string reply = "APGP1:{\"pins\":[" + string.Join(",", GpRead().Select(x => "\"" + x + "\"")) + "]" + (err != null ? ",\"error\":" + Js(err) : "") + "}";
-        try { BeginInvoke((Action)(() => { try { if (wv != null && wv.CoreWebView2 != null) wv.CoreWebView2.PostWebMessageAsString(reply); } catch (Exception) { } })); } catch (Exception) { } }); }
+        try { BeginInvoke((Action)(() => { try { if (CW != null) CW.PostWebMessageAsString(reply); } catch (Exception) { } })); } catch (Exception) { } }); }
     void ApplyRegion() { string message=cenPending;cenPending=null;if(message!=null)ApplyPolygonRegion(message,3440); }
     // ce 2026-12-15 (operator 02:22 tooltip tearing): ack every applied cut-out so the page shows an overhanging tooltip only after its cut-out exists.
     // The ack carries a fingerprint of the applied polygons (sum of floored coordinates + 7919*count, mod 1e9+7) so the page knows WHICH cut-out landed.
-    void RegionAck(double[][] polygons) { try { long t = 0; foreach (var v in polygons) foreach (double d in v) t += (long)Math.Floor(d); t += 7919L * polygons.Length; const long M = 1000000007L; long fp = ((t % M) + M) % M; if (wv != null && wv.CoreWebView2 != null) wv.CoreWebView2.PostWebMessageAsString("APRG1:" + fp.ToString(System.Globalization.CultureInfo.InvariantCulture)); } catch (Exception) { } }
+    void RegionAck(double[][] polygons) { try { long t = 0; foreach (var v in polygons) foreach (double d in v) t += (long)Math.Floor(d); t += 7919L * polygons.Length; const long M = 1000000007L; long fp = ((t % M) + M) % M; if (CW != null) CW.PostWebMessageAsString("APRG1:" + fp.ToString(System.Globalization.CultureInfo.InvariantCulture)); } catch (Exception) { } }
     // ---- Role 8: right-monitor game bar (Split Deck). Bar = its own primary (rests at 5%); a game's flyout only while its process runs.
     // We read process presence + local save/mod files and post them to the page; nothing is hooked or injected into any game.
     string Slot4 = "controls";   // operator 13:48 PT: controls moved to central; slot4=forge fills the left lower slot
@@ -372,14 +414,14 @@ partial class ConstellationApp : Form {
             if ((now - gbFileAt).TotalSeconds >= 30) { gbFileAt = now; gbFiles = FileFacts(); }
             if ((now - gbWeekAt).TotalSeconds >= 60) { gbWeekAt = now; gbWeek = GbWeekJson(); gbWsess = GbWsessJson(); gbFriends = GbFriendsJson(); }
             sb.Append("},\"sessions\":[" + string.Join(",", gbSess.Select(l => { string[] q = l.Split(','); return "[\"" + q[0] + "\"," + q[1] + "," + q[2] + "]"; }).Concat(gbStart.Select(kv => "[\"" + kv.Key + "\"," + kv.Value + ",0]")).ToArray()) + "],\"week\":" + gbWeek + ",\"wsess\":" + gbWsess + ",\"friends\":" + gbFriends + ",\"files\":" + gbFiles + ",\"day_s\":" + (int)(now.Date.AddDays(1) - now.Date).TotalSeconds + "},\"awake\":" + (gbAwake ? "true" : "false") + "}");   // awake repeated every scan so a reloaded page catches up
-            try { if (wv.CoreWebView2 != null) wv.CoreWebView2.PostWebMessageAsString(sb.ToString()); } catch (Exception) { } }
+            try { if (CW != null) CW.PostWebMessageAsString(sb.ToString()); } catch (Exception) { } }
         POINT p; GetCursorPos(out p); Point c = new Point(p.X - scr.X, p.Y - scr.Y);
         bool over = (OverUs(new Point(p.X, p.Y)) || DesktopUnder(new Point(p.X, p.Y))) && cenPath != null && cenPath.IsVisible(c);
         if (GbBumpAt > bumpSeen) { bumpSeen = GbBumpAt; gbHot = now; }
         if (over && op > 0.5) gbHot = now;
         if (gbAwake && (scr.Contains(p.X, p.Y) || gbPin || gbApp)) gbHot = now;   // operator 19:31 PT: stays deployed while the mouse is anywhere on the game monitor, a game/Steam window is in the app space, or a flyout is open   // operator 16:46 PT: hover keeps it open; it appears only when the GAMES bridge connects (G:1)
         double idle = (now - gbHot).TotalSeconds, full = Math.Max(1, HoldS + SemiS - STACK_OUT_S); bool awake = gbHot != DateTime.MinValue && idle < full;
-        if (awake != gbAwake) { gbAwake = awake; try { if (wv.CoreWebView2 != null) wv.CoreWebView2.PostWebMessageAsString(awake ? "{\"awake\":true}" : "{\"awake\":false}"); } catch (Exception) { } }
+        if (awake != gbAwake) { gbAwake = awake; try { if (CW != null) CW.PostWebMessageAsString(awake ? "{\"awake\":true}" : "{\"awake\":false}"); } catch (Exception) { } }
         double tgt = !GbOn || cenHide ? 0 : awake ? FULL : GbIdle;
         double dt = Math.Min(0.25, myAt == DateTime.MinValue ? 0.04 : (now - myAt).TotalSeconds); myAt = now;
         op = Ramp(op, tgt, dt, 7.0, tgt == 0 ? 2.0 : CORE_OUT); wantOp = op;   // wake 140 ms (Codex game bar timing)
@@ -396,7 +438,7 @@ partial class ConstellationApp : Form {
         if (over || cenPin) cenHot = now;
         double idle = (now - cenHot).TotalSeconds, full = Math.Max(1, CenHold);
         bool awake = cenHot != DateTime.MinValue && idle < full;
-        if (awake != cenAwake) { cenAwake = awake; try { if (wv.CoreWebView2 != null) wv.CoreWebView2.PostWebMessageAsString(awake ? "{\"awake\":true}" : "{\"awake\":false}"); } catch (Exception) { } }
+        if (awake != cenAwake) { cenAwake = awake; try { if (CW != null) CW.PostWebMessageAsString(awake ? "{\"awake\":true}" : "{\"awake\":false}"); } catch (Exception) { } }
         double tgt = !CenOn || cenHide ? 0 : awake ? FULL : CenIdle;
         double dt = Math.Min(0.25, myAt == DateTime.MinValue ? 0.04 : (now - myAt).TotalSeconds); myAt = now;
         op = Ramp(op, tgt, dt, CORE_IN, tgt == 0 ? 2.0 : CORE_OUT); wantOp = op;
@@ -472,13 +514,13 @@ partial class ConstellationApp : Form {
             if (ft != 0 && ft != me) AttachThreadInput(me, ft, true);
             BringWindowToTop(Handle); SetForegroundWindow(Handle); Activate(); if (wv != null) wv.Focus();
             if (ft != 0 && ft != me) AttachThreadInput(me, ft, false);
-            if (wv != null && wv.CoreWebView2 != null) wv.CoreWebView2.PostWebMessageAsString("{\"search\":true}");
+            if (CW != null) CW.PostWebMessageAsString("{\"search\":true}");
             Log("win key: search (foreground " + (GetForegroundWindow() == Handle) + ")");
         } catch (Exception e) { Log("win key search: " + e.Message); }
     }
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("gdi32.dll")] static extern IntPtr CreateEllipticRgn(int l, int t, int r, int b);
-    protected override void WndProc(ref Message m) { if (m.Msg == 0x0312 && Role == 11 && (int)m.WParam == 0x4D57) { try { WheelShow(!whlShow); } catch (Exception e) { Log("wheel: " + e.Message); } return; } base.WndProc(ref m); }
+    protected override void WndProc(ref Message m) { if (satinCtl != null && SatinMouse(ref m)) return; if (m.Msg == 0x0312 && Role == 11 && (int)m.WParam == 0x4D57) { try { WheelShow(!whlShow); } catch (Exception e) { Log("wheel: " + e.Message); } return; } base.WndProc(ref m); }
     bool whlShow, whlHad; IntPtr whlPrev = IntPtr.Zero; DateTime whlScan = DateTime.MinValue, whlOpened = DateTime.MinValue;
     static bool WheelOn() { try { foreach (string l in File.ReadAllLines(Path.Combine(Root, "state", "constellation.ini"))) if (l.Trim() == "msfs.wheel=on") return true; } catch (Exception) { } return false; }   // operator 23:52 PT: off unless msfs.wheel=on (hotkey registers at start)
     void WheelShow(bool on) {
@@ -488,7 +530,7 @@ partial class ConstellationApp : Form {
             Rectangle b = (whlPrev != IntPtr.Zero ? Screen.FromHandle(whlPrev) : Screen.PrimaryScreen).Bounds; int d = Math.Min(640, Math.Min(b.Width, b.Height) - 80);
             SetWindowPos(Handle, HWND_TOPMOST, b.X + (b.Width - d) / 2, b.Y + (b.Height - d) / 2, d, d, 0x0010); Region = Region.FromHrgn(CreateEllipticRgn(0, 0, d + 1, d + 1));
             SetWindowLong(Handle, GWL_EXSTYLE, ex & ~WS_EX_NOACTIVATE); op = FULL; wantOp = FULL; Apply(); Activate(); SetForegroundWindow(Handle); if (wv != null) wv.Focus();
-            try { if (wv != null && wv.CoreWebView2 != null) wv.CoreWebView2.PostWebMessageAsString("open"); } catch (Exception) { } Log("wheel open"); }
+            try { if (CW != null) CW.PostWebMessageAsString("open"); } catch (Exception) { } Log("wheel open"); }
         else { op = 0; wantOp = 0; Apply(); SetWindowLong(Handle, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE); SetWindowPos(Handle, HWND_BOTTOM, -2000, -2000, 400, 400, 0x0010);
             if (whlPrev != IntPtr.Zero) SetForegroundWindow(whlPrev); whlPrev = IntPtr.Zero; }
     }
@@ -506,10 +548,10 @@ partial class ConstellationApp : Form {
             try {
                 string f=Path.Combine(Root,"state","simbrief-dispatch.json");
                 var jobFile=new FileInfo(f);
-                if(jobFile.Exists && wv!=null && wv.CoreWebView2!=null && (jobFile.LastWriteTimeUtc!=sbdSeenWrite || jobFile.Length!=sbdSeenLength)) {
+                if(jobFile.Exists && wv!=null && CW!=null && (jobFile.LastWriteTimeUtc!=sbdSeenWrite || jobFile.Length!=sbdSeenLength)) {
                     sbdSeenWrite=jobFile.LastWriteTimeUtc;sbdSeenLength=jobFile.Length;
                     SimBriefRequest request;
-                    if(SimBriefDispatchPolicy.TryRead(File.ReadAllText(f),out request) && request.Id!=sbdId && wv!=null && wv.CoreWebView2!=null) {
+                    if(SimBriefDispatchPolicy.TryRead(File.ReadAllText(f),out request) && request.Id!=sbdId && wv!=null && CW!=null) {
                         string statusFile=Path.Combine(Root,"state","simbrief-dispatch-status.json");
                         string status=File.Exists(statusFile)?File.ReadAllText(statusFile):null;
                         string reject=SimBriefDispatchPolicy.Reject(request,status,File.GetLastWriteTimeUtc(f),dispatchSessionStarted,DateTime.UtcNow,TimeZoneInfo.Local);
@@ -518,7 +560,7 @@ partial class ConstellationApp : Form {
                         else {
                             sbdId=request.Id;sbdStart=now;sbdClicks=0;sbdDone=false;
                             // Receipt is flushed BEFORE any browser side effect; every later status remains handled.
-                            SbdOffscreen();sbdShow=true;SbdStatus("opening","");wv.CoreWebView2.Navigate(request.Url);
+                            SbdOffscreen();sbdShow=true;SbdStatus("opening","");CW.Navigate(request.Url);
                         }
                     }
                 }
@@ -534,7 +576,7 @@ partial class ConstellationApp : Form {
         if (u.IndexOf("/options", StringComparison.OrdinalIgnoreCase) >= 0) {
             for (int i = 0; i < 8 && !sbdDone && sbdClicks < 3; i++) {
                 await System.Threading.Tasks.Task.Delay(1500); if (wv.Source == null || wv.Source.ToString() != u) return;
-                string r = await wv.CoreWebView2.ExecuteScriptAsync("(function(){function txt(e){return ((e.innerText||e.value||'')+'').replace(/\\s+/g,' ').trim().toLowerCase();}function want(t){return t==='generate flight'||t.indexOf('generate flight')===0||t==='generate ofp';}var all=[].slice.call(document.querySelectorAll('button,input[type=submit],input[type=button],a,[role=button],div,span,li'));var hits=all.filter(function(e){return e.offsetParent!==null&&want(txt(e))&&txt(e).length<40;});if(hits.length){var e=hits[hits.length-1];var c=e.closest('button,a,[role=button],[onclick]')||e;if(c.disabled||(c.className+'').indexOf('disabled')>=0)return 'disabled';c.scrollIntoView({block:'center'});c.click();return 'clicked '+c.tagName;}var seen=all.filter(function(e){return e.offsetParent!==null&&(e.tagName==='BUTTON'||e.tagName==='A')&&txt(e).length>0&&txt(e).length<30;}).slice(0,25).map(txt).join(' | ');return 'nobutton: '+seen;})()");
+                string r = await CW.ExecuteScriptAsync("(function(){function txt(e){return ((e.innerText||e.value||'')+'').replace(/\\s+/g,' ').trim().toLowerCase();}function want(t){return t==='generate flight'||t.indexOf('generate flight')===0||t==='generate ofp';}var all=[].slice.call(document.querySelectorAll('button,input[type=submit],input[type=button],a,[role=button],div,span,li'));var hits=all.filter(function(e){return e.offsetParent!==null&&want(txt(e))&&txt(e).length<40;});if(hits.length){var e=hits[hits.length-1];var c=e.closest('button,a,[role=button],[onclick]')||e;if(c.disabled||(c.className+'').indexOf('disabled')>=0)return 'disabled';c.scrollIntoView({block:'center'});c.click();return 'clicked '+c.tagName;}var seen=all.filter(function(e){return e.offsetParent!==null&&(e.tagName==='BUTTON'||e.tagName==='A')&&txt(e).length>0&&txt(e).length<30;}).slice(0,25).map(txt).join(' | ');return 'nobutton: '+seen;})()");
                 sbdLast = r.Trim('"'); if (sbdLast.Length > 600) sbdLast = sbdLast.Substring(0, 600);
                 if (r.Contains("clicked")) { sbdClicks++; SbdStatus("generating", r.Trim('"')); await System.Threading.Tasks.Task.Delay(4000); }
             }
@@ -548,9 +590,9 @@ partial class ConstellationApp : Form {
     void Apply() { double visibleOp=FrameOpacity(wantOp); PublishIdleSurface(visibleOp>0 || wantOp>0 || frameGate.Closing); bool appearing = Opacity < 0.01 && visibleOp >= 0.01; if (Math.Abs(Opacity - visibleOp) > 0.004 || (visibleOp == 0 && Opacity != 0)) Opacity = visibleOp; SetClickThrough(Role == 12 ? true : Role >= 7 ? visibleOp < 0.3 : visibleOp < 0.05 && Role != 5);
         if (appearing && !Topmost) SetWindowPos(Handle, HWND_BOTTOM, 0, 0, 0, 0, 0x0013); }   // reappear beneath normal windows (NOSIZE|NOMOVE|NOACTIVATE)
     bool? idleSurfaceVisible; string idleSurfaceToken;
-    void PublishIdleSurface(bool visible) { if(wv==null||wv.CoreWebView2==null||frameGate.Token==null)return;
+    void PublishIdleSurface(bool visible) { if(wv==null||CW==null||frameGate.Token==null)return;
         if(idleSurfaceVisible==visible&&idleSurfaceToken==frameGate.Token)return;
-        try { wv.CoreWebView2.PostWebMessageAsString("APIDLE1:{\"visible\":"+(visible?"true":"false")+"}"); idleSurfaceVisible=visible;idleSurfaceToken=frameGate.Token; } catch(Exception) { }
+        try { CW.PostWebMessageAsString("APIDLE1:{\"visible\":"+(visible?"true":"false")+"}"); idleSurfaceVisible=visible;idleSurfaceToken=frameGate.Token; } catch(Exception) { }
     }
     static POINT idleCursor; static bool idleCursorSeen; static DateTime idleFastUntil=DateTime.MinValue;
     static void UpdateIdleCadence() { if(Master==null)return;POINT p;bool read=GetCursorPos(out p);DateTime now=DateTime.UtcNow;
@@ -566,7 +608,8 @@ partial class ConstellationApp : Form {
     bool ptrInside;
     void TrackPointerLeave(POINT p) { if (Role != 7 && Role != 8) return; try {
         bool inside = Visible && Opacity > 0.01 && Bounds.Contains(p.X, p.Y) && (cenPath == null || cenPath.IsVisible(p.X - Left, p.Y - Top));
-        if (ptrInside && !inside && wv != null && wv.CoreWebView2 != null) wv.CoreWebView2.PostWebMessageAsString("APLEAVE1");
+        if (ptrInside && !inside && CW != null) CW.PostWebMessageAsString("APLEAVE1");
         ptrInside = inside; } catch (Exception) { } }
-    void SetClickThrough(bool on) { if (on == clickThrough && IsHandleCreated) return; clickThrough = on; int ex = GetWindowLong(Handle, GWL_EXSTYLE); SetWindowLong(Handle, GWL_EXSTYLE, on ? ex | WS_EX_TRANSPARENT : ex & ~WS_EX_TRANSPARENT); }
+    void SetClickThrough(bool on) { if (Satin) { if (on == clickThrough) return; clickThrough = on; if (Role != 12 && IsHandleCreated) { if (on) { satinKeep = Region; Region = new Region(Rectangle.Empty); } else if (satinKeep != null) { Region = satinKeep; satinKeep = null; } } return; }
+        if (on == clickThrough && IsHandleCreated) return; clickThrough = on; int ex = GetWindowLong(Handle, GWL_EXSTYLE); SetWindowLong(Handle, GWL_EXSTYLE, on ? ex | WS_EX_TRANSPARENT : ex & ~WS_EX_TRANSPARENT); }
 }
